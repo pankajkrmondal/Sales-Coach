@@ -8,7 +8,7 @@ import api, { errorMessage } from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { homePathFor } from '../constants/roles.js';
 
-const APP_NAME = import.meta.env.VITE_APP_NAME || 'MeraWork Sales Coach';
+const APP_NAME = import.meta.env.VITE_APP_NAME || 'Sales Coach';
 
 /**
  * Public sign-up ("Register & Select Product", doc 09 step 3.3): details →

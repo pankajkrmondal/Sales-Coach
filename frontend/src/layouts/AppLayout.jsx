@@ -1,9 +1,11 @@
+import { useState } from 'react';
 import { Avatar, Dropdown, Tag } from 'antd';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { BookOutlined, TeamOutlined, SettingOutlined, LogoutOutlined, DownOutlined, KeyOutlined } from '@ant-design/icons';
 import { useAuth } from '../context/AuthContext.jsx';
 import { ADMIN_ROLES, REVIEW_ROLES, roleLabel } from '../constants/roles.js';
 import { Brand } from '../components/ui.jsx';
+import ChangePasswordModal from '../components/ChangePasswordModal.jsx';
 
 const initials = (name = '') =>
   name
@@ -16,6 +18,7 @@ const initials = (name = '') =>
 export default function AppLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const [pwOpen, setPwOpen] = useState(false);
 
   const items = [{ to: '/learn', icon: <BookOutlined />, label: 'Learn' }];
   if (REVIEW_ROLES.includes(user.role)) {
@@ -33,7 +36,7 @@ export default function AppLayout() {
       { key: 'logout', icon: <LogoutOutlined />, label: 'Log out', danger: true },
     ],
     onClick: ({ key }) => {
-      if (key === 'password') navigate('/change-password');
+      if (key === 'password') setPwOpen(true);
       if (key === 'logout') {
         logout();
         navigate('/login');
@@ -70,6 +73,7 @@ export default function AppLayout() {
       <main className="mw-content">
         <Outlet />
       </main>
+      <ChangePasswordModal open={pwOpen} onClose={() => setPwOpen(false)} />
     </div>
   );
 }

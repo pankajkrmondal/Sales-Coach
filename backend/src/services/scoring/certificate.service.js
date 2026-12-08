@@ -228,7 +228,7 @@ export async function issueCertificateIfEligible(userId, programId) {
 export async function certificatePdf(cert, { learnerName, programName, productName }) {
   const url = verifyUrl(cert.code);
   const qr = await QRCode.toBuffer(url, { margin: 1, width: 300, errorCorrectionLevel: 'M' });
-  const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 0, info: { Title: cert.title, Author: 'MeraWork Sales Coach' } });
+  const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 0, info: { Title: cert.title, Author: 'Sales Coach' } });
   const chunks = [];
   doc.on('data', (c) => chunks.push(c));
   const done = new Promise((resolve) => doc.on('end', resolve));
@@ -240,7 +240,7 @@ export async function certificatePdf(cert, { learnerName, programName, productNa
   doc.rect(20, 20, W - 40, H - 40).lineWidth(3).stroke(navy);
   doc.rect(30, 30, W - 60, H - 60).lineWidth(1).stroke(gold);
 
-  doc.fillColor(navy).font('Helvetica-Bold').fontSize(14).text('MERAWORK SALES COACH', 0, 70, { align: 'center', characterSpacing: 3 });
+  doc.fillColor(navy).font('Helvetica-Bold').fontSize(14).text('SALES COACH', 0, 70, { align: 'center', characterSpacing: 3 });
   doc.fillColor('#111').font('Helvetica-Bold').fontSize(30).text(cert.title, 60, 110, { align: 'center', width: W - 120 });
   doc.font('Helvetica').fontSize(14).fillColor('#444').text('This certifies that', 0, 175, { align: 'center' });
   doc.font('Helvetica-Bold').fontSize(32).fillColor(navy).text(learnerName, 60, 200, { align: 'center', width: W - 120 });

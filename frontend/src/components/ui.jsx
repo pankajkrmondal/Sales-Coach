@@ -1,32 +1,36 @@
 import { Link } from 'react-router-dom';
 
-/** Brand mark: gradient ring with an "M" check, plus the wordmark. */
+/**
+ * Sales Coach platform mark: a coaching speech bubble with a rising trend arrow
+ * on a gradient tile. Product-neutral: products (MeraWork and later ones) live
+ * under the platform and never appear in its brand.
+ */
 export function BrandMark({ size = 38 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
       <defs>
-        <linearGradient id="mw-mark" x1="0" y1="0" x2="1" y2="1">
+        <linearGradient id="sc-mark-tile" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#8B6CF9" />
           <stop offset="1" stopColor="#4A2FC0" />
         </linearGradient>
-        <linearGradient id="mw-mark-accent" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor="#2F6BFF" />
+        <linearGradient id="sc-mark-trend" x1="0" y1="1" x2="1" y2="0">
+          <stop offset="0" stopColor="#5B3FD6" />
           <stop offset="1" stopColor="#17B6DE" />
         </linearGradient>
       </defs>
-      <circle cx="24" cy="24" r="21" fill="none" stroke="url(#mw-mark)" strokeWidth="5" />
-      <path d="M13 31V17l11 11 11-11v14" fill="none" stroke="url(#mw-mark)" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="24" cy="28" r="3.2" fill="url(#mw-mark-accent)" />
+      <rect x="2" y="2" width="44" height="44" rx="13" fill="url(#sc-mark-tile)" />
+      <path d="M16 11h16a6 6 0 0 1 6 6v9a6 6 0 0 1-6 6H22l-6 5v-5a6 6 0 0 1-6-6v-9a6 6 0 0 1 6-6z" fill="#fff" />
+      <path d="M15.5 26l5.5-5 4 3 8-8M28.5 16H33v4.5" fill="none" stroke="url(#sc-mark-trend)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
 
-export function Brand({ to = '/', sub = 'Sales Coach' }) {
+export function Brand({ to = '/', sub = 'AI sales training' }) {
   return (
-    <Link to={to} className="mw-brand" aria-label="Mera Work Sales Coach home">
+    <Link to={to} className="mw-brand" aria-label="Sales Coach home">
       <BrandMark />
       <span className="mw-brand-word">
-        <b>mera work</b>
+        <b>Sales Coach</b>
         <span>{sub}</span>
       </span>
     </Link>
@@ -97,7 +101,7 @@ export function AuthShell({ children, title, accent, lead, features = [] }) {
             </div>
           )}
         </div>
-        <div className="mw-auth-foot">© {new Date().getFullYear()} Mera Work · Sales Coach</div>
+        <div className="mw-auth-foot">© {new Date().getFullYear()} Sales Coach</div>
       </aside>
       <main className="mw-auth-main">
         <div className="mw-auth-card">{children}</div>

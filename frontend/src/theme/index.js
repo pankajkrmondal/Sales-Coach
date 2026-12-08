@@ -1,5 +1,5 @@
 /**
- * Mera Work design tokens for Ant Design.
+ * Sales Coach design tokens for Ant Design.
  * Palette follows mera.work: violet primary, blue→cyan accent, deep navy ink,
  * soft lavender surfaces. Keep CSS variables in global.css in step with these.
  */
