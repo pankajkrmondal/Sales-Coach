@@ -8,7 +8,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import api, { errorMessage } from '../services/api.js';
 import { homePathFor } from '../constants/roles.js';
 
-const APP_NAME = import.meta.env.VITE_APP_NAME || 'MeraWork Sales Coach';
+const APP_NAME = import.meta.env.VITE_APP_NAME || 'Sales Coach';
 
 export const AUTH_FEATURES = [
   { icon: <ReadOutlined />, color: 'violet', title: 'Learn the product', text: 'Short modules with a quiz to move on' },
