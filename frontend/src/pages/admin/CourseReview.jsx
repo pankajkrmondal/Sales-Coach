@@ -10,6 +10,14 @@ import Markdown from '../../components/Markdown.jsx';
 import SourceLink from '../../components/SourceLink.jsx';
 import { useAdminProduct } from './AdminProduct.jsx';
 import AcademyCard from './AcademyCard.jsx';
+import { sectionOf } from '../../constants/courseSections.js';
+
+// Module kinds from the outline, named by what they teach (doc 15, Phase 6)
+const KIND_TAG = {
+  product: { label: 'Product' },
+  segment: { label: 'Buyers' },
+  skills: { label: 'Sales skills', color: 'cyan' },
+};
 
 const MODULE_STATUS = {
   draft: { color: 'gold', label: 'outline draft' },
@@ -582,10 +590,12 @@ function ModulePanel({ module, productId, onJob, busy, onOpenLesson, onEditModul
 // ── Course screen ─────────────────────────────────────────────────────
 
 /** Course authoring review (doc 09 phase 2). Learners see only published modules. */
-export default function CourseReview() {
+export default function CourseReview({ productId: fixedId, showAcademy = true }) {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
-  const { productId } = useAdminProduct();
+  // The product page passes its product; the Course section uses the top-bar picker
+  const picked = useAdminProduct().productId;
+  const productId = fixedId || picked;
   const { data: program, isLoading } = useQuery({
     queryKey: ['course', productId],
     queryFn: () => api.get(`/admin/products/${productId}/course`).then((r) => r.data.program),
@@ -622,7 +632,7 @@ export default function CourseReview() {
 
   return (
     <>
-      <AcademyCard programId={program.id} productId={productId} busy={!!job} onRunningChange={setAcademyRunning} />
+      {showAcademy && <AcademyCard programId={program.id} productId={productId} busy={!!job} onRunningChange={setAcademyRunning} />}
       <Space direction="vertical" style={{ width: '100%', marginBottom: 12 }}>
         <Space wrap>
           <Typography.Title level={5} style={{ margin: 0 }}>{program.name}</Typography.Title>
@@ -657,7 +667,7 @@ export default function CourseReview() {
             label: (
               <Space wrap>
                 <b>{m.sort_order}. {m.title}</b>
-                <Tag>{m.kind}</Tag>
+                <Tag color={KIND_TAG[m.kind]?.color} title={sectionOf(m.kind).title}>{KIND_TAG[m.kind]?.label || m.kind}</Tag>
                 <Tag color={MODULE_STATUS[m.status]?.color}>{MODULE_STATUS[m.status]?.label || m.status}</Tag>
                 <Typography.Text type="secondary">
                   {m.lessons.filter((l) => l.status === 'approved').length}/{m.lessons.length} lessons approved

@@ -54,10 +54,10 @@ export default function LoginPage() {
       {error && <Alert type="error" message={error} showIcon style={{ marginBottom: 16 }} />}
       <Form layout="vertical" onFinish={onFinish} requiredMark={false} size="large">
         <Form.Item name="email" label="Work email" rules={[{ required: true, type: 'email', message: 'Enter your email' }]}>
-          <Input prefix={<MailOutlined style={{ color: '#9a96b3' }} />} placeholder="you@company.com" autoComplete="email" autoFocus />
+          <Input prefix={<MailOutlined style={{ color: 'var(--mw-faint)' }} />} placeholder="you@company.com" autoComplete="email" autoFocus />
         </Form.Item>
         <Form.Item name="password" label="Password" rules={[{ required: true, message: 'Enter your password' }]}>
-          <Input.Password prefix={<LockOutlined style={{ color: '#9a96b3' }} />} placeholder="Your password" autoComplete="current-password" />
+          <Input.Password prefix={<LockOutlined style={{ color: 'var(--mw-faint)' }} />} placeholder="Your password" autoComplete="current-password" />
         </Form.Item>
         <Button type="primary" htmlType="submit" block loading={submitting} style={{ marginTop: 8 }}>
           Log in

@@ -1,16 +1,27 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="skyline">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#5B3FD6" />
+    <meta name="theme-color" content="#5a32d6" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700;800&family=DM+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
+    <!-- Set the saved theme (skyline by default, light or dark) before the first paint, so a dark session does not flash light. -->
+    <script>
+      try {
+        var t = localStorage.getItem('sc.theme');
+        if (t === 'merawork') t = 'skyline';
+        if (t === 'dark' || t === 'light' || t === 'skyline') {
+          document.documentElement.setAttribute('data-theme', t);
+          document.documentElement.style.colorScheme = t === 'dark' ? 'dark' : 'light';
+        }
+      } catch (e) {}
+    </script>
     <title>Sales Coach</title>
   </head>
   <body>

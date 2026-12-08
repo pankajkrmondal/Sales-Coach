@@ -136,6 +136,7 @@ export async function writeLessonQuestions({ lessonId, count = null, userId = nu
       schemaName: 'questions',
       promptVersion: prompt.version,
       userId,
+      productId: program.product_id,
       cacheKeyParts: { ...(regeneration ? { regeneration } : {}), ...(attempt > 1 ? { attempt } : {}) },
     });
     costUsd += result.costUsd;
@@ -184,6 +185,7 @@ export async function verifyLessonQuestions({ lessonId, userId = null }) {
     schemaName: 'question_verdicts',
     promptVersion: prompt.version,
     userId,
+    productId: lesson.module.program.product_id,
   });
 
   const byIndex = new Map(data.verdicts.map((v) => [v.index, v]));
@@ -213,7 +215,12 @@ export async function flagModuleDuplicates(moduleId) {
     orderBy: [{ status: 'desc' }, { created_at: 'asc' }], // verified first, so it is the one kept
   });
   if (questions.length < 2) return { flagged: 0 };
-  const vectors = await embedTexts(questions.map((q) => `${q.stem}\nAnswer: ${q.correct_option_text}`), 'SEMANTIC_SIMILARITY');
+  const owner = await prisma.modules.findUnique({ where: { id: moduleId }, select: { program: { select: { product_id: true } } } });
+  const vectors = await embedTexts(
+    questions.map((q) => `${q.stem}\nAnswer: ${q.correct_option_text}`),
+    'SEMANTIC_SIMILARITY',
+    { productId: owner?.program.product_id || null },
+  );
   let flagged = 0;
   const keptIdx = [];
   for (let i = 0; i < questions.length; i += 1) {

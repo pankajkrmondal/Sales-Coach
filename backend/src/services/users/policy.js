@@ -69,6 +69,24 @@ export function canAccessProduct(user, product) {
 }
 
 /**
+ * Prisma filter for programs a company's people can learn (doc 15, Phase 3): programs of
+ * products the company owns, or of products assigned to it (product_companies).
+ */
+export function programsAvailableTo(orgId) {
+  return { OR: [{ organization_id: orgId }, { product: { companies: { some: { organization_id: orgId } } } }] };
+}
+
+/**
+ * Who previews a program (all modules open, roleplays as previews) rather than learns it:
+ * admins of its product, and organisation admins of a company the product is assigned to.
+ * `available` = the program is open to the user's company (owned or assigned).
+ */
+export function canPreviewProgram(user, program, available) {
+  if (canAccessProduct(user, { id: program.product_id, organization_id: program.organization_id })) return true;
+  return Boolean(available) && isOrgAdmin(user);
+}
+
+/**
  * May the reviewer read this learner's calls, scorecards, readiness and certificate?
  * Same organisation is checked by the caller. Sales managers: learners in the teams they
  * manage. Product managers: learners on a program of an assigned product.

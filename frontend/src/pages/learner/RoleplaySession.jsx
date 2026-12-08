@@ -169,7 +169,7 @@ export default function RoleplaySession() {
       <Breadcrumb
         style={{ marginBottom: 12 }}
         items={[
-          { title: <Link to="/learn">Learn</Link> },
+          { title: <Link to="/learn">Dashboard</Link> },
           { title: <Link to={`/learn/programs/${data.session.programId}/roleplay`}>Roleplay</Link> },
           { title: persona.name },
         ]}
@@ -225,7 +225,7 @@ export default function RoleplaySession() {
               )}
               {turns.map((t, i) => (
                 <div key={t.id || `p${i}`} style={{ display: 'flex', justifyContent: t.speaker === 'learner' ? 'flex-end' : 'flex-start', marginBottom: 12 }}>
-                  <div style={{ maxWidth: '82%', padding: '8px 12px', borderRadius: 14, background: t.speaker === 'learner' ? '#F1EEFF' : '#F5F5F9' }}>
+                  <div style={{ maxWidth: '82%', padding: '8px 12px', borderRadius: 14, background: t.speaker === 'learner' ? 'var(--mw-primary-soft)' : 'var(--mw-surface-2)' }}>
                     <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t.speaker === 'learner' ? 'You' : persona.name}</Typography.Text>
                     <div style={{ whiteSpace: 'pre-wrap' }}>
                       {t.content || <Typography.Text type="secondary">…</Typography.Text>}
@@ -240,7 +240,7 @@ export default function RoleplaySession() {
                 </div>
               ))}
             </div>
-            <div style={{ borderTop: '1px solid #f0f0f0', padding: 12 }}>
+            <div style={{ borderTop: '1px solid var(--mw-border)', padding: 12 }}>
               {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 8 }} closable onClose={() => setError(null)} />}
               {active ? (
                 <Space.Compact style={{ width: '100%' }}>

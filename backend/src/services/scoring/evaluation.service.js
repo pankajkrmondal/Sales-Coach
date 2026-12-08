@@ -251,6 +251,7 @@ async function loadForScoring(sessionId) {
     where: { id: sessionId },
     include: {
       turns: { orderBy: { turn_index: 'asc' } },
+      user: { select: { organization_id: true } },
       persona: {
         include: {
           program: { include: { product: true, rubric_dimensions: { orderBy: { sort_order: 'asc' } } } },
@@ -271,10 +272,10 @@ export function isScorable(session) {
 }
 
 /** Published website excerpts closest to what the salesperson said (for checking claims). */
-async function factChunks(productId, learnerTexts) {
+async function factChunks(productId, learnerTexts, who = {}) {
   const query = learnerTexts.join('\n').slice(0, 3000);
   try {
-    const [vector] = await embedTexts([query], 'RETRIEVAL_QUERY');
+    const [vector] = await embedTexts([query], 'RETRIEVAL_QUERY', { ...who, productId });
     return await hybridSearch({ productId, query, queryVector: vector, limit: FACT_CHUNKS });
   } catch (err) {
     logger.warn('Scoring: fact retrieval failed; scoring with the fact sheet only', { error: err.message });
@@ -290,7 +291,7 @@ export async function scoringInput({ session, turnCap = 12 }) {
   if (!dimensions.length) throw new Error('The program has no rubric dimensions (run npm run db:seed).');
   const learnerTexts = session.turns.filter((t) => t.speaker === 'learner').map((t) => t.content);
   const [chunks, modules] = await Promise.all([
-    factChunks(program.product.id, learnerTexts),
+    factChunks(program.product.id, learnerTexts, { userId: session.user_id, organizationId: session.user?.organization_id || null }),
     prisma.modules.findMany({
       where: { program_id: program.id, status: 'published' },
       select: { id: true, sort_order: true, title: true },
@@ -321,7 +322,7 @@ export async function scoringInput({ session, turnCap = 12 }) {
 }
 
 /** One scoring call plus code checks; retries once with the problem named. */
-export async function scoreOnce({ route, input, userId = null }) {
+export async function scoreOnce({ route, input, userId = null, organizationId = null, productId = null }) {
   let messages = input.messages;
   let cost = 0;
   for (let attempt = 1; attempt <= 2; attempt += 1) {
@@ -333,6 +334,8 @@ export async function scoreOnce({ route, input, userId = null }) {
       schemaName: 'roleplay_evaluation',
       promptVersion: input.promptVersion,
       userId,
+      organizationId,
+      productId,
     });
     cost += costUsd;
     const { run, errors, unverifiedQuotes } = checkEvaluation(data, input);
@@ -363,10 +366,12 @@ export async function scoreSession(sessionId) {
   const input = await scoringInput({ session });
   const certification = session.mode === 'certification';
   const route = certification ? 'score_certification' : 'score_practice';
-  const runs = [await scoreOnce({ route, input, userId: session.user_id })];
+  // The learner's company pays for scoring (doc 15, Phase 5)
+  const who = { userId: session.user_id, organizationId: session.user?.organization_id || null, productId: session.persona.program.product_id };
+  const runs = [await scoreOnce({ route, input, ...who })];
   if (certification) {
     const rest = await Promise.allSettled(
-      Array.from({ length: CERT_RUNS - 1 }, () => scoreOnce({ route, input, userId: session.user_id })),
+      Array.from({ length: CERT_RUNS - 1 }, () => scoreOnce({ route, input, ...who })),
     );
     for (const r of rest) {
       if (r.status === 'fulfilled') runs.push(r.value);

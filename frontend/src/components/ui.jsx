@@ -1,37 +1,29 @@
 import { Link } from 'react-router-dom';
+import AapnaLogo from './AapnaLogo.jsx';
 
-/**
- * Sales Coach platform mark: a coaching speech bubble with a rising trend arrow
- * on a gradient tile. Product-neutral: products (MeraWork and later ones) live
- * under the platform and never appear in its brand.
- */
-export function BrandMark({ size = 38 }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
-      <defs>
-        <linearGradient id="sc-mark-tile" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#8B6CF9" />
-          <stop offset="1" stopColor="#4A2FC0" />
-        </linearGradient>
-        <linearGradient id="sc-mark-trend" x1="0" y1="1" x2="1" y2="0">
-          <stop offset="0" stopColor="#5B3FD6" />
-          <stop offset="1" stopColor="#17B6DE" />
-        </linearGradient>
-      </defs>
-      <rect x="2" y="2" width="44" height="44" rx="13" fill="url(#sc-mark-tile)" />
-      <path d="M16 11h16a6 6 0 0 1 6 6v9a6 6 0 0 1-6 6H22l-6 5v-5a6 6 0 0 1-6-6v-9a6 6 0 0 1 6-6z" fill="#fff" />
-      <path d="M15.5 26l5.5-5 4 3 8-8M28.5 16H33v4.5" fill="none" stroke="url(#sc-mark-trend)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
+/** The official aapna lockup (with the CMMI and Great Place To Work marks), as the ATS uses it. */
+export const AAPNA_LOGO_URL = 'https://www.aapnainfotech.com/wp-content/uploads/2021/09/aapna-gptw-black.png';
+
+/** The aapna rotor symbol on its own, for the collapsed sidebar rail. */
+export function BrandMark({ size = 30 }) {
+  return <AapnaLogo title="aapna Sales Coach" style={{ width: size, height: size, color: 'var(--mw-ink)', flexShrink: 0 }} />;
 }
 
-export function Brand({ to = '/', sub = 'AI sales training' }) {
+/**
+ * Site heading, laid out like the ATS sidebar: the aapna logo, a thin divider,
+ * then the product label ("SALES COACH"). `sub` adds a second, muted label line
+ * (e.g. "Admin Panel"). In dark mode the logo sits on a light chip, as in the ATS,
+ * because its certification badges are in colour and cannot be inverted.
+ */
+export function Brand({ to = '/', sub }) {
   return (
-    <Link to={to} className="mw-brand" aria-label="Sales Coach home">
-      <BrandMark />
-      <span className="mw-brand-word">
-        <b>Sales Coach</b>
-        <span>{sub}</span>
+    <Link to={to} className="mw-brand" aria-label="aapna Sales Coach home">
+      <span className="mw-brand-logo">
+        <img src={AAPNA_LOGO_URL} alt="aapna" />
+      </span>
+      <span className="mw-brand-label">
+        <span>Sales Coach</span>
+        {sub && <span className="mw-brand-sub">{sub}</span>}
       </span>
     </Link>
   );

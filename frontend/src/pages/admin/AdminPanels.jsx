@@ -1,29 +1,55 @@
-import { App, Button, Card, Col, Progress, Row, Space, Switch, Table, Tabs, Typography } from 'antd';
-import { CalendarOutlined, ThunderboltOutlined } from '@ant-design/icons';
-import { IconTile, PageHeader } from '../../components/ui.jsx';
+/**
+ * Platform panels of the Admin Panel that have no file of their own:
+ * AI cost, and sign-up approvals with the sign-up switch.
+ */
+import { useState } from 'react';
+import { App, Button, Card, Col, DatePicker, Progress, Row, Space, Switch, Table, Tabs, Tooltip, Typography } from 'antd';
+import { CalendarOutlined, InfoCircleOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import { IconTile } from '../../components/ui.jsx';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import api, { errorMessage } from '../../services/api.js';
-import ContentReview from './ContentReview.jsx';
-import CourseReview from './CourseReview.jsx';
-import PersonaReview from './PersonaReview.jsx';
-import WebsiteUpdates, { CertificatesPanel } from './WebsiteUpdates.jsx';
-import { CompaniesPanel, TeamsPanel, UsersPanel } from './UserAdmin.jsx';
-import ProductsPanel from './ProductsPanel.jsx';
-import { AdminProductProvider, ProductPicker } from './AdminProduct.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { ADMIN_ROLES, ORG_ADMIN_ROLES, ROLES } from '../../constants/roles.js';
+import { ROLES } from '../../constants/roles.js';
 
-function usd(n) {
+export function usd(n) {
   return `$${Number(n || 0).toFixed(n < 1 ? 4 : 2)}`;
 }
 
-function CostPanel() {
-  const { data, isLoading } = useQuery({
-    queryKey: ['ai-usage'],
-    queryFn: () => api.get('/admin/ai/usage').then((r) => r.data),
+const RANGE_PRESETS = [
+  { label: 'Today', value: [dayjs(), dayjs()] },
+  { label: 'This month', value: [dayjs().startOf('month'), dayjs()] },
+  { label: 'Last month', value: [dayjs().subtract(1, 'month').startOf('month'), dayjs().subtract(1, 'month').endOf('month')] },
+  { label: 'Last 30 days', value: [dayjs().subtract(29, 'day'), dayjs()] },
+];
+
+const UNASSIGNED = (
+  <Typography.Text type="secondary">
+    Unassigned{' '}
+    <Tooltip title="Calls logged before 8 Dec 2026, when company and product tracking started, and script runs.">
+      <InfoCircleOutlined />
+    </Tooltip>
+  </Typography.Text>
+);
+
+const splitColumns = [
+  { title: 'Learner use', dataIndex: 'learnerUsd', align: 'right', render: usd, responsive: ['md'] },
+  { title: 'Course building', dataIndex: 'buildUsd', align: 'right', render: usd, responsive: ['md'] },
+  { title: 'Calls', dataIndex: 'calls', align: 'right' },
+  { title: 'Total', dataIndex: 'costUsd', align: 'right', render: (v) => <strong>{usd(v)}</strong> },
+];
+
+export function CostPanel() {
+  const [range, setRange] = useState(() => [dayjs().startOf('month'), dayjs()]);
+  const from = range[0].format('YYYY-MM-DD');
+  const to = range[1].format('YYYY-MM-DD');
+  const { data, isLoading, isFetching } = useQuery({
+    queryKey: ['ai-usage', from, to],
+    queryFn: () => api.get('/admin/ai/usage', { params: { from, to } }).then((r) => r.data),
     refetchInterval: 60_000,
+    placeholderData: (prev) => prev,
   });
+  const inRange = data?.range;
 
   const columns = [
     { title: 'Route', dataIndex: 'route' },
@@ -52,7 +78,7 @@ function CostPanel() {
               <Progress
                 percent={Math.min(100, Math.round(((data?.[p]?.totalUsd || 0) / (data?.[p]?.capUsd || 1)) * 100))}
                 format={() => `cap ${usd(data?.[p]?.capUsd)}`}
-                strokeColor={{ '0%': '#7A5AF8', '100%': '#17B6DE' }}
+                strokeColor={{ '0%': 'var(--mw-primary)', '100%': 'var(--mw-primary-hover)' }}
               />
             </Card>
           </Col>
@@ -66,7 +92,7 @@ function CostPanel() {
               return (
                 <Space key={d.day} direction="vertical" size={2} align="center">
                   <Typography.Text style={{ fontSize: 11 }}>{usd(d.cost_usd)}</Typography.Text>
-                  <div title={`${d.day}: ${d.calls} calls`} style={{ width: 28, height: Math.max(2, (d.cost_usd / max) * 70), background: 'linear-gradient(180deg,#7A5AF8,#5B3FD6)', borderRadius: 6 }} />
+                  <div title={`${d.day}: ${d.calls} calls`} style={{ width: 28, height: Math.max(2, (d.cost_usd / max) * 70), background: 'var(--mw-grad-primary)', borderRadius: 6 }} />
                   <Typography.Text type="secondary" style={{ fontSize: 11 }}>{dayjs(d.day).format('DD MMM')}</Typography.Text>
                 </Space>
               );
@@ -74,21 +100,97 @@ function CostPanel() {
           </Space>
         </Card>
       )}
-      <Card title={`Today by route — key: ${data?.keyAlias ?? '…'}, environment: ${data?.environment ?? '…'}`}>
-        <Table
-          size="small"
-          rowKey={(r) => `${r.route}-${r.model}-${r.status}`}
-          loading={isLoading}
-          columns={columns}
-          dataSource={data?.day?.byRoute || []}
-          pagination={false}
+      <Card
+        title="Spend by company and product"
+        extra={(
+          <DatePicker.RangePicker
+            value={range}
+            onChange={(v) => v?.[0] && v?.[1] && setRange(v)}
+            presets={RANGE_PRESETS}
+            allowClear={false}
+            format="DD MMM YYYY"
+            disabledDate={(d) => d.isAfter(dayjs(), 'day')}
+          />
+        )}
+      >
+        <Space size={32} wrap style={{ marginBottom: 16 }}>
+          <div>
+            <div className="mw-stat-label" style={{ marginTop: 0 }}>Total for these dates (IST)</div>
+            <div className="mw-stat-value">{usd(inRange?.totalUsd)}</div>
+          </div>
+          <div>
+            <div className="mw-stat-label" style={{ marginTop: 0 }}>AI calls</div>
+            <div className="mw-stat-value">{inRange?.calls ?? 0}</div>
+          </div>
+        </Space>
+        <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>
+          Learner use (assistant, roleplays, scoring, practice buyers) is charged to the learner&apos;s company.
+          Course building is charged to the company that owns the product.
+        </Typography.Paragraph>
+        <Tabs
+          items={[
+            {
+              key: 'company',
+              label: 'By company',
+              children: (
+                <Table
+                  size="small"
+                  rowKey={(r) => r.id || 'none'}
+                  loading={isLoading || isFetching}
+                  dataSource={inRange?.byCompany || []}
+                  pagination={false}
+                  locale={{ emptyText: 'No AI calls in these dates' }}
+                  columns={[{ title: 'Company', dataIndex: 'name', render: (v, r) => (r.id ? v : UNASSIGNED) }, ...splitColumns]}
+                />
+              ),
+            },
+            {
+              key: 'product',
+              label: 'By product',
+              children: (
+                <Table
+                  size="small"
+                  rowKey={(r) => r.id || 'none'}
+                  loading={isLoading || isFetching}
+                  dataSource={inRange?.byProduct || []}
+                  pagination={false}
+                  locale={{ emptyText: 'No AI calls in these dates' }}
+                  columns={[
+                    { title: 'Product', dataIndex: 'name', render: (v, r) => (r.id ? v : UNASSIGNED) },
+                    { title: 'Owner', dataIndex: 'owner', render: (v) => v || '—', responsive: ['lg'] },
+                    ...splitColumns,
+                  ]}
+                />
+              ),
+            },
+            {
+              key: 'route',
+              label: 'By route and model',
+              children: (
+                <>
+                  <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>
+                    Key: {data?.keyAlias ?? '…'}, environment: {data?.environment ?? '…'}
+                  </Typography.Paragraph>
+                  <Table
+                    size="small"
+                    rowKey={(r) => `${r.route}-${r.model}-${r.status}`}
+                    loading={isLoading || isFetching}
+                    columns={columns}
+                    dataSource={inRange?.byRoute || []}
+                    pagination={false}
+                    scroll={{ x: 760 }}
+                  />
+                </>
+              ),
+            },
+          ]}
         />
       </Card>
     </>
   );
 }
 
-function PendingUsersPanel() {
+export function PendingUsersPanel() {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const { data, isLoading } = useQuery({
@@ -182,39 +284,3 @@ function SignupSettings() {
   );
 }
 
-/**
- * Admin home. Tabs by role (G1):
- *   Super Admin       everything, plus AI cost and Companies
- *   Company Admin     users, teams, sign-up approvals, and all content of the company
- *   Product Manager   content of the products assigned to them (the API scopes every call)
- */
-const TABS = [
-  { key: 'cost', label: 'AI cost', roles: [ROLES.SUPER_ADMIN], render: () => <CostPanel /> },
-  { key: 'people', label: 'Users', roles: ORG_ADMIN_ROLES, render: () => <UsersPanel /> },
-  { key: 'teams', label: 'Teams', roles: ORG_ADMIN_ROLES, render: () => <TeamsPanel /> },
-  { key: 'users', label: 'Sign-ups to approve', roles: ORG_ADMIN_ROLES, render: () => <PendingUsersPanel /> },
-  { key: 'companies', label: 'Companies', roles: [ROLES.SUPER_ADMIN], render: () => <CompaniesPanel /> },
-  { key: 'products', label: 'Products', roles: ADMIN_ROLES, render: () => <ProductsPanel /> },
-  { key: 'content', label: 'Content review', roles: ADMIN_ROLES, render: () => <ContentReview /> },
-  { key: 'course', label: 'Course', roles: ADMIN_ROLES, render: () => <CourseReview /> },
-  { key: 'personas', label: 'Personas', roles: ADMIN_ROLES, render: () => <PersonaReview /> },
-  { key: 'updates', label: 'Website updates', roles: ADMIN_ROLES, render: () => <WebsiteUpdates /> },
-  { key: 'certificates', label: 'Certificates', roles: ADMIN_ROLES, render: () => <CertificatesPanel /> },
-];
-
-export default function AdminHome() {
-  const { user } = useAuth();
-  const tabs = TABS.filter((t) => t.roles.includes(user.role));
-  const subtitle = user.role === ROLES.PRODUCT_MANAGER
-    ? 'Course content, buyer personas, website updates and certificates of the products assigned to you.'
-    : 'Users and teams, AI spend, sign-ups, course content, buyer personas, website updates and certificates in one place.';
-  return (
-    <AdminProductProvider>
-      <PageHeader eyebrow="Administration" title="Control" accent="centre" subtitle={subtitle} extra={<ProductPicker />} />
-      <Tabs
-        className="mw-tabs"
-        items={tabs.map((t) => ({ key: t.key, label: t.label, children: t.render() }))}
-      />
-    </AdminProductProvider>
-  );
-}

@@ -48,7 +48,7 @@ export default function ReadinessPage() {
 
   return (
     <>
-      <Breadcrumb style={{ marginBottom: 12 }} items={[{ title: <Link to="/learn">Learn</Link> }, { title: data.program.name }, { title: 'Readiness' }]} />
+      <Breadcrumb style={{ marginBottom: 12 }} items={[{ title: <Link to="/learn">Dashboard</Link> }, { title: <Link to={`/learn/programs/${programId}`}>{data.program.name}</Link> }, { title: 'Readiness' }]} />
       <PageHeader
         eyebrow={data.program.name}
         title="Your sales"
@@ -84,7 +84,7 @@ export default function ReadinessPage() {
             </Button>,
             <Button key="verify" onClick={() => window.open(`/verify/${encodeURIComponent(cert.code)}`, '_blank')}>Open verification page</Button>,
           ]}
-          style={{ background: 'linear-gradient(135deg,#fffdf5,#fff7e6)', border: '1px solid #f0e6c8', borderRadius: 20, marginBottom: 24 }}
+          style={{ background: 'var(--mw-gold-bg)', border: '1px solid var(--mw-gold-border)', borderRadius: 20, marginBottom: 24 }}
         />
       )}
 

@@ -46,6 +46,9 @@ function modelsForTier(tier) {
  * @param {string} [p.schemaName]
  * @param {string} [p.promptVersion]       e.g. "segment_profile@v1"
  * @param {string} [p.userId]
+ * @param {string} [p.organizationId]      company the cost belongs to: the learner's company for
+ *                                         learner calls; omit for build calls (the product's owner is used)
+ * @param {string} [p.productId]           product the call works on (doc 15, Phase 5)
  * @param {number} [p.conversationTurn]    1 for the first question in a conversation
  * @param {object} [p.cacheKeyParts]       extra cache inputs, e.g. { moduleContentHash }
  * @returns {Promise<{ data: any, text: string, model: string, cached: boolean, costUsd: number }>}
@@ -58,9 +61,12 @@ export async function callAI({
   schemaName,
   promptVersion = null,
   userId = null,
+  organizationId = null,
+  productId = null,
   conversationTurn,
   cacheKeyParts = {},
 }) {
+  const who = { userId, organizationId, productId };
   const def = AI_ROUTES[route];
   if (!def) throw new Error(`Unknown AI route: ${route}`);
   const models = modelsForTier(def.tier);
@@ -73,7 +79,7 @@ export async function callAI({
   if (cacheKey) {
     const hit = await getCached(cacheKey);
     if (hit) {
-      await logUsage({ route, tier: def.tier, model: hit.model, userId, promptVersion, status: 'cache_hit' });
+      await logUsage({ route, tier: def.tier, model: hit.model, ...who, promptVersion, status: 'cache_hit' });
       return { data: hit.response.data, text: hit.response.text, model: hit.model, cached: true, costUsd: 0 };
     }
   }
@@ -82,7 +88,7 @@ export async function callAI({
   try {
     await assertWithinBudget(route);
   } catch (err) {
-    await logUsage({ route, tier: def.tier, model: models[0], userId, promptVersion, status: 'budget_blocked' });
+    await logUsage({ route, tier: def.tier, model: models[0], ...who, promptVersion, status: 'budget_blocked' });
     throw err;
   }
 
@@ -105,7 +111,7 @@ export async function callAI({
       } catch (err) {
         lastError = err;
         await logUsage({
-          route, tier: def.tier, model, userId, promptVersion,
+          route, tier: def.tier, model, ...who, promptVersion,
           latencyMs: Date.now() - started, status: 'provider_error', error: err.message,
         });
         if (err instanceof ProviderError && err.retryable) {
@@ -123,7 +129,7 @@ export async function callAI({
 
       // Refusals are final: never retried and never sent to another model
       if (result.refusal || result.finishReason === 'refusal' || result.finishReason === 'content_filter') {
-        await logUsage({ route, tier: def.tier, model, userId, promptVersion, usage: result.usage, latencyMs, status: 'refused' });
+        await logUsage({ route, tier: def.tier, model, ...who, promptVersion, usage: result.usage, latencyMs, status: 'refused' });
         throw new RefusedError();
       }
 
@@ -145,7 +151,7 @@ export async function callAI({
       if (invalidReason) {
         lastError = new InvalidOutputError(invalidReason);
         await logUsage({
-          route, tier: def.tier, model, userId, promptVersion,
+          route, tier: def.tier, model, ...who, promptVersion,
           usage: result.usage, latencyMs, status: 'invalid_output', error: invalidReason,
         });
         // A cut-off output almost always repeats on retry: fail at once instead of paying twice
@@ -159,7 +165,7 @@ export async function callAI({
 
       // 7. Log success, 8. cache
       const costUsd = await logUsage({
-        route, tier: def.tier, model: result.model, userId, promptVersion, usage: result.usage, latencyMs, status: 'ok',
+        route, tier: def.tier, model: result.model, ...who, promptVersion, usage: result.usage, latencyMs, status: 'ok',
       });
       if (cacheKey) {
         await setCached({ cacheKey, route, response: { data, text: result.text }, model: result.model, promptVersion });
@@ -188,11 +194,14 @@ export async function streamAI({
   messages,
   promptVersion = null,
   userId = null,
+  organizationId = null,
+  productId = null,
   conversationTurn,
   cacheKeyParts = {},
   onDelta,
   signal,
 }) {
+  const who = { userId, organizationId, productId };
   const def = AI_ROUTES[route];
   if (!def) throw new Error(`Unknown AI route: ${route}`);
   const models = modelsForTier(def.tier);
@@ -202,7 +211,7 @@ export async function streamAI({
   if (cacheKey) {
     const hit = await getCached(cacheKey);
     if (hit) {
-      await logUsage({ route, tier: def.tier, model: hit.model, userId, promptVersion, status: 'cache_hit' });
+      await logUsage({ route, tier: def.tier, model: hit.model, ...who, promptVersion, status: 'cache_hit' });
       onDelta?.(hit.response.text);
       return { text: hit.response.text, model: hit.model, cached: true, costUsd: 0, cacheKey };
     }
@@ -211,7 +220,7 @@ export async function streamAI({
   try {
     await assertWithinBudget(route);
   } catch (err) {
-    await logUsage({ route, tier: def.tier, model: models[0], userId, promptVersion, status: 'budget_blocked' });
+    await logUsage({ route, tier: def.tier, model: models[0], ...who, promptVersion, status: 'budget_blocked' });
     throw err;
   }
 
@@ -228,7 +237,7 @@ export async function streamAI({
     } catch (err) {
       lastError = err;
       await logUsage({
-        route, tier: def.tier, model, userId, promptVersion,
+        route, tier: def.tier, model, ...who, promptVersion,
         latencyMs: Date.now() - started, status: 'provider_error', error: err.message,
       });
       if (err instanceof ProviderError && err.retryable && !err.started && !signal?.aborted) {
@@ -240,16 +249,16 @@ export async function streamAI({
 
     const latencyMs = Date.now() - started;
     if (result.finishReason === 'content_filter' || result.finishReason === 'refusal') {
-      await logUsage({ route, tier: def.tier, model, userId, promptVersion, usage: result.usage, latencyMs, status: 'refused' });
+      await logUsage({ route, tier: def.tier, model, ...who, promptVersion, usage: result.usage, latencyMs, status: 'refused' });
       throw new RefusedError();
     }
     if (!result.text.trim()) {
-      await logUsage({ route, tier: def.tier, model, userId, promptVersion, usage: result.usage, latencyMs, status: 'invalid_output', error: 'empty answer' });
+      await logUsage({ route, tier: def.tier, model, ...who, promptVersion, usage: result.usage, latencyMs, status: 'invalid_output', error: 'empty answer' });
       throw new InvalidOutputError('empty answer');
     }
 
     const costUsd = await logUsage({
-      route, tier: def.tier, model: result.model, userId, promptVersion, usage: result.usage, latencyMs, status: 'ok',
+      route, tier: def.tier, model: result.model, ...who, promptVersion, usage: result.usage, latencyMs, status: 'ok',
       error: result.finishReason === 'length' ? 'output cut off at max_tokens' : undefined,
     });
     // A cut-off answer is shown, but never cached

@@ -7,6 +7,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import dayjs from 'dayjs';
 import api, { errorMessage } from '../../services/api.js';
+import { useRememberProgram } from '../../context/ProgramContext.jsx';
+import { coursePath } from './courseNav.js';
 
 function Overview({ data, onStart, starting }) {
   const navigate = useNavigate();
@@ -87,7 +89,7 @@ function Attempt({ attempt, onSubmit, submitting }) {
   );
 }
 
-function ResultView({ result, onBack }) {
+function ResultView({ result, onBack, programId }) {
   const navigate = useNavigate();
   return (
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
@@ -97,7 +99,7 @@ function ResultView({ result, onBack }) {
         subTitle={`${result.correct} of ${result.total} correct.${result.passed ? ' The next module is open.' : ''}`}
         extra={[
           <Button key="back" onClick={onBack}>Back to the quiz page</Button>,
-          <Button key="course" type="primary" onClick={() => navigate('/learn')}>Go to the course</Button>,
+          <Button key="course" type="primary" onClick={() => navigate(coursePath(programId))}>Go to the course</Button>,
         ]}
       />
       {!result.passed && result.relearnLessons.length > 0 && (
@@ -116,7 +118,7 @@ function ResultView({ result, onBack }) {
       )}
       <Divider orientation="left">Review your answers</Divider>
       {result.results.map((r, i) => (
-        <Card key={r.question_id} size="small" style={{ borderColor: r.correct ? '#BFE8CF' : '#F7C6C8', background: r.correct ? '#FAFEFB' : '#FFFBFB' }}>
+        <Card key={r.question_id} size="small" style={{ borderColor: r.correct ? 'var(--mw-good-border)' : 'var(--mw-bad-border)', background: r.correct ? 'var(--mw-good-bg)' : 'var(--mw-bad-bg)' }}>
           <Typography.Paragraph strong>
             {r.correct ? <CheckCircleTwoTone twoToneColor="#52c41a" /> : <CloseCircleTwoTone twoToneColor="#ff4d4f" />} {i + 1}. {r.stem}
           </Typography.Paragraph>
@@ -157,6 +159,7 @@ export default function QuizPage() {
     queryFn: () => api.get(`/learn/modules/${moduleId}/quiz`).then((r) => r.data),
     retry: false,
   });
+  useRememberProgram(data?.program?.id);
   const start = useMutation({
     mutationFn: () => api.post(`/learn/modules/${moduleId}/quiz/attempts`).then((r) => r.data),
     onSuccess: (a) => { setResult(null); setAttempt(a); window.scrollTo(0, 0); },
@@ -175,18 +178,23 @@ export default function QuizPage() {
   });
 
   if (isLoading) return <Spin />;
-  if (error) return <Result status="warning" title={errorMessage(error)} extra={<Link to="/learn">Back to the course</Link>} />;
+  if (error) return <Result status="warning" title={errorMessage(error)} extra={<Link to="/learn">Back to the dashboard</Link>} />;
   if (!data) return <Empty />;
 
   return (
     <>
       <Breadcrumb
         style={{ marginBottom: 12 }}
-        items={[{ title: <Link to="/learn">{data.program.name}</Link> }, { title: `${data.module.sort_order}. ${data.module.title}` }, { title: 'Quiz' }]}
+        items={[
+          { title: <Link to="/learn">Dashboard</Link> },
+          { title: <Link to={coursePath(data.program.id)}>{data.program.name}</Link> },
+          { title: `${data.module.sort_order}. ${data.module.title}` },
+          { title: 'Quiz' },
+        ]}
       />
       <Card title={`Quiz: ${data.module.title}`}>
         {result ? (
-          <ResultView result={result} onBack={() => setResult(null)} />
+          <ResultView result={result} onBack={() => setResult(null)} programId={data.program.id} />
         ) : attempt ? (
           <Attempt attempt={attempt} onSubmit={(a) => submit.mutate(a)} submitting={submit.isPending} />
         ) : (

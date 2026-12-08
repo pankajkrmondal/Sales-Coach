@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Spin } from 'antd';
 import { useAuth } from './context/AuthContext.jsx';
@@ -7,15 +8,18 @@ import LoginPage from './pages/LoginPage.jsx';
 import ChangePasswordPage from './pages/ChangePasswordPage.jsx';
 import NotFound from './pages/NotFound.jsx';
 import LearnerDashboard from './pages/learner/LearnerDashboard.jsx';
+import CoursePage from './pages/learner/CoursePage.jsx';
 import LessonPage from './pages/learner/LessonPage.jsx';
 import QuizPage from './pages/learner/QuizPage.jsx';
 import RoleplayHub from './pages/learner/RoleplayHub.jsx';
 import RoleplaySession from './pages/learner/RoleplaySession.jsx';
 import ReadinessPage from './pages/learner/ReadinessPage.jsx';
 import SignupPage from './pages/SignupPage.jsx';
-import AdminHome from './pages/admin/AdminHome.jsx';
 import TeamReadiness from './pages/manager/TeamReadiness.jsx';
 import VerifyCertificate from './pages/verify/VerifyCertificate.jsx';
+
+// The Admin Panel is a separate bundle: learners never download it
+const AdminApp = lazy(() => import('./pages/admin/AdminApp.jsx'));
 
 function RequireAuth({ roles, children }) {
   const { user, loading } = useAuth();
@@ -53,6 +57,7 @@ export default function App() {
         }
       >
         <Route path="/learn" element={<LearnerDashboard />} />
+        <Route path="/learn/programs/:programId" element={<CoursePage />} />
         <Route path="/learn/lessons/:lessonId" element={<LessonPage />} />
         <Route path="/learn/modules/:moduleId/quiz" element={<QuizPage />} />
         <Route path="/learn/programs/:programId/roleplay" element={<RoleplayHub />} />
@@ -66,15 +71,19 @@ export default function App() {
             </RequireAuth>
           }
         />
-        <Route
-          path="/admin"
-          element={
-            <RequireAuth roles={ADMIN_ROLES}>
-              <AdminHome />
-            </RequireAuth>
-          }
-        />
       </Route>
+
+      {/* Admin Panel: its own shell and routes, loaded on demand (doc 15, Phase 2) */}
+      <Route
+        path="/admin/*"
+        element={
+          <RequireAuth roles={ADMIN_ROLES}>
+            <Suspense fallback={<Spin fullscreen />}>
+              <AdminApp />
+            </Suspense>
+          </RequireAuth>
+        }
+      />
 
       <Route path="*" element={<NotFound />} />
     </Routes>

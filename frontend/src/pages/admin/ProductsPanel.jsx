@@ -1,12 +1,12 @@
 /**
- * Admin → Products (G2): add a product, set up its website, documents and sales
- * settings, and run the onboarding steps that used to be CLI scripts. Every AI result
- * is a draft to approve in Content review, Course and Personas.
+ * Product setup parts (G2), used by the product page tabs (ProductPage.jsx, doc 15
+ * Phase 4): website and documents, pasted text, sales settings, and the onboarding
+ * steps that used to be CLI scripts. Every AI result is a draft to approve.
  */
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import {
-  Alert, App, Button, Card, Col, Descriptions, Empty, Form, Input, InputNumber, Modal, Popconfirm, Row, Select, Space, Switch,
-  Table, Tabs, Tag, Tooltip, Typography, Upload,
+  Alert, App, Button, Card, Col, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Switch,
+  Table, Tag, Tooltip, Typography, Upload,
 } from 'antd';
 import {
   DeleteOutlined, PlayCircleOutlined, PlusOutlined, ReloadOutlined, UploadOutlined,
@@ -14,9 +14,6 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import api, { errorMessage } from '../../services/api.js';
-import { useAuth } from '../../context/AuthContext.jsx';
-import { ORG_ADMIN_ROLES } from '../../constants/roles.js';
-import { useAdminProduct } from './AdminProduct.jsx';
 
 const DIMENSIONS = ['need', 'team', 'industry', 'role', 'size', 'custom'];
 const STATE = {
@@ -30,7 +27,7 @@ const ORIGIN = {
   file: { color: 'gold', text: 'From the data file (not saved here yet)' },
   none: { color: 'default', text: 'Not set' },
 };
-const ACCEPT = '.pdf,.docx,.pptx,.txt,.md';
+export const ACCEPT = '.pdf,.docx,.pptx,.txt,.md,.json';
 
 const lines = (text) => (text || '').split('\n').map((l) => l.trim()).filter(Boolean);
 const joinLines = (list) => (list || []).join('\n');
@@ -64,51 +61,9 @@ function OriginTag({ origin }) {
   return <Tag color={o.color}>{o.text}</Tag>;
 }
 
-// ── New product ───────────────────────────────────────────────────────
-
-function NewProductModal({ open, onClose }) {
-  const { message } = App.useApp();
-  const queryClient = useQueryClient();
-  const { setProductId } = useAdminProduct();
-  const [form] = Form.useForm();
-  const create = useMutation({
-    mutationFn: (values) => api.post('/admin/products', values).then((r) => r.data),
-    onSuccess: (data) => {
-      message.success(`${data.product.name} added with its sales program`);
-      queryClient.invalidateQueries({ queryKey: ['admin-products'] });
-      queryClient.invalidateQueries({ queryKey: ['manager-programs'] });
-      setProductId(data.product.id);
-      onClose();
-    },
-    onError: (err) => message.error(errorMessage(err)),
-  });
-  return (
-    <Modal open={open} onCancel={onClose} title="New product" okText="Add product" confirmLoading={create.isPending} onOk={() => form.submit()} destroyOnHidden>
-      <Typography.Paragraph type="secondary">
-        Adds the product and its sales program with the six readiness skills. Next, add documents or check the website,
-        fill in the sales facts, then run the onboarding steps.
-      </Typography.Paragraph>
-      <Form form={form} layout="vertical" preserve={false} onFinish={(v) => create.mutate({ ...v, website_url: emptyToNull(v.website_url), sitemap_url: emptyToNull(v.sitemap_url) })}>
-        <Form.Item name="name" label="Product name" rules={[{ required: true, min: 2, message: 'Enter the product name' }]}>
-          <Input maxLength={200} />
-        </Form.Item>
-        <Form.Item name="website_url" label="Website" extra="Optional. Leave empty for a product known only from documents.">
-          <Input placeholder="https://example.com" maxLength={500} />
-        </Form.Item>
-        <Form.Item name="sitemap_url" label="Sitemap" extra="Empty: the website address + /sitemap.xml.">
-          <Input placeholder="https://example.com/sitemap.xml" maxLength={500} />
-        </Form.Item>
-        <Form.Item name="exclude_paths" label="Pages never read" extra="Path starts, e.g. /careers/. Blog and admin paths are always skipped.">
-          <Select mode="tags" tokenSeparators={[',', ' ']} placeholder="/careers/" />
-        </Form.Item>
-      </Form>
-    </Modal>
-  );
-}
-
 // ── Onboarding steps ──────────────────────────────────────────────────
 
-const STEPS = [
+export const STEPS = [
   {
     key: 'ingest',
     title: '1. Read website and documents',
@@ -141,7 +96,7 @@ const STEPS = [
   },
 ];
 
-function StepRow({ step, state, estimate, productId }) {
+export function StepRow({ step, state, estimate, productId }) {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const run = useMutation({
@@ -193,46 +148,17 @@ function StepRow({ step, state, estimate, productId }) {
   );
 }
 
-function OverviewTab({ setup }) {
-  const { counts } = setup;
-  const sum = (o) => Object.values(o || {}).reduce((n, v) => n + v, 0);
-  const sourceCount = (type) => counts.sources.filter((s) => s.type === type && s.status === 'active').reduce((n, s) => n + s.count, 0);
-  const pair = (o, a = 'approved') => `${o?.[a] || 0} approved of ${sum(o)}`;
-  return (
-    <>
-      <Descriptions size="small" bordered column={{ xs: 1, md: 2, xl: 3 }} style={{ marginBottom: 16 }}>
-        <Descriptions.Item label="Web pages">{sourceCount('website')}</Descriptions.Item>
-        <Descriptions.Item label="Documents">{sourceCount('document')}</Descriptions.Item>
-        <Descriptions.Item label="Passages">{sum(counts.chunks) - (counts.chunks.superseded || 0)} ({counts.chunks.published || 0} published)</Descriptions.Item>
-        <Descriptions.Item label="Segment profiles">{pair(counts.segments)}</Descriptions.Item>
-        <Descriptions.Item label="Objections">{pair(counts.objections)}</Descriptions.Item>
-        <Descriptions.Item label="Personas">{pair(counts.personas)}</Descriptions.Item>
-        <Descriptions.Item label="Course modules">{sum(counts.modules) ? `${counts.modules.published || 0} published of ${sum(counts.modules)}` : 'No outline yet'}</Descriptions.Item>
-        <Descriptions.Item label="Sales program">{setup.program?.name || '–'}</Descriptions.Item>
-        <Descriptions.Item label="Listed for sign-up">{setup.product.status === 'published' ? 'Yes' : 'No'}</Descriptions.Item>
-      </Descriptions>
-      {STEPS.map((step) => (
-        <StepRow key={step.key} step={step} state={setup.onboarding[step.key]} estimate={setup.estimates[step.key]} productId={setup.product.id} />
-      ))}
-      <Alert
-        type="info"
-        showIcon
-        message="After these steps"
-        description="Approve the segment profiles and objections in Content review, then open Course → Build academy: it writes the outline, the lessons and the quiz questions, and stops at each approval. Publish the modules there, and approve the personas. Learners see nothing until it is approved."
-      />
-    </>
-  );
-}
-
 // ── Website and documents ─────────────────────────────────────────────
 
-function WebsiteForm({ setup }) {
+export function WebsiteForm({ setup }) {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const [form] = Form.useForm();
   const { product } = setup;
   useEffect(() => {
-    form.setFieldsValue({ name: product.name, website_url: product.website_url, sitemap_url: product.sitemap_url, exclude_paths: product.exclude_paths });
+    form.setFieldsValue({
+      name: product.name, description: product.description, website_url: product.website_url, sitemap_url: product.sitemap_url, exclude_paths: product.exclude_paths,
+    });
   }, [product, form]);
   const save = useMutation({
     mutationFn: (v) => api.patch(`/admin/products/${product.id}`, v).then((r) => r.data),
@@ -245,7 +171,14 @@ function WebsiteForm({ setup }) {
   });
   return (
     <Card size="small" title="Product and website" style={{ marginBottom: 16 }}>
-      <Form form={form} layout="vertical" onFinish={(v) => save.mutate({ ...v, website_url: emptyToNull(v.website_url), sitemap_url: emptyToNull(v.sitemap_url) })}>
+      <Form
+        form={form}
+        layout="vertical"
+        onFinish={(v) => save.mutate({ ...v, description: emptyToNull(v.description), website_url: emptyToNull(v.website_url), sitemap_url: emptyToNull(v.sitemap_url) })}
+      >
+        <Form.Item name="description" label="Short description" extra="Shown in the product list.">
+          <Input.TextArea rows={2} maxLength={1000} showCount />
+        </Form.Item>
         <Row gutter={16}>
           <Col xs={24} md={8}><Form.Item name="name" label="Name" rules={[{ required: true, min: 2 }]}><Input maxLength={200} /></Form.Item></Col>
           <Col xs={24} md={8}><Form.Item name="website_url" label="Website"><Input placeholder="https://example.com" maxLength={500} /></Form.Item></Col>
@@ -261,7 +194,7 @@ function WebsiteForm({ setup }) {
 }
 
 /** How the website is read (G2c): plain HTTP, the headless browser, or automatic; page limit for crawls. */
-function WebsiteReadingForm({ setup }) {
+export function WebsiteReadingForm({ setup }) {
   const [form] = Form.useForm();
   const save = useSaveSettings(setup.product.id, 'Website reading');
   useEffect(() => {
@@ -306,7 +239,7 @@ function WebsiteReadingForm({ setup }) {
   );
 }
 
-function DocumentsCard({ productId }) {
+export function DocumentsCard({ productId }) {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const { data: docs, isLoading } = useQuery({
@@ -359,7 +292,8 @@ function DocumentsCard({ productId }) {
       )}
     >
       <Typography.Paragraph type="secondary">
-        PDF, Word (.docx), PowerPoint (.pptx), .txt or .md, up to 15 MB: brochures, price lists, sales decks, product manuals.
+        PDF, Word (.docx), PowerPoint (.pptx), .txt, .md or .json, up to 15 MB: brochures, price lists, sales decks, product manuals.
+        Pasted text and JSON added below are listed here too.
         The text is read on upload; scanned PDFs need OCR first. A document can be used in segment pages and objection groups
         with its reference (doc://…), or with the prefix doc:// for all documents.
       </Typography.Paragraph>
@@ -409,6 +343,80 @@ function DocumentsCard({ productId }) {
   );
 }
 
+/**
+ * Text fields for one pasted source (also used by the add-product form). Inside a
+ * Form.List, `prefix` is the item's relative name and `listName` the list's name:
+ * Form.Item names are relative there, but useWatch needs the full path.
+ */
+export function TextSourceFields({ prefix = [], listName }) {
+  const format = Form.useWatch([...(listName ? [listName] : []), ...prefix, 'format']);
+  return (
+    <>
+      <Row gutter={12}>
+        <Col xs={24} md={16}>
+          <Form.Item name={[...prefix, 'title']} label="Title" extra="What it is, e.g. “Price list 2026”.">
+            <Input maxLength={200} placeholder="Pasted text" />
+          </Form.Item>
+        </Col>
+        <Col xs={24} md={8}>
+          <Form.Item name={[...prefix, 'format']} label="Format" initialValue="text">
+            <Select options={[{ value: 'text', label: 'Text' }, { value: 'json', label: 'JSON' }]} />
+          </Form.Item>
+        </Col>
+      </Row>
+      <Form.Item
+        name={[...prefix, 'content']}
+        label={format === 'json' ? 'JSON' : 'Text'}
+        rules={[
+          { required: true, message: 'Paste the text' },
+          {
+            validator: (_, v) => {
+              if (format !== 'json' || !v) return Promise.resolve();
+              try {
+                JSON.parse(v);
+                return Promise.resolve();
+              } catch {
+                return Promise.reject(new Error('This is not valid JSON'));
+              }
+            },
+          },
+        ]}
+        extra={format === 'json' ? 'Each value is stored with its keys as context, e.g. “Plans > 1 > Price: 499”.' : 'At least 50 characters.'}
+      >
+        <Input.TextArea rows={6} style={format === 'json' ? { fontFamily: 'monospace' } : undefined} />
+      </Form.Item>
+    </>
+  );
+}
+
+/** Pasted text or JSON as a source (doc 15, Phase 3; Rohit, 8 Dec). */
+export function TextSourceCard({ productId }) {
+  const { message } = App.useApp();
+  const queryClient = useQueryClient();
+  const [form] = Form.useForm();
+  const add = useMutation({
+    mutationFn: (v) => api.post(`/admin/products/${productId}/text-sources`, v).then((r) => r.data),
+    onSuccess: (d) => {
+      message.success(`${d.document.title} added; indexing in the background`);
+      form.resetFields();
+      queryClient.invalidateQueries({ queryKey: ['product-documents', productId] });
+      queryClient.invalidateQueries({ queryKey: ['product-setup', productId] });
+    },
+    onError: (err) => message.error(errorMessage(err)),
+  });
+  return (
+    <Card size="small" title="Paste text or JSON" style={{ marginTop: 16 }}>
+      <Typography.Paragraph type="secondary">
+        For facts that are not on the website or in a file: a feature list, FAQ answers, pricing as JSON from another system.
+      </Typography.Paragraph>
+      <Form form={form} layout="vertical" onFinish={(v) => add.mutate(v)}>
+        <TextSourceFields />
+        <Button type="primary" htmlType="submit" icon={<PlusOutlined />} loading={add.isPending}>Add to knowledge base</Button>
+      </Form>
+    </Card>
+  );
+}
+
 // ── Settings forms ────────────────────────────────────────────────────
 
 function SettingsCard({ title, origin, help, children, form, onFinish, saving }) {
@@ -423,7 +431,7 @@ function SettingsCard({ title, origin, help, children, form, onFinish, saving })
   );
 }
 
-function FactsForm({ setup }) {
+export function FactsForm({ setup }) {
   const [form] = Form.useForm();
   const save = useSaveSettings(setup.product.id, 'Sales facts');
   useEffect(() => {
@@ -452,7 +460,7 @@ function FactsForm({ setup }) {
   );
 }
 
-function CourseSettingsForm({ setup }) {
+export function CourseSettingsForm({ setup }) {
   const [form] = Form.useForm();
   const save = useSaveSettings(setup.product.id, 'Course settings');
   useEffect(() => {
@@ -497,7 +505,7 @@ function CourseSettingsForm({ setup }) {
   );
 }
 
-function SegmentsForm({ setup }) {
+export function SegmentsForm({ setup }) {
   const [form] = Form.useForm();
   const save = useSaveSettings(setup.product.id, 'Segment pages');
   useEffect(() => {
@@ -539,7 +547,7 @@ function SegmentsForm({ setup }) {
   );
 }
 
-function ObjectionGroupsForm({ setup }) {
+export function ObjectionGroupsForm({ setup }) {
   const [form] = Form.useForm();
   const save = useSaveSettings(setup.product.id, 'Objection groups');
   useEffect(() => {
@@ -602,7 +610,7 @@ function ObjectionGroupsForm({ setup }) {
   );
 }
 
-function PersonaPresetsForm({ setup }) {
+export function PersonaPresetsForm({ setup }) {
   const [form] = Form.useForm();
   const save = useSaveSettings(setup.product.id, 'Persona presets');
   const segmentNames = (dimension) => [...new Set((setup.settings.segments || []).filter((s) => s.dimension === dimension).map((s) => s.name))]
@@ -676,57 +684,4 @@ function PersonaPresetsForm({ setup }) {
   );
 }
 
-// ── Screen ────────────────────────────────────────────────────────────
-
-export default function ProductsPanel() {
-  const { user } = useAuth();
-  const { productId, products, isLoading: loadingProducts } = useAdminProduct();
-  const [adding, setAdding] = useState(false);
-  const { data: setup, isLoading, error } = useSetup(productId);
-  const canAdd = ORG_ADMIN_ROLES.includes(user.role);
-
-  const toolbar = canAdd && (
-    <Space style={{ marginBottom: 12 }}>
-      <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>New product</Button>
-      {products.length > 1 && <Typography.Text type="secondary">Choose the product at the top of the page.</Typography.Text>}
-    </Space>
-  );
-
-  let body;
-  if (loadingProducts || (productId && isLoading)) body = <Card loading />;
-  else if (!productId) body = <Empty description="No products yet" />;
-  else if (error) body = <Alert type="error" showIcon message={errorMessage(error)} />;
-  else {
-    body = (
-      <Tabs
-        type="card"
-        items={[
-          { key: 'overview', label: 'Onboarding', children: <OverviewTab setup={setup} /> },
-          {
-            key: 'sources',
-            label: 'Website and documents',
-            children: (
-              <>
-                <WebsiteForm setup={setup} />
-                <WebsiteReadingForm setup={setup} />
-                <DocumentsCard productId={productId} />
-              </>
-            ),
-          },
-          { key: 'facts', label: 'Sales facts', children: <FactsForm setup={setup} /> },
-          { key: 'segments', label: 'Segment pages', children: <SegmentsForm setup={setup} /> },
-          { key: 'objections', label: 'Objection groups', children: <ObjectionGroupsForm setup={setup} /> },
-          { key: 'personas', label: 'Persona presets', children: <PersonaPresetsForm setup={setup} /> },
-          { key: 'course', label: 'Course settings', children: <CourseSettingsForm setup={setup} /> },
-        ]}
-      />
-    );
-  }
-  return (
-    <>
-      {toolbar}
-      {body}
-      <NewProductModal open={adding} onClose={() => setAdding(false)} />
-    </>
-  );
-}
+export { useSetup };

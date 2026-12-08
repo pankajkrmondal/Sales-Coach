@@ -10,7 +10,7 @@ import {
 } from '../../config/roles.js';
 import AppError from '../../utils/AppError.js';
 import {
-  assignableRoles, canManageUser, generatePassword, passwordProblem, rankOf, slugify, userChangeProblem,
+  assignableRoles, canManageUser, generatePassword, passwordProblem, programsAvailableTo, rankOf, slugify, userChangeProblem,
 } from './policy.js';
 
 const BCRYPT_ROUNDS = 12;
@@ -51,7 +51,8 @@ const USER_INCLUDE = {
 export async function accessOptions(actor, orgId) {
   const org = await targetOrganization(actor, orgId);
   const [programs, products, teams, companies] = await Promise.all([
-    prisma.programs.findMany({ where: { organization_id: org.id }, select: { id: true, name: true, product_id: true }, orderBy: { name: 'asc' } }),
+    // Courses of products the company owns or is assigned (doc 15, Phase 3)
+    prisma.programs.findMany({ where: programsAvailableTo(org.id), select: { id: true, name: true, product_id: true }, orderBy: { name: 'asc' } }),
     prisma.products.findMany({ where: { organization_id: org.id }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
     prisma.teams.findMany({ where: { organization_id: org.id }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
     actor.role === ROLES.SUPER_ADMIN
@@ -138,7 +139,10 @@ async function setLinks(tx, user, { programIds, productIds, teamIds }, actorId) 
 }
 
 async function validateLinks(orgId, { programIds, productIds, teamIds }) {
-  await assertInOrg('programs', programIds, orgId, 'courses');
+  if (programIds?.length) {
+    const count = await prisma.programs.count({ where: { AND: [{ id: { in: programIds } }, programsAvailableTo(orgId)] } });
+    if (count !== new Set(programIds).size) throw new AppError('One of the courses was not found.', 400);
+  }
   await assertInOrg('products', productIds, orgId, 'products');
   await assertInOrg('teams', teamIds, orgId, 'teams');
 }

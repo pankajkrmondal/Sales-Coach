@@ -25,9 +25,10 @@ export function toPgVector(vector) {
 /**
  * @param {string[]} texts
  * @param {'RETRIEVAL_DOCUMENT'|'RETRIEVAL_QUERY'} [taskType]
+ * @param {{ userId?: string, organizationId?: string, productId?: string }} [who]  who the cost belongs to (doc 15, Phase 5)
  * @returns {Promise<number[][]>} one normalised vector per text
  */
-export async function embedTexts(texts, taskType = 'RETRIEVAL_DOCUMENT') {
+export async function embedTexts(texts, taskType = 'RETRIEVAL_DOCUMENT', who = {}) {
   const { apiKey, embeddingModel, embeddingDims } = config.ai.gemini;
   if (!apiKey) throw new ProviderError('SC_GEMINI_API_KEY is not set', { status: 401 });
   if (!texts.length) return [];
@@ -71,7 +72,7 @@ export async function embedTexts(texts, taskType = 'RETRIEVAL_DOCUMENT') {
     // Gemini does not return token counts here; estimate about 4 characters per token
     const estTokens = Math.ceil(batch.reduce((n, t) => n + t.length, 0) / 4);
     await logUsage({
-      route: 'embedding', tier: 'embed', model: embeddingModel,
+      route: 'embedding', tier: 'embed', model: embeddingModel, ...who,
       usage: { inputTokens: estTokens }, latencyMs: Date.now() - started, status: 'ok',
     });
   }

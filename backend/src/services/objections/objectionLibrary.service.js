@@ -62,7 +62,7 @@ export function objectionHash({ category, objection, response }) {
 }
 
 /** Source blocks for a website group: listed URLs and/or every page under a URL prefix. */
-async function websiteGroupSources(productId, group) {
+export async function websiteGroupSources(productId, group) {
   const where = { product_id: productId, status: 'active', text: { not: null } };
   const or = [];
   if (group.urls?.length) or.push({ url: { in: group.urls } });
@@ -76,7 +76,7 @@ async function websiteGroupSources(productId, group) {
 }
 
 /** Source blocks for a segment group: the objections and FAQs of one dimension's profiles. */
-async function segmentGroupSources(productId, dimension) {
+export async function segmentGroupSources(productId, dimension) {
   const segments = await prisma.product_segments.findMany({
     where: { product_id: productId, dimension, status: { in: ['draft', 'approved'] }, source_url: { not: null } },
     orderBy: { name: 'asc' },
@@ -136,6 +136,7 @@ export async function buildObjectionGroup({ productId, group, pricingRule, userI
     schemaName: 'objection_library',
     promptVersion: prompt.version,
     userId,
+    productId,
   });
 
   const { kept, dropped } = sanitizeItems(data.items, { allowedUrls: sources.map((s) => s.url), allowedTags });

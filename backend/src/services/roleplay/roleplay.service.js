@@ -161,7 +161,7 @@ export async function createPracticePersona(user, programId, spec) {
   const gates = roleplayGates({ totals: view.totals, settings: view.program.settings, admin: view.isAdmin });
   if (!gates.practiceOpen) throw new AppError('Practice opens when every module is complete.', 403);
   try {
-    const { persona, reused } = await buildPersona({ programId, spec, kind: 'practice', userId: user.id });
+    const { persona, reused } = await buildPersona({ programId, spec, kind: 'practice', userId: user.id, organizationId: user.organization_id });
     return { persona: publicPersona(persona), reused };
   } catch (err) {
     if (err instanceof InvalidOutputError || err instanceof ProviderError) {
@@ -173,9 +173,13 @@ export async function createPracticePersona(user, programId, spec) {
 }
 
 export async function startSession(user, { personaId, mode }) {
-  const persona = await prisma.personas.findFirst({ where: { id: personaId, organization_id: user.organization_id } });
+  // A buyer belongs to the product's owner company; learners of companies the product is
+  // assigned to use it too (doc 15, Phase 3). programView checks the course is open to them.
+  const persona = await prisma.personas.findUnique({ where: { id: personaId } });
   if (!persona || persona.status === 'retired') throw new AppError('Buyer not found.', 404);
-  const view = await programView(user, persona.program_id); // enrolment check
+  const view = await programView(user, persona.program_id).catch((err) => {
+    throw err.statusCode === 404 ? new AppError('Buyer not found.', 404) : err;
+  }); // course and enrolment check
   const admin = view.isAdmin;
   const gates = roleplayGates({ totals: view.totals, settings: view.program.settings, admin });
 
@@ -203,18 +207,19 @@ export async function startSession(user, { personaId, mode }) {
 
 async function loadSession(user, sessionId, { forWrite = false } = {}) {
   const session = await prisma.roleplay_sessions.findFirst({
-    where: { id: sessionId, persona: { organization_id: user.organization_id } },
+    where: { id: sessionId },
     include: {
       persona: { include: { program: { include: { product: true } } } },
       turns: { orderBy: { turn_index: 'asc' } },
-      user: { select: { id: true, name: true } },
+      user: { select: { id: true, name: true, organization_id: true } },
     },
   });
   // Reviewers may read sessions in their scope (G1: sales managers their teams, product
   // managers their products, organisation admins everyone); only the owner may talk
   if (!session || (session.user_id !== user.id && (forWrite || !isReviewer(user)))) throw new AppError('Roleplay not found.', 404);
   if (session.user_id !== user.id) {
-    await assertCanReviewLearner(user, { learnerId: session.user_id, learnerOrgId: session.persona.organization_id, productId: session.persona.program.product_id })
+    // Reviewers stay within the learner's company, even when the product belongs to another
+    await assertCanReviewLearner(user, { learnerId: session.user_id, learnerOrgId: session.user.organization_id, productId: session.persona.program.product_id })
       .catch(() => { throw new AppError('Roleplay not found.', 404); });
   }
   return session;
@@ -234,7 +239,7 @@ function sessionView(session) {
       ended_at: session.ended_at,
       learnerTurns,
       turnCap: config.limits.roleplayTurnCap,
-      user: session.user,
+      user: { id: session.user.id, name: session.user.name },
       programId: session.persona.program_id,
     },
     persona: publicPersona(session.persona),
@@ -274,6 +279,8 @@ export async function sendTurn({ user, sessionId, text, onDelta, signal }) {
     learnerText: text,
     isLast,
     userId: user.id,
+    organizationId: user.organization_id,
+    productId: persona.program.product_id,
     onDelta,
     signal,
   });

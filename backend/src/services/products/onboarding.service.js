@@ -242,9 +242,38 @@ export async function runPersonas(productId, { userId = null } = {}) {
 
 const RUNNERS = { ingest: runIngest, segments: runSegments, objections: runObjections, personas: runPersonas };
 
-/** Worker entry: runs one step and records its state, result or error. */
-export async function runOnboardingJob(job) {
-  const { productId, step, userId = null, force = false } = job.data;
+/**
+ * Steps the course outline needs that have not produced anything yet (doc 15, Phase 4:
+ * they run on their own before the build instead of being buttons pressed in order):
+ *   ingest      no indexed passages yet
+ *   segments    segment pages are set up but no profile is built
+ *   objections  objection groups (or segments) exist but the library is empty
+ * Pure: give it the counts. Steps that produced something are never repeated here.
+ */
+export function stepsBeforeCourse({ passages, segmentPages, profiles, objectionGroups, objections }) {
+  const steps = [];
+  if (!passages) steps.push('ingest');
+  if (segmentPages && !profiles) steps.push('segments');
+  if (objectionGroups && !objections) steps.push('objections');
+  return steps;
+}
+
+/** The counts stepsBeforeCourse needs, for one product. */
+export async function courseReadiness(p) {
+  const segmentsListed = loadProductData(p, 'segments', []) || [];
+  const [passages, profiles, objections, dims] = await Promise.all([
+    prisma.kb_chunks.count({ where: { product_id: p.id, status: { not: 'superseded' } } }),
+    // A built profile carries the hash of the page it was written from; registered pages have none
+    prisma.product_segments.count({ where: { product_id: p.id, content_hash: { not: null } } }),
+    prisma.objections.count({ where: { product_id: p.id, status: { not: 'rejected' } } }),
+    prisma.product_segments.groupBy({ by: ['dimension'], where: { product_id: p.id } }),
+  ]);
+  const dimensions = [...new Set([...dims.map((d) => d.dimension), ...segmentsListed.map((s) => s.dimension)])];
+  const objectionGroups = objectionGroupsFor(loadProductData(p, 'objection-groups', null), dimensions).length;
+  return { passages, segmentPages: segmentsListed.length, profiles, objectionGroups, objections };
+}
+
+async function runStep(productId, step, { userId, force }) {
   const run = RUNNERS[step];
   if (!run) throw new Error(`Unknown onboarding step: ${step}`);
   await setStepState(productId, step, { state: 'running', started_at: new Date().toISOString(), error: null });
@@ -257,6 +286,41 @@ export async function runOnboardingJob(job) {
     await setStepState(productId, step, { state: 'failed', finished_at: new Date().toISOString(), error: err.message.slice(0, 1000) });
     throw err;
   }
+}
+
+/**
+ * Worker entry: runs one step, or ("Create learning module", doc 15 Phase 4) several steps
+ * in order and then queues Build academy. A failed step stops the chain; its error is shown
+ * on the step, and the steps after it are marked as not run.
+ */
+export async function runOnboardingJob(job) {
+  const { productId, step, steps, then, userId = null, force = false } = job.data;
+  const list = steps?.length ? steps : [step];
+  const results = {};
+  for (const [i, s] of list.entries()) {
+    try {
+      results[s] = await runStep(productId, s, { userId, force });
+    } catch (err) {
+      for (const skipped of list.slice(i + 1)) {
+        await setStepState(productId, skipped, { state: 'failed', finished_at: new Date().toISOString(), error: `Not run: "${s}" failed first.` });
+      }
+      if (then === 'academy') await setStepState(productId, 'academy_prep', { state: 'failed', finished_at: new Date().toISOString(), error: err.message.slice(0, 1000) });
+      throw err;
+    }
+  }
+  if (then === 'academy') {
+    // Imported here: academy.service imports this module
+    const { startAcademy } = await import('../course/academy.service.js');
+    const program = await prisma.programs.findFirstOrThrow({ where: { product_id: productId, type: 'sales' } });
+    try {
+      await startAcademy({ program, user: { id: userId } });
+      await setStepState(productId, 'academy_prep', { state: 'done', finished_at: new Date().toISOString(), error: null });
+    } catch (err) {
+      await setStepState(productId, 'academy_prep', { state: 'failed', finished_at: new Date().toISOString(), error: err.message.slice(0, 1000) });
+      throw err;
+    }
+  }
+  return steps?.length ? results : results[step];
 }
 
 function round(n) {
