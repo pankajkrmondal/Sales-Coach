@@ -181,7 +181,7 @@ async function segmentProfiles(productId, spec) {
  * @param {string} [p.userId]
  * @returns {Promise<{ persona: object, reused: boolean, costUsd: number }>}
  */
-export async function buildPersona({ programId, spec: rawSpec, kind, isCertification = false, note = null, userId = null }) {
+export async function buildPersona({ programId, spec: rawSpec, kind, isCertification = false, note = null, userId = null, organizationId = null }) {
   const spec = normaliseSpec(rawSpec);
   const program = await prisma.programs.findUniqueOrThrow({ where: { id: programId }, include: { product: true } });
   const product = program.product;
@@ -261,6 +261,9 @@ export async function buildPersona({ programId, spec: rawSpec, kind, isCertifica
       schemaName: 'persona_card',
       promptVersion: prompt.version,
       userId,
+      // A learner's practice buyer is the learner's company's cost; an admin preset is the product owner's
+      organizationId: kind === 'admin' ? null : organizationId,
+      productId: product.id,
       cacheKeyParts: { attempt },
     });
     costUsd += result.costUsd;

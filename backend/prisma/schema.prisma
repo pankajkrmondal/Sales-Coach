@@ -22,9 +22,10 @@ model organizations {
   status     String   @default("active") @db.VarChar(20) // active | disabled
   created_at DateTime @default(now()) @db.Timestamptz(6)
 
-  products products[]
-  users    users[]
-  teams    teams[]
+  products          products[]
+  users             users[]
+  teams             teams[]
+  product_companies product_companies[]
 }
 
 model products {
@@ -32,6 +33,8 @@ model products {
   organization_id String   @db.Uuid
   name            String   @db.VarChar(200)
   slug            String   @db.VarChar(100)
+  /// Short description shown in the product list (doc 15, Phase 3)
+  description     String?  @db.VarChar(1000)
   website_url     String?
   sitemap_url     String?
   /// Paths never ingested, e.g. ["/blog/", "/wp-admin/"]
@@ -50,8 +53,25 @@ model products {
   product_segments    product_segments[]
   content_updates     content_updates[]
   product_assignments product_assignments[]
+  companies           product_companies[]
 
   @@unique([organization_id, slug])
+}
+
+/// Companies a product is assigned to (doc 15, Phase 3; Sachin, 8 Dec). Their learners can be
+/// enrolled in the product's course. products.organization_id stays the owner, which keeps the
+/// content (course, buyers, sources); the owner always has a row here too.
+model product_companies {
+  product_id      String   @db.Uuid
+  organization_id String   @db.Uuid
+  assigned_at     DateTime @default(now()) @db.Timestamptz(6)
+  assigned_by     String?  @db.Uuid
+
+  product      products      @relation(fields: [product_id], references: [id], onDelete: Cascade)
+  organization organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+
+  @@id([product_id, organization_id])
+  @@index([organization_id])
 }
 
 /// A coaching program on a product. "sales" first; "pmo" later (doc 11 section 6).
@@ -669,6 +689,10 @@ model ai_usage_log {
   key_alias      String   @db.VarChar(50)
   environment    String   @db.VarChar(20)
   user_id        String?  @db.Uuid
+  // Who the cost belongs to (doc 15, Phase 5). Plain ids, no relations: a log row
+  // must outlive a deleted product or company. Older rows are null ("Unassigned").
+  organization_id String? @db.Uuid
+  product_id      String? @db.Uuid
   prompt_version String?  @db.VarChar(50)
   input_tokens   Int      @default(0)
   output_tokens  Int      @default(0)
@@ -681,6 +705,8 @@ model ai_usage_log {
 
   @@index([created_at])
   @@index([route, created_at])
+  @@index([organization_id, created_at])
+  @@index([product_id, created_at])
 }
 
 model ai_cache {

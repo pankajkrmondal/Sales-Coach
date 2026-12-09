@@ -1,0 +1,44 @@
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { ReadOutlined } from '@ant-design/icons';
+import { useAuth } from '../context/AuthContext.jsx';
+import { AdminProductProvider } from '../pages/admin/AdminProduct.jsx';
+import { adminGroupsFor, adminItemFor } from '../pages/admin/adminNav.jsx';
+import SidebarShell, { PortalSwitch } from './SidebarShell.jsx';
+
+/**
+ * The Admin Panel: its own shell at /admin/*, separate from the learner portal
+ * (Sachin, 8 Dec, "a different admin panel", as in the ATS). Sidebar sections by
+ * group. The product comes from the product page address (doc 15, Phase 4), so there is
+ * no product picker in the top bar any more.
+ */
+export default function AdminLayout() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const current = adminItemFor(location.pathname);
+  const groups = adminGroupsFor(user.role);
+
+  const items = groups.map((g) => ({
+    key: `group-${g.key}`,
+    type: 'group',
+    label: g.label,
+    children: g.items.map((i) => ({ key: i.key, icon: i.icon, label: i.label })),
+  }));
+  const pathOf = Object.fromEntries(groups.flatMap((g) => g.items.map((i) => [i.key, i.path])));
+
+  return (
+    <AdminProductProvider>
+      <SidebarShell
+        className="mw-admin"
+        items={items}
+        selectedKey={current?.key}
+        onSelect={(key) => pathOf[key] && navigate(pathOf[key])}
+        title={current?.label}
+        brandSub="Admin Panel"
+        topbarExtra={<PortalSwitch icon={<ReadOutlined />} label="Learner portal" to="/learn" />}
+      >
+        <Outlet />
+      </SidebarShell>
+    </AdminProductProvider>
+  );
+}

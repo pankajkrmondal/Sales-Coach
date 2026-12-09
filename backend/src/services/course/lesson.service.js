@@ -186,6 +186,7 @@ export async function composeLesson({ lesson, note = '', regenerate = false, use
     schemaName: 'lesson',
     promptVersion: prompt.version,
     userId,
+    productId: product.id,
     // A plain "regenerate" with unchanged input must still produce a new version
     cacheKeyParts: regenerate && !note.trim() ? { regeneration: Date.now() } : {},
   });

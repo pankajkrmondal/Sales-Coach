@@ -132,7 +132,7 @@ export default function RoleplayHub() {
 
   return (
     <>
-      <Breadcrumb style={{ marginBottom: 12 }} items={[{ title: <Link to="/learn">Learn</Link> }, { title: data.program.name }, { title: 'Roleplay' }]} />
+      <Breadcrumb style={{ marginBottom: 12 }} items={[{ title: <Link to="/learn">Dashboard</Link> }, { title: <Link to={`/learn/programs/${programId}`}>{data.program.name}</Link> }, { title: 'Roleplay' }]} />
       <PageHeader
         eyebrow="Roleplay"
         title="Practise selling to"

@@ -1,16 +1,16 @@
 /**
- * The product the admin tabs work on (G2). With more than one product, a picker in
- * the page header chooses it for every tab (content, course, personas, certificates,
- * products); the choice is remembered in this browser.
+ * The admin's products, and the one last opened (remembered in this browser). The
+ * product page sets it, so old section addresses (/admin/course…) open that product
+ * again (doc 15, Phase 4). There is no picker any more: the product is in the address.
  */
 import { createContext, useContext, useMemo, useState } from 'react';
-import { Select, Space, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import api from '../../services/api.js';
 
 const STORAGE_KEY = 'sc-admin-product';
 const AdminProductContext = createContext(null);
 
+/** Every product in the list, including ones another company assigned to this one (canEdit false). */
 export function useAdminProducts() {
   return useQuery({
     queryKey: ['admin-products'],
@@ -19,7 +19,9 @@ export function useAdminProducts() {
 }
 
 export function AdminProductProvider({ children }) {
-  const { data: products, isLoading } = useAdminProducts();
+  const { data: all, isLoading } = useAdminProducts();
+  // The content sections work only on products this admin may edit
+  const products = useMemo(() => all?.filter((p) => p.canEdit), [all]);
   const [chosen, setChosen] = useState(() => localStorage.getItem(STORAGE_KEY));
   const value = useMemo(() => {
     const product = products?.find((p) => p.id === chosen) || products?.[0] || null;
@@ -42,22 +44,4 @@ export function useAdminProduct() {
   const ctx = useContext(AdminProductContext);
   if (!ctx) throw new Error('useAdminProduct needs <AdminProductProvider>');
   return ctx;
-}
-
-/** Shown only when there is a choice to make. */
-export function ProductPicker() {
-  const { products, productId, setProductId } = useAdminProduct();
-  if (products.length < 2) return null;
-  return (
-    <Space>
-      <Typography.Text type="secondary">Product</Typography.Text>
-      <Select
-        size="large"
-        value={productId}
-        onChange={setProductId}
-        style={{ minWidth: 220 }}
-        options={products.map((p) => ({ value: p.id, label: p.name }))}
-      />
-    </Space>
-  );
 }

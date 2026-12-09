@@ -42,8 +42,91 @@ export const aiUsage = catchAsync(async (req, res) => {
       })),
     };
   }
+  result.range = await usageInRange(req.validated || {});
   res.json({ success: true, keyAlias: config.ai.keyAlias, environment: config.env, ...result });
 });
+
+// Routes a learner's own use triggers; every other route is course building (doc 15, Phase 5)
+const LEARNER_ROUTES = new Set([
+  'assistant_answer', 'roleplay_practice', 'roleplay_certification', 'score_practice', 'score_certification', 'practice_persona',
+]);
+const IST = '+05:30';
+const istDate = (d) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+
+/** Sums rows grouped by [key, route] into one entry per key, split into learner use and building. */
+function sumBy(rows, key) {
+  const out = new Map();
+  for (const r of rows) {
+    const id = r[key] || null;
+    const e = out.get(id) || { id, calls: 0, costUsd: 0, learnerUsd: 0, buildUsd: 0 };
+    const cost = Number(r._sum.cost_usd || 0);
+    e.calls += r._count._all;
+    e.costUsd += cost;
+    if (LEARNER_ROUTES.has(r.route)) e.learnerUsd += cost;
+    else e.buildUsd += cost;
+    out.set(id, e);
+  }
+  return [...out.values()].sort((a, b) => b.costUsd - a.costUsd);
+}
+
+/**
+ * AI spend for a date range (IST days, both ends included; default this month so far),
+ * by company, by product and by route (doc 15, Phase 5). Calls logged before 8 Dec
+ * carry no company or product and are shown as "Unassigned".
+ */
+async function usageInRange({ from, to }) {
+  const today = istDate(new Date());
+  const toDay = to || today;
+  const fromDay = from || `${toDay.slice(0, 8)}01`;
+  if (fromDay > toDay) throw new AppError('The start date is after the end date.', 422);
+  const where = {
+    environment: config.env,
+    created_at: { gte: new Date(`${fromDay}T00:00:00${IST}`), lt: new Date(new Date(`${toDay}T00:00:00${IST}`).getTime() + 86_400_000) },
+  };
+  const group = (by) => prisma.ai_usage_log.groupBy({
+    by, where, _sum: { cost_usd: true, input_tokens: true, output_tokens: true, cached_tokens: true }, _count: { _all: true },
+  });
+  const [orgRows, productRows, routeRows] = await Promise.all([
+    group(['organization_id', 'route']),
+    group(['product_id', 'route']),
+    group(['route', 'model', 'status']),
+  ]);
+  const byCompany = sumBy(orgRows, 'organization_id');
+  const byProduct = sumBy(productRows, 'product_id');
+
+  const [orgs, products] = await Promise.all([
+    prisma.organizations.findMany({ where: { id: { in: byCompany.map((c) => c.id).filter(Boolean) } }, select: { id: true, name: true } }),
+    prisma.products.findMany({
+      where: { id: { in: byProduct.map((p) => p.id).filter(Boolean) } },
+      select: { id: true, name: true, organization: { select: { name: true } } },
+    }),
+  ]);
+  const orgName = new Map(orgs.map((o) => [o.id, o.name]));
+  const product = new Map(products.map((p) => [p.id, p]));
+
+  return {
+    from: fromDay,
+    to: toDay,
+    totalUsd: byCompany.reduce((n, c) => n + c.costUsd, 0),
+    calls: byCompany.reduce((n, c) => n + c.calls, 0),
+    byCompany: byCompany.map((c) => ({ ...c, name: c.id ? orgName.get(c.id) || 'Deleted company' : null })),
+    byProduct: byProduct.map((p) => ({
+      ...p,
+      name: p.id ? product.get(p.id)?.name || 'Deleted product' : null,
+      owner: p.id ? product.get(p.id)?.organization?.name || null : null,
+    })),
+    byRoute: routeRows.map((r) => ({
+      route: r.route,
+      model: r.model,
+      status: r.status,
+      calls: r._count._all,
+      costUsd: Number(r._sum.cost_usd || 0),
+      inputTokens: r._sum.input_tokens || 0,
+      outputTokens: r._sum.output_tokens || 0,
+      cachedTokens: r._sum.cached_tokens || 0,
+    })).sort((a, b) => b.costUsd - a.costUsd),
+  };
+}
 
 /** "Re-sync now" button (doc 10 E2 fallback): queues a website sync for one product. */
 export const runSyncNow = catchAsync(async (req, res) => {
@@ -114,7 +197,9 @@ export const updateProductStatus = catchAsync(async (req, res) => {
 /** Daily-sync approval queue, with the latest sync runs. */
 export const contentUpdates = catchAsync(async (req, res) => {
   // Product managers see the updates of their assigned products only
-  const productIds = await accessibleProductIds(req.user);
+  // ?productId= narrows it to one product (the product page, doc 15 Phase 4)
+  const accessible = await accessibleProductIds(req.user);
+  const productIds = req.validated?.productId ? accessible.filter((id) => id === req.validated.productId) : accessible;
   const scope = { product_id: { in: productIds }, product: { organization_id: req.user.organization_id } };
   const [updates, runs, counts] = await Promise.all([
     prisma.content_updates.findMany({

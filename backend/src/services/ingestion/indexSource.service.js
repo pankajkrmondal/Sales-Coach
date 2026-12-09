@@ -45,7 +45,7 @@ export async function indexSource(sourceId) {
 
   const supersededIds = await supersedeSourceChunks(source.id, hashes);
 
-  const vectors = await embedTexts(fresh.map((c) => c.content), 'RETRIEVAL_DOCUMENT');
+  const vectors = await embedTexts(fresh.map((c) => c.content), 'RETRIEVAL_DOCUMENT', { productId: source.product_id });
   for (let k = 0; k < fresh.length; k += 1) {
     await insertChunk({
       organizationId: source.organization_id,

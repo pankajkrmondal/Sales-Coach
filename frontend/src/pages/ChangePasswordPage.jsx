@@ -50,7 +50,7 @@ export default function ChangePasswordPage() {
           label={forced ? 'Starting password (from your admin)' : 'Current password'}
           rules={[{ required: true, message: 'Enter your current password' }]}
         >
-          <Input.Password prefix={<LockOutlined style={{ color: '#9a96b3' }} />} autoComplete="current-password" autoFocus />
+          <Input.Password prefix={<LockOutlined style={{ color: 'var(--mw-faint)' }} />} autoComplete="current-password" autoFocus />
         </Form.Item>
         <Form.Item
           name="newPassword"
@@ -62,7 +62,7 @@ export default function ChangePasswordPage() {
             { pattern: /(?=.*[A-Za-z])(?=.*\d)/, message: 'Use letters and at least one number' },
           ]}
         >
-          <Input.Password prefix={<LockOutlined style={{ color: '#9a96b3' }} />} autoComplete="new-password" />
+          <Input.Password prefix={<LockOutlined style={{ color: 'var(--mw-faint)' }} />} autoComplete="new-password" />
         </Form.Item>
         <Form.Item
           name="confirm"
@@ -75,7 +75,7 @@ export default function ChangePasswordPage() {
             }),
           ]}
         >
-          <Input.Password prefix={<LockOutlined style={{ color: '#9a96b3' }} />} autoComplete="new-password" />
+          <Input.Password prefix={<LockOutlined style={{ color: 'var(--mw-faint)' }} />} autoComplete="new-password" />
         </Form.Item>
         <Button type="primary" htmlType="submit" block loading={submitting} style={{ marginTop: 8 }}>
           Save password

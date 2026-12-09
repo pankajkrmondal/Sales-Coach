@@ -33,6 +33,12 @@ async function main() {
     },
     update: {},
   });
+  // The owner is always one of the product's companies (doc 15, Phase 3)
+  await prisma.product_companies.upsert({
+    where: { product_id_organization_id: { product_id: product.id, organization_id: org.id } },
+    create: { product_id: product.id, organization_id: org.id },
+    update: {},
+  });
 
   let program = await prisma.programs.findFirst({ where: { product_id: product.id, type: 'sales' } });
   if (!program) {

@@ -71,7 +71,9 @@ export async function askAssistant({ user, programId, moduleId = null, threadId 
   const { section, sources: lessonSources } = await moduleMaterial(moduleId);
 
   // Website extracts for this question (published chunks only)
-  const [queryVector] = await embedTexts([question], 'RETRIEVAL_QUERY');
+  const [queryVector] = await embedTexts([question], 'RETRIEVAL_QUERY', {
+    userId: user.id, organizationId: user.organization_id, productId: view.program.product.id,
+  });
   const chunks = await hybridSearch({ productId: view.program.product.id, query: question, queryVector, limit: PAGE_RESULTS });
   const pageSources = chunks.map((c, i) => ({
     n: lessonSources.length + i + 1,
@@ -104,6 +106,8 @@ export async function askAssistant({ user, programId, moduleId = null, threadId 
     messages,
     promptVersion: prompt.version,
     userId: user.id,
+    organizationId: user.organization_id,
+    productId: view.program.product.id,
     conversationTurn: history.length === 0 ? 1 : history.length / 2 + 1,
     onDelta,
     signal,

@@ -30,6 +30,7 @@ export const DOCUMENT_TYPES = Object.freeze({
   '.pptx': 'pptx',
   '.txt': 'text',
   '.md': 'text',
+  '.json': 'json',
 });
 
 export function isDocumentRef(url) {
@@ -88,7 +89,7 @@ function decodeXml(s) {
 /** Plain text of an uploaded file. Throws a 422 the admin can act on. */
 export async function extractText(buffer, fileName) {
   const kind = DOCUMENT_TYPES[path.extname(fileName).toLowerCase()];
-  if (!kind) throw new AppError('Upload a PDF, Word (.docx), PowerPoint (.pptx), .txt or .md file.', 422);
+  if (!kind) throw new AppError('Upload a PDF, Word (.docx), PowerPoint (.pptx), .txt, .md or .json file.', 422);
   let text;
   try {
     if (kind === 'pdf') {
@@ -102,6 +103,8 @@ export async function extractText(buffer, fileName) {
       text = (await mammoth.extractRawText({ buffer })).value;
     } else if (kind === 'pptx') {
       text = await pptxText(buffer);
+    } else if (kind === 'json') {
+      text = jsonToText(buffer.toString('utf8'));
     } else {
       text = buffer.toString('utf8');
     }
@@ -173,11 +176,15 @@ export async function saveDocument({ product, file, title = null, replaceId = nu
     return { document: documentView(updated), unchanged: false };
   }
 
+  return { document: await createDocumentSource({ product, fileName, title: cleanTitle, text, hash }), unchanged: false };
+}
+
+async function createDocumentSource({ product, fileName, title, text, hash }) {
   const duplicate = await prisma.kb_sources.findFirst({
     where: { product_id: product.id, source_type: 'document', status: 'active', content_hash: hash },
     select: { title: true },
   });
-  if (duplicate) throw new AppError(`This document is already uploaded as "${duplicate.title}".`, 409);
+  if (duplicate) throw new AppError(`This text is already added as "${duplicate.title}".`, 409);
 
   const id = randomUUID();
   const created = await prisma.kb_sources.create({
@@ -187,7 +194,7 @@ export async function saveDocument({ product, file, title = null, replaceId = nu
       product_id: product.id,
       source_type: 'document',
       url: documentRef(id, fileName),
-      title: cleanTitle,
+      title,
       url_group: 'documents',
       content_hash: hash,
       text,
@@ -195,7 +202,60 @@ export async function saveDocument({ product, file, title = null, replaceId = nu
       fetched_at: new Date(),
     },
   });
-  return { document: documentView(created), unchanged: false };
+  return documentView(created);
+}
+
+export const TEXT_FORMATS = Object.freeze(['text', 'json']);
+
+/**
+ * JSON as readable lines ("Plans > 2 > Price: 499"), so each fact lands in a passage with
+ * its context and can be searched and cited. Throws a 422 for text that is not JSON.
+ */
+export function jsonToText(raw) {
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch (err) {
+    throw new AppError(`This is not valid JSON: ${err.message}`, 422);
+  }
+  const label = (k) => String(k).replace(/[_-]+/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
+  const out = [];
+  const walk = (value, path) => {
+    if (Array.isArray(value)) {
+      if (value.every((v) => v === null || typeof v !== 'object')) {
+        if (value.length) out.push(`${path.join(' > ') || 'Items'}: ${value.join(', ')}`);
+        return;
+      }
+      value.forEach((v, i) => walk(v, [...path, String(i + 1)]));
+      // A blank line between top-level items keeps each item in its own paragraph
+      if (path.length <= 1) out.push('');
+      return;
+    }
+    if (value && typeof value === 'object') {
+      for (const [k, v] of Object.entries(value)) walk(v, [...path, label(k)]);
+      return;
+    }
+    if (value === null || value === '') return;
+    out.push(path.length ? `${path.join(' > ')}: ${value}` : String(value));
+  };
+  walk(data, []);
+  return out.join('\n');
+}
+
+/**
+ * Pasted text or JSON as a knowledge source (doc 15, Phase 3; Rohit, 8 Dec). Stored as a
+ * document ("<title>.txt" / ".json") and indexed the same way as an uploaded file.
+ */
+export async function saveTextSource({ product, title, format, content }) {
+  if (!TEXT_FORMATS.includes(format)) throw new AppError('Format must be text or JSON.', 400);
+  const text = cleanText(format === 'json' ? jsonToText(content) : content);
+  const name = (title || '').trim().slice(0, 200) || (format === 'json' ? 'JSON data' : 'Pasted text');
+  if (text.length < MIN_TEXT_CHARS) throw new AppError(`Add more text: at least ${MIN_TEXT_CHARS} characters.`, 422);
+  if (text.length > MAX_TEXT_CHARS) {
+    throw new AppError(`This is too long (${Math.round(text.length / 1000)}k characters; the limit is ${MAX_TEXT_CHARS / 1000}k). Split it into parts.`, 422);
+  }
+  const fileName = `${name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'text'}.${format === 'json' ? 'json' : 'txt'}`;
+  return createDocumentSource({ product, fileName, title: name, text, hash: sha256(text) });
 }
 
 /** Takes a document out of the knowledge base: its chunks are superseded (kept for traceability). */

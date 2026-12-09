@@ -89,15 +89,16 @@ function UpdateDetail({ u }) {
 }
 
 /** Daily website sync queue (doc 09 step 6.5): nothing reaches learners until approved here. */
-export default function WebsiteUpdates() {
+export default function WebsiteUpdates({ productId: onlyId }) {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const [status, setStatus] = useState('pending');
+  // On the product page (onlyId) the queue shows that product only
   const { data, isLoading } = useQuery({
-    queryKey: ['content-updates', status],
-    queryFn: () => api.get('/admin/content-updates', { params: { status } }).then((r) => r.data),
+    queryKey: ['content-updates', status, onlyId || 'all'],
+    queryFn: () => api.get('/admin/content-updates', { params: { status, ...(onlyId ? { productId: onlyId } : {}) } }).then((r) => r.data),
   });
-  const { products } = useAdminProduct();
+  const products = useAdminProduct().products.filter((p) => !onlyId || p.id === onlyId);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['content-updates'] });
   const review = useMutation({
     mutationFn: ({ id, decision }) => api.post(`/admin/content-updates/${id}/review`, { decision }, { timeout: 180_000 }),
@@ -165,10 +166,11 @@ export default function WebsiteUpdates() {
 }
 
 /** Certificates issued (doc 09 step 6.3): list, verify link, revoke. */
-export function CertificatesPanel() {
+export function CertificatesPanel({ productId: fixedId }) {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
-  const { productId } = useAdminProduct();
+  const picked = useAdminProduct().productId;
+  const productId = fixedId || picked;
   const { data, isLoading } = useQuery({
     queryKey: ['admin-certificates', productId],
     queryFn: () => api.get(`/admin/products/${productId}/certificates`).then((r) => r.data.certificates),

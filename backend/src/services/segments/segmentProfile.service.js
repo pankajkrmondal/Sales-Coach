@@ -47,6 +47,7 @@ export async function buildSegmentProfile({ sourceId, dimension, segmentName, us
     schemaName: 'segment_profile',
     promptVersion: prompt.version,
     userId,
+    productId: product.id,
   });
 
   const segment = await prisma.product_segments.upsert({

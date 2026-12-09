@@ -10,14 +10,22 @@ import prisma from '../../config/database.js';
 import { ADMIN_ROLES, ROLES } from '../../config/roles.js';
 import AppError from '../../utils/AppError.js';
 import { assertCanReviewLearner, teamMemberIds, visibleTeams } from '../users/access.service.js';
+import { programsAvailableTo } from '../users/policy.js';
 import { learnerReadiness, validCertificate } from './certificate.service.js';
+
+/**
+ * Programs open to the user's company: owned, or the product assigned to it (doc 15,
+ * Phase 3). The learners listed are always the user's own company's.
+ */
+function programScope(user) {
+  return user.role === ROLES.PRODUCT_MANAGER
+    ? { organization_id: user.organization_id, product_id: { in: user.productIds || [] } }
+    : programsAvailableTo(user.organization_id);
+}
 
 export async function managerPrograms(user) {
   return prisma.programs.findMany({
-    where: {
-      organization_id: user.organization_id,
-      ...(user.role === ROLES.PRODUCT_MANAGER ? { product_id: { in: user.productIds || [] } } : {}),
-    },
+    where: programScope(user),
     select: { id: true, name: true, product: { select: { id: true, name: true } } },
     orderBy: { name: 'asc' },
   });
@@ -25,13 +33,10 @@ export async function managerPrograms(user) {
 
 async function programInOrg(user, programId) {
   const program = await prisma.programs.findFirst({
-    where: { id: programId, organization_id: user.organization_id },
+    where: { AND: [{ id: programId }, programScope(user)] },
     include: { rubric_dimensions: { orderBy: { sort_order: 'asc' } } },
   });
   if (!program) throw new AppError('Program not found.', 404);
-  if (user.role === ROLES.PRODUCT_MANAGER && !(user.productIds || []).includes(program.product_id)) {
-    throw new AppError('Program not found.', 404);
-  }
   return program;
 }
 

@@ -171,6 +171,7 @@ export async function generateCourseOutline({ programId, userId = null }) {
     schemaName: 'course_outline',
     promptVersion: prompt.version,
     userId,
+    productId: product.id,
   });
 
   const { modules, warnings } = normalizeOutline(data, { pages: inventory, allowedTags });

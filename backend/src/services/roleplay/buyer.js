@@ -176,7 +176,10 @@ export function toMessages(turns) {
  * One buyer reply, streamed through onDelta without the state line.
  * @returns {Promise<{ reply, stage, outcome, hasState, model, costUsd }>}
  */
-export async function buyerTurn({ mode, system, promptVersion, history, learnerText, isLast = false, userId = null, onDelta, signal }) {
+export async function buyerTurn({
+  mode, system, promptVersion, history, learnerText, isLast = false,
+  userId = null, organizationId = null, productId = null, onDelta, signal,
+}) {
   const route = mode === 'certification' ? 'roleplay_certification' : 'roleplay_practice';
   const filter = createMarkerFilter((t) => onDelta?.(t));
   const result = await streamAI({
@@ -186,6 +189,8 @@ export async function buyerTurn({ mode, system, promptVersion, history, learnerT
     messages: [...history, { role: 'user', content: learnerText }],
     promptVersion,
     userId,
+    organizationId,
+    productId,
     onDelta: (t) => filter.push(t),
     signal,
   });

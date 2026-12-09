@@ -10,7 +10,7 @@
 import prisma from '../../config/database.js';
 import { ROLES } from '../../config/roles.js';
 import AppError from '../../utils/AppError.js';
-import { canAccessProduct, isOrgAdmin } from '../users/policy.js';
+import { canPreviewProgram, isOrgAdmin, programsAvailableTo } from '../users/policy.js';
 
 /**
  * Pure lock and completion rules.
@@ -37,21 +37,28 @@ export function computeModuleStates(modules, { completedLessonIds, quizModuleIds
 }
 
 /**
- * Admin of this program's product (G1): organisation admins for every product of their
- * organisation, product managers for their assigned products. Admins preview the course
- * unlocked and without enrolment; their roleplays are previews.
+ * Previews this program instead of learning it (G1, doc 15 Phase 3): admins of its product
+ * (organisation admins of the owner, assigned product managers), and organisation admins of
+ * a company the product is assigned to. They see the course unlocked and without enrolment;
+ * their roleplays are previews. Only call it for a program open to the user's company.
  */
 export function isProgramAdmin(user, program) {
-  return canAccessProduct(user, { id: program.product_id ?? program.product?.id, organization_id: program.organization_id });
+  return canPreviewProgram(user, { product_id: program.product_id ?? program.product?.id, organization_id: program.organization_id }, true);
 }
 
-/** Programs this user can learn: enrolled ones, plus every program they administer. */
+/**
+ * Programs this user can learn: enrolled ones, plus every program they preview. Only
+ * programs open to their company count (owned, or the product assigned to it), so taking
+ * a product away from a company closes its course for that company's learners.
+ */
 export async function learnerPrograms(user) {
   const enrolled = { enrollments: { some: { user_id: user.id } } };
+  const available = programsAvailableTo(user.organization_id);
   let where;
-  if (isOrgAdmin(user)) where = { organization_id: user.organization_id };
-  else if (user.role === ROLES.PRODUCT_MANAGER) where = { organization_id: user.organization_id, OR: [enrolled, { product_id: { in: user.productIds || [] } }] };
-  else where = { organization_id: user.organization_id, ...enrolled };
+  if (isOrgAdmin(user)) where = available;
+  else if (user.role === ROLES.PRODUCT_MANAGER) {
+    where = { AND: [available, { OR: [enrolled, { organization_id: user.organization_id, product_id: { in: user.productIds || [] } }] }] };
+  } else where = { AND: [available, enrolled] };
   return prisma.programs.findMany({
     where,
     select: { id: true, name: true, type: true, settings: true, product: { select: { id: true, name: true } } },
@@ -61,7 +68,7 @@ export async function learnerPrograms(user) {
 
 async function assertProgramAccess(user, programId) {
   const program = await prisma.programs.findFirst({
-    where: { id: programId, organization_id: user.organization_id },
+    where: { AND: [{ id: programId }, programsAvailableTo(user.organization_id)] },
     include: { product: { select: { id: true, name: true } } },
   });
   if (!program) throw new AppError('Course not found.', 404);

@@ -36,6 +36,7 @@ await prisma.$transaction(async (tx) => {
   counts.objections = (await tx.objections.deleteMany({ where: { product_id: productId } })).count;
   counts.product_segments = (await tx.product_segments.deleteMany({ where: { product_id: productId } })).count;
   counts.product_assignments = (await tx.product_assignments.deleteMany({ where: { product_id: productId } })).count;
+  counts.product_companies = (await tx.product_companies.deleteMany({ where: { product_id: productId } })).count;
   counts.products = (await tx.products.deleteMany({ where: { id: productId } })).count;
 }, { timeout: 60_000 });
 console.log(JSON.stringify(counts));

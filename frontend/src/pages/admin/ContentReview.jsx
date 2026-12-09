@@ -238,8 +238,9 @@ function ObjectionsPanel({ productId }) {
 }
 
 /** Review screen for AI-generated content: nothing reaches learners until approved here. */
-export default function ContentReview() {
-  const { productId } = useAdminProduct();
+export default function ContentReview({ productId: fixedId }) {
+  const picked = useAdminProduct().productId;
+  const productId = fixedId || picked;
 
   return (
     <>

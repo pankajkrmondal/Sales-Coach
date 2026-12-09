@@ -4,7 +4,7 @@ import { LockOutlined } from '@ant-design/icons';
 import { useAuth } from '../context/AuthContext.jsx';
 import { errorMessage } from '../services/api.js';
 
-const lockIcon = <LockOutlined style={{ color: '#9a96b3' }} />;
+const lockIcon = <LockOutlined style={{ color: 'var(--mw-faint)' }} />;
 
 /**
  * Change password from the user menu, in a popup. The forced first-login flow

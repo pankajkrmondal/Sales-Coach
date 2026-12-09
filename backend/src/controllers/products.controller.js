@@ -10,6 +10,7 @@ import { QUEUES } from '../queues/index.js';
 import { enqueue } from '../queues/enqueue.js';
 import * as admin from '../services/products/productAdmin.service.js';
 import * as docs from '../services/products/documents.service.js';
+import { accessibleProductIds } from '../services/users/access.service.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: docs.MAX_UPLOAD_BYTES, files: 1 } });
 
@@ -21,6 +22,33 @@ export function receiveFile(req, res, next) {
     return next(new AppError(`Upload failed: ${err.message}`, 400));
   });
 }
+
+/** Product list (doc 15, Phase 3): with assigned companies, dates and course state. */
+export const listProducts = catchAsync(async (req, res) => {
+  res.json({ success: true, products: await admin.listProducts(req.user, await accessibleProductIds(req.user)) });
+});
+
+/** Super admin: the companies the product is assigned to (the owner always stays). */
+export const setCompanies = catchAsync(async (req, res) => {
+  const companies = await admin.setProductCompanies(req.user, req.params.productId, req.body.organizationIds);
+  res.json({ success: true, companies });
+});
+
+/** Pasted text or JSON as a knowledge source; indexed on the ingest queue like an upload. */
+export const addTextSource = catchAsync(async (req, res) => {
+  const product = await prisma.products.findUniqueOrThrow({ where: { id: req.params.productId } });
+  const { title, format, content, deferIndex } = req.body;
+  const document = await docs.saveTextSource({ product, title, format, content });
+  // deferIndex: the "Read website and documents" step follows and indexes every source
+  // (the add-product form), so indexing it here too would only race with it
+  const jobId = deferIndex ? null : await enqueue(QUEUES.INGEST, 'index-document', { sourceId: document.id }, { attempts: 2 });
+  res.status(201).json({ success: true, document, jobId });
+});
+
+/** "Create learning module": the missing onboarding steps, then Build academy (doc 15, Phase 4). */
+export const createLearning = catchAsync(async (req, res) => {
+  res.status(202).json({ success: true, ...(await admin.createLearning(req.user, req.params.productId)) });
+});
 
 export const createProduct = catchAsync(async (req, res) => {
   const { product, program } = await admin.createProduct(req.user, req.body);
@@ -61,7 +89,8 @@ export const uploadDocument = catchAsync(async (req, res) => {
     replaceId: req.body?.replaceId || null,
   });
   let jobId = null;
-  if (!unchanged) jobId = await enqueue(QUEUES.INGEST, 'index-document', { sourceId: document.id }, { attempts: 2 });
+  // deferIndex=1: the add-product form runs "Read website and documents" next, which indexes it
+  if (!unchanged && req.body?.deferIndex !== '1') jobId = await enqueue(QUEUES.INGEST, 'index-document', { sourceId: document.id }, { attempts: 2 });
   res.status(unchanged ? 200 : 201).json({ success: true, document, unchanged, jobId });
 });
 

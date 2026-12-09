@@ -198,11 +198,12 @@ function SessionsPanel({ productId }) {
 }
 
 /** SuperAdmin persona review (doc 09 step 5.1): build, read, edit, approve, retire, try. */
-export default function PersonaReview() {
+export default function PersonaReview({ productId: fixedId }) {
   const { message } = App.useApp();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { productId } = useAdminProduct();
+  const picked = useAdminProduct().productId;
+  const productId = fixedId || picked;
   const [filter, setFilter] = useState('listed');
   const [building, setBuilding] = useState(false);
   const [editing, setEditing] = useState(null);

@@ -1,7 +1,6 @@
-import { useState } from 'react';
-import { Alert, Button, Card, Col, Collapse, Empty, List, Progress, Row, Space, Spin, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Col, Empty, Progress, Row, Space, Spin, Typography } from 'antd';
 import {
-  ArrowRightOutlined, AuditOutlined, CheckCircleOutlined, CheckCircleTwoTone, LockOutlined, MessageOutlined, PhoneOutlined,
+  ArrowRightOutlined, AuditOutlined, CheckCircleOutlined, PhoneOutlined,
   ReadOutlined, SafetyCertificateOutlined, TrophyOutlined,
 } from '@ant-design/icons';
 import { IconTile, StatTile } from '../../components/ui.jsx';
@@ -9,75 +8,42 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import api from '../../services/api.js';
-import AssistantDrawer from '../../components/AssistantDrawer.jsx';
-
-const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+import { pct } from './courseNav.js';
+import { groupBySection } from '../../constants/courseSections.js';
 
 const PATH = [
-  { icon: <ReadOutlined />, color: 'violet', title: 'Learn the product', text: 'Work through the modules in order.' },
+  { icon: <ReadOutlined />, color: 'violet', title: 'Learn the product', text: 'Product learning, then sales skill training.' },
   { icon: <AuditOutlined />, color: 'blue', title: 'Pass each quiz', text: 'Score 80% to open the next module.' },
   { icon: <PhoneOutlined />, color: 'cyan', title: 'Practise selling', text: 'Roleplay calls with AI buyers.' },
   { icon: <TrophyOutlined />, color: 'amber', title: 'Certification', text: 'A scored call on six sales skills.' },
   { icon: <SafetyCertificateOutlined />, color: 'green', title: 'Certificate', text: 'Shareable, with QR verification.' },
 ];
 
-function ModuleList({ view }) {
-  const navigate = useNavigate();
-  const firstOpenIncomplete = view.modules.find((m) => m.unlocked && !m.complete);
+/** Progress per section (doc 15, Phase 6), shown only when the course has both sections. */
+function SectionProgress({ modules }) {
+  const groups = groupBySection(modules);
+  if (groups.length < 2) return null;
   return (
-    <Collapse
-      defaultActiveKey={firstOpenIncomplete ? [firstOpenIncomplete.id] : []}
-      items={view.modules.map((m) => ({
-        key: m.id,
-        collapsible: m.unlocked ? undefined : 'disabled',
-        label: (
-          <Space wrap>
-            {m.complete ? <CheckCircleTwoTone twoToneColor="#22A05C" /> : !m.unlocked ? <LockOutlined /> : <ReadOutlined style={{ color: '#5B3FD6' }} />}
-            <b>{m.sort_order}. {m.title}</b>
-            <Typography.Text type="secondary">{m.lessonsDone}/{m.lessonsTotal} lessons</Typography.Text>
-            {m.hasQuiz && <Tag color={m.quizPassed ? 'green' : 'default'}>{m.quizPassed ? 'quiz passed' : 'quiz'}</Tag>}
-            {!m.unlocked && <Typography.Text type="secondary">Finish the module before this one to open it</Typography.Text>}
-          </Space>
-        ),
-        children: (
-          <>
-            {m.summary && <Typography.Paragraph type="secondary">{m.summary}</Typography.Paragraph>}
-            <List
-              size="small"
-              dataSource={m.lessons}
-              renderItem={(l) => (
-                <List.Item
-                  style={{ cursor: 'pointer' }}
-                  onClick={() => navigate(`/learn/lessons/${l.id}`)}
-                  extra={l.completed ? <Tag color="green" style={{ marginLeft: 12 }}>done</Tag> : null}
-                >
-                  {l.sort_order}. {l.title}
-                </List.Item>
-              )}
-            />
-            {m.hasQuiz && (
-              <Space style={{ marginTop: 8 }}>
-                <Button
-                  type={m.lessonsDone === m.lessonsTotal && !m.quizPassed ? 'primary' : 'default'}
-                  onClick={() => navigate(`/learn/modules/${m.id}/quiz`)}
-                >
-                  Module quiz
-                </Button>
-                <Typography.Text type="secondary">
-                  {m.quizPassed ? 'Passed' : m.lessonsDone === m.lessonsTotal ? 'Pass it to open the next module' : 'Opens when every lesson is read'}
-                </Typography.Text>
-              </Space>
-            )}
-          </>
-        ),
-      }))}
-    />
+    <div className="mw-section-progress">
+      {groups.map(({ section, modules: list }) => {
+        const done = list.filter((m) => m.complete).length;
+        return (
+          <div key={section.key}>
+            <div className="mw-section-progress-label">
+              <span>{section.title}</span>
+              <Typography.Text type="secondary">{done}/{list.length} modules</Typography.Text>
+            </div>
+            <Progress percent={pct(done, list.length)} showInfo={false} size="small" strokeColor={{ '0%': 'var(--mw-primary)', '100%': 'var(--mw-primary-hover)' }} />
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
+/** One course on the dashboard: progress, what is next, and the way into the course page. */
 function ProgramCard({ programId }) {
   const navigate = useNavigate();
-  const [assistantOpen, setAssistantOpen] = useState(false);
   const { data: view, isLoading } = useQuery({
     queryKey: ['learn-program', programId],
     queryFn: () => api.get(`/learn/programs/${programId}`).then((r) => r.data),
@@ -99,7 +65,7 @@ function ProgramCard({ programId }) {
           </div>
         </Space>
         <Space wrap>
-          <Button icon={<MessageOutlined />} onClick={() => setAssistantOpen(true)}>Ask the assistant</Button>
+          <Button type="primary" icon={<ReadOutlined />} onClick={() => navigate(`/learn/programs/${programId}`)}>Open course</Button>
           <Button icon={<PhoneOutlined />} onClick={() => navigate(`/learn/programs/${programId}/roleplay`)}>Roleplay</Button>
           <Button icon={<TrophyOutlined />} onClick={() => navigate(`/learn/programs/${programId}/readiness`)}>Readiness</Button>
         </Space>
@@ -111,7 +77,7 @@ function ProgramCard({ programId }) {
           <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
             <Col xs={24} md={8}>
               <div className="mw-stat">
-                <Progress type="circle" size={64} strokeWidth={9} percent={pct(totals.modulesComplete, totals.modules)} strokeColor={{ '0%': '#7A5AF8', '100%': '#17B6DE' }} />
+                <Progress type="circle" size={64} strokeWidth={9} percent={pct(totals.modulesComplete, totals.modules)} strokeColor={{ '0%': 'var(--mw-primary)', '100%': 'var(--mw-primary-hover)' }} />
                 <div>
                   <div className="mw-stat-value" style={{ fontSize: 22 }}>{totals.modulesComplete}/{totals.modules}</div>
                   <div className="mw-stat-label">Modules complete</div>
@@ -123,10 +89,10 @@ function ProgramCard({ programId }) {
             </Col>
             <Col xs={24} md={8}>
               {next ? (
-                <div className="mw-stat" style={{ background: 'linear-gradient(135deg,#f6f3ff,#eefaff)' }}>
+                <div className="mw-stat mw-stat-accent">
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div className="mw-stat-label">{totals.lessonsComplete ? 'Up next' : 'Start here'}</div>
-                    <Typography.Text strong ellipsis style={{ display: 'block', color: '#1B1340', fontSize: 15 }}>{next.title}</Typography.Text>
+                    <Typography.Text strong ellipsis style={{ display: 'block', color: 'var(--mw-ink)', fontSize: 15 }}>{next.title}</Typography.Text>
                   </div>
                   <Button type="primary" shape="circle" icon={<ArrowRightOutlined />} onClick={() => navigate(`/learn/lessons/${next.id}`)} aria-label={`Open ${next.title}`} />
                 </div>
@@ -135,10 +101,9 @@ function ProgramCard({ programId }) {
               )}
             </Col>
           </Row>
-          <ModuleList view={view} />
+          <SectionProgress modules={view.modules} />
         </>
       )}
-      <AssistantDrawer open={assistantOpen} onClose={() => setAssistantOpen(false)} programId={programId} />
     </Card>
   );
 }

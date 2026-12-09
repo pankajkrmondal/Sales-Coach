@@ -73,6 +73,7 @@ async function classifyChange({ product, source, diff, isNew }) {
     schema: syncClassifySchema,
     schemaName: 'sync_classification',
     promptVersion: prompt.version,
+    productId: product.id,
   });
   return { ...data, costUsd };
 }
@@ -101,6 +102,7 @@ async function draftChapter({ product, program, source, classification }) {
     schema: syncChapterSchema,
     schemaName: 'sync_chapter',
     promptVersion: prompt.version,
+    productId: product.id,
   });
   return { ...data, costUsd };
 }

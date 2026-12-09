@@ -8,10 +8,12 @@ import { defaultProgramSettings, RUBRIC } from '../../config/programDefaults.js'
 import { QUEUES } from '../../queues/index.js';
 import { enqueue } from '../../queues/enqueue.js';
 import AppError from '../../utils/AppError.js';
-import { slugify } from '../users/policy.js';
+import { isOrgAdmin, slugify } from '../users/policy.js';
 import { targetOrganization } from '../users/users.service.js';
 import { effectiveSettings, loadProductData, SETTINGS_KEYS } from './productData.js';
-import { isStepBusy, objectionGroupsFor, ONBOARDING_STEPS, setStepState, STEP_COST_PER_ITEM } from './onboarding.service.js';
+import {
+  courseReadiness, isStepBusy, objectionGroupsFor, ONBOARDING_STEPS, setStepState, STEP_COST_PER_ITEM, stepsBeforeCourse,
+} from './onboarding.service.js';
 
 /** "https://Example.com/x" → "https://example.com/sitemap.xml" */
 export function defaultSitemap(websiteUrl) {
@@ -44,6 +46,94 @@ async function uniqueSlug(orgId, name) {
   throw new AppError('Could not find a free short name for this product.', 409);
 }
 
+/**
+ * Companies a product is assigned to, besides its owner (doc 15, Phase 3). Only a super
+ * admin assigns a product to other companies; anyone else gets their own company only.
+ */
+async function companiesToAssign(actor, ownerId, organizationIds = []) {
+  if (actor.role !== ROLES.SUPER_ADMIN) return [ownerId];
+  const ids = [...new Set([ownerId, ...organizationIds])];
+  const found = await prisma.organizations.count({ where: { id: { in: ids } } });
+  if (found !== ids.length) throw new AppError('One of the companies was not found.', 400);
+  return ids;
+}
+
+/**
+ * The product list (doc 15, Phase 3; Sachin: product, assigned companies, date assigned).
+ * Admins see the products they administer (canEdit), and organisation admins also the
+ * products assigned to their company by another (read only: the owner keeps the content).
+ */
+export async function listProducts(user, editableIds) {
+  const assigned = isOrgAdmin(user) ? { companies: { some: { organization_id: user.organization_id } } } : null;
+  const products = await prisma.products.findMany({
+    where: { OR: [{ id: { in: editableIds } }, ...(assigned ? [assigned] : [])] },
+    select: {
+      id: true, organization_id: true, name: true, slug: true, description: true, website_url: true, sitemap_url: true, status: true, created_at: true,
+      organization: { select: { id: true, name: true } },
+      companies: { select: { assigned_at: true, organization: { select: { id: true, name: true } } }, orderBy: { assigned_at: 'asc' } },
+      programs: { where: { type: 'sales' }, select: { id: true, name: true }, take: 1 },
+    },
+    orderBy: { name: 'asc' },
+  });
+  const programIds = products.flatMap((p) => p.programs.map((g) => g.id));
+  const modules = programIds.length
+    ? await prisma.modules.groupBy({ by: ['program_id', 'status'], where: { program_id: { in: programIds } }, _count: { _all: true } })
+    : [];
+  const editable = new Set(editableIds);
+  return products.map((p) => {
+    const program = p.programs[0] || null;
+    const rows = modules.filter((m) => m.program_id === program?.id);
+    const total = rows.reduce((n, r) => n + r._count._all, 0);
+    const published = rows.filter((r) => r.status === 'published').reduce((n, r) => n + r._count._all, 0);
+    return {
+      id: p.id,
+      name: p.name,
+      slug: p.slug,
+      description: p.description,
+      website_url: p.website_url,
+      sitemap_url: p.sitemap_url,
+      status: p.status,
+      created_at: p.created_at,
+      owner: p.organization,
+      // The owner first, then the others in the order they were assigned
+      companies: [...p.companies]
+        .sort((a, b) => (a.organization.id === p.organization_id ? -1 : b.organization.id === p.organization_id ? 1 : 0))
+        .map((c) => ({ id: c.organization.id, name: c.organization.name, assigned_at: c.assigned_at, owner: c.organization.id === p.organization_id })),
+      program,
+      course: { modules: total, published, state: courseState(total, published) },
+      canEdit: editable.has(p.id),
+    };
+  });
+}
+
+/** no_course | building (an outline, nothing published) | partly_live | live */
+export function courseState(total, published) {
+  if (!total) return 'no_course';
+  if (!published) return 'building';
+  return published < total ? 'partly_live' : 'live';
+}
+
+/**
+ * Sets the companies a product is assigned to (super admin). The owner always stays.
+ * Learners of a company taken off keep their progress, but the course closes for them.
+ */
+export async function setProductCompanies(actor, productId, organizationIds) {
+  const product = await prisma.products.findUniqueOrThrow({ where: { id: productId }, select: { id: true, organization_id: true } });
+  const ids = await companiesToAssign(actor, product.organization_id, organizationIds);
+  await prisma.$transaction(async (tx) => {
+    await tx.product_companies.deleteMany({ where: { product_id: product.id, organization_id: { notIn: ids } } });
+    await tx.product_companies.createMany({
+      data: ids.map((orgId) => ({ product_id: product.id, organization_id: orgId, assigned_by: actor.id })),
+      skipDuplicates: true,
+    });
+  });
+  return prisma.product_companies.findMany({
+    where: { product_id: product.id },
+    select: { assigned_at: true, organization: { select: { id: true, name: true } } },
+    orderBy: { assigned_at: 'asc' },
+  });
+}
+
 /** Creates the product and its sales program with the six readiness dimensions. */
 export async function createProduct(actor, body) {
   const org = await targetOrganization(actor, body.organizationId);
@@ -51,6 +141,7 @@ export async function createProduct(actor, body) {
   const name = body.name.trim();
   const clash = await prisma.products.findFirst({ where: { organization_id: org.id, name: { equals: name, mode: 'insensitive' } }, select: { id: true } });
   if (clash) throw new AppError(`A product called "${name}" already exists.`, 409);
+  const companyIds = await companiesToAssign(actor, org.id, body.organizationIds);
 
   const slug = await uniqueSlug(org.id, name);
   const websiteUrl = body.website_url || null;
@@ -60,6 +151,7 @@ export async function createProduct(actor, body) {
         organization_id: org.id,
         name,
         slug,
+        description: body.description?.trim() || null,
         website_url: websiteUrl,
         sitemap_url: body.sitemap_url || defaultSitemap(websiteUrl),
         exclude_paths: normalizePaths(body.exclude_paths),
@@ -80,6 +172,9 @@ export async function createProduct(actor, body) {
     });
     await tx.rubric_dimensions.createMany({
       data: RUBRIC.map((d, i) => ({ program_id: program.id, key: d.key, name: d.name, weight: 1, sort_order: i, anchors: d.anchors })),
+    });
+    await tx.product_companies.createMany({
+      data: companyIds.map((orgId) => ({ product_id: product.id, organization_id: orgId, assigned_by: actor.id })),
     });
     // A product manager who adds a product could not see it otherwise (only org admins create, but keep it safe)
     if (actor.role === ROLES.PRODUCT_MANAGER) {
@@ -102,6 +197,7 @@ export async function updateProduct(productId, body) {
     if (clash) throw new AppError(`A product called "${name}" already exists.`, 409);
     data.name = name;
   }
+  if (body.description !== undefined) data.description = body.description?.trim() || null;
   if (body.website_url !== undefined) data.website_url = body.website_url || null;
   if (body.sitemap_url !== undefined) data.sitemap_url = body.sitemap_url || null;
   if (body.exclude_paths !== undefined) data.exclude_paths = normalizePaths(body.exclude_paths);
@@ -125,20 +221,45 @@ export async function saveSettings(productId, parts) {
   return effectiveSettings(updated);
 }
 
+/**
+ * Module and lesson counts by status, per module kind:
+ * { skills: { modules: { published: 2 }, lessons: { approved: 10 } }, … }
+ */
+export function countByKind(modules) {
+  const out = {};
+  for (const m of modules) {
+    const k = (out[m.kind || 'product'] ||= { modules: {}, lessons: {} });
+    k.modules[m.status] = (k.modules[m.status] || 0) + 1;
+    for (const l of m.lessons || []) k.lessons[l.status] = (k.lessons[l.status] || 0) + 1;
+  }
+  return out;
+}
+
 /** Everything the Products screen shows for one product. */
 export async function productSetup(productId) {
   const product = await prisma.products.findUniqueOrThrow({
     where: { id: productId },
-    include: { programs: { where: { type: 'sales' }, select: { id: true, name: true, status: true } } },
+    include: {
+      programs: { where: { type: 'sales' }, select: { id: true, name: true, status: true } },
+      organization: { select: { id: true, name: true } },
+      companies: { select: { assigned_at: true, organization: { select: { id: true, name: true } } }, orderBy: { assigned_at: 'asc' } },
+    },
   });
   const program = product.programs[0] || null;
-  const [sources, chunks, segments, objections, personas, modules] = await Promise.all([
+  const [sources, chunks, segments, objections, personas, modules, lessons, readiness, lastRead, courseModules] = await Promise.all([
     prisma.kb_sources.groupBy({ by: ['source_type', 'status'], where: { product_id: product.id }, _count: { _all: true } }),
     prisma.kb_chunks.groupBy({ by: ['status'], where: { product_id: product.id }, _count: { _all: true } }),
     prisma.product_segments.groupBy({ by: ['status'], where: { product_id: product.id }, _count: { _all: true } }),
     prisma.objections.groupBy({ by: ['status'], where: { product_id: product.id }, _count: { _all: true } }),
     program ? prisma.personas.groupBy({ by: ['status'], where: { program_id: program.id }, _count: { _all: true } }) : [],
     program ? prisma.modules.groupBy({ by: ['status'], where: { program_id: program.id }, _count: { _all: true } }) : [],
+    program ? prisma.lessons.groupBy({ by: ['status'], where: { module: { program_id: program.id } }, _count: { _all: true } }) : [],
+    courseReadiness(product),
+    // Products read by the CLI scripts have no "ingest" run on record: the newest source tells when
+    prisma.kb_sources.aggregate({ where: { product_id: product.id, status: 'active' }, _max: { fetched_at: true } }),
+    program
+      ? prisma.modules.findMany({ where: { program_id: program.id }, select: { kind: true, status: true, lessons: { select: { status: true } } } })
+      : [],
   ]);
   const byStatus = (rows) => Object.fromEntries(rows.map((r) => [r.status, r._count._all]));
   const { settings, origin } = effectiveSettings(product);
@@ -158,12 +279,17 @@ export async function productSetup(productId) {
       organization_id: product.organization_id,
       name: product.name,
       slug: product.slug,
+      description: product.description,
       website_url: product.website_url,
       sitemap_url: product.sitemap_url,
       exclude_paths: product.exclude_paths || [],
       status: product.status,
       created_at: product.created_at,
+      owner: product.organization,
     },
+    companies: product.companies.map((c) => ({
+      id: c.organization.id, name: c.organization.name, assigned_at: c.assigned_at, owner: c.organization.id === product.organization_id,
+    })),
     program,
     settings,
     origin,
@@ -176,8 +302,49 @@ export async function productSetup(productId) {
       objections: byStatus(objections),
       personas: byStatus(personas),
       modules: byStatus(modules),
+      lessons: byStatus(lessons),
+      // Per module kind (product | segment | skills), for the product page's sections (doc 15, Phase 6)
+      byKind: countByKind(courseModules),
     },
+    // Steps "Create learning module" runs before Build academy (doc 15, Phase 4)
+    before_course: stepsBeforeCourse(readiness),
+    last_read_at: lastRead._max.fetched_at,
   };
+}
+
+/**
+ * "Create learning module" (doc 15, Phase 4; Sachin, point 14): runs the onboarding steps the
+ * outline still needs, in order, then Build academy, as one background job. With nothing
+ * missing it starts Build academy straight away. Everything it writes is a draft.
+ */
+export async function createLearning(user, productId) {
+  const product = await prisma.products.findUniqueOrThrow({ where: { id: productId } });
+  const program = await prisma.programs.findFirst({ where: { product_id: product.id, type: 'sales' } });
+  if (!program) throw new AppError('This product has no sales program.', 409);
+  const busy = ['academy', 'academy_prep', ...ONBOARDING_STEPS].find((s) => isStepBusy(product.onboarding?.[s]));
+  if (busy) throw new AppError('A build step is already running for this product. Wait for it to finish.', 409);
+  if (!product.website_url && !product.sitemap_url) {
+    const docs = await prisma.kb_sources.count({ where: { product_id: product.id, source_type: 'document', status: 'active' } });
+    if (!docs) throw new AppError('Add a website, a document or pasted text first (Knowledge sources).', 409);
+  }
+
+  const steps = stepsBeforeCourse(await courseReadiness(product));
+  if (!steps.length) {
+    const { startAcademy } = await import('../course/academy.service.js');
+    const { jobId } = await startAcademy({ program, user });
+    return { steps, jobId };
+  }
+  const jobId = await enqueue(
+    QUEUES.ONBOARDING,
+    'onboard-chain',
+    { productId: product.id, steps, then: 'academy', userId: user.id },
+    { jobId: `onboard-chain-${product.id}-${Date.now()}`, attempts: 1 },
+  );
+  const queuedAt = new Date().toISOString();
+  for (const step of [...steps, 'academy_prep']) {
+    await setStepState(product.id, step, { state: 'queued', job_id: jobId, queued_at: queuedAt, started_at: null, finished_at: null, error: null, by: user.id });
+  }
+  return { steps, jobId };
 }
 
 /** Queues one onboarding step. Refuses while the same step is still queued or running. */

@@ -144,7 +144,7 @@ export default function AssistantDrawer({ open, onClose, programId, moduleId = n
                 maxWidth: '88%',
                 padding: '8px 12px',
                 borderRadius: 10,
-                background: m.role === 'user' ? '#F1EEFF' : '#F5F5F9',
+                background: m.role === 'user' ? 'var(--mw-primary-soft)' : 'var(--mw-surface-2)',
               }}
             >
               {m.role === 'user' ? (
@@ -165,7 +165,7 @@ export default function AssistantDrawer({ open, onClose, programId, moduleId = n
           </div>
         ))}
       </div>
-      <div style={{ borderTop: '1px solid #f0f0f0', padding: 12 }}>
+      <div style={{ borderTop: '1px solid var(--mw-border)', padding: 12 }}>
         {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 8 }} closable onClose={() => setError(null)} />}
         <Space.Compact style={{ width: '100%' }}>
           <Input.TextArea

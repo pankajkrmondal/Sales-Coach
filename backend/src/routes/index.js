@@ -82,11 +82,12 @@ const orgAdmins = [...signedIn, requireRole(ROLES.COMPANY_ADMIN, ROLES.SUPER_ADM
 const contentAdmins = [...signedIn, requireRole(ROLES.PRODUCT_MANAGER, ROLES.COMPANY_ADMIN, ROLES.SUPER_ADMIN)];
 const inProduct = [...contentAdmins, scopeTo('product', 'productId')];
 
-router.get('/admin/ai/usage', ...superAdmin, admin.aiUsage);
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+router.get('/admin/ai/usage', ...superAdmin, validate(z.object({ from: isoDay.optional(), to: isoDay.optional() }), 'query'), admin.aiUsage);
 router.post('/admin/products/:productId/sync', ...inProduct, admin.runSyncNow);
 router.get('/admin/users/pending', ...orgAdmins, admin.pendingUsers);
 router.post('/admin/users/:userId/approve', ...orgAdmins, admin.approveUser);
-router.get('/admin/content-updates', ...contentAdmins, validate(z.object({ status: z.enum(['pending', 'approved', 'rejected', 'superseded']).optional() }), 'query'), admin.contentUpdates);
+router.get('/admin/content-updates', ...contentAdmins, validate(z.object({ status: z.enum(['pending', 'approved', 'rejected', 'superseded']).optional(), productId: z.string().uuid().optional() }), 'query'), admin.contentUpdates);
 router.post('/admin/content-updates/:id/review', ...contentAdmins, scopeTo('contentUpdate'), validate(z.object({ decision: z.enum(['approved', 'rejected']) })), admin.reviewContentUpdate);
 router.get('/admin/settings/signup', ...superAdmin, admin.signupSettings);
 router.put('/admin/settings/signup', ...superAdmin, validate(z.object({ enabled: z.boolean() })), admin.updateSignupSetting);
@@ -162,6 +163,7 @@ const shortText = (max) => z.string().trim().max(max);
 const pathList = z.array(shortText(200)).max(100);
 const productBody = {
   name: z.string().trim().min(2).max(200),
+  description: z.string().trim().max(1000).nullish(),
   website_url: webUrl.nullish(),
   sitemap_url: webUrl.nullish(),
   exclude_paths: pathList.optional(),
@@ -218,17 +220,26 @@ const settingsBody = z.object({
   }).nullable(),
 }).partial().refine((v) => Object.keys(v).length > 0, 'Nothing to save');
 
-router.post('/admin/products', ...orgAdmins, validate(z.object({ organizationId: z.string().uuid().optional(), ...productBody })), products.createProduct);
+// organizationIds: the other companies the product is assigned to (super admin only; doc 15, Phase 3)
+router.post('/admin/products', ...orgAdmins, validate(z.object({ organizationId: z.string().uuid().optional(), organizationIds: idList.optional(), ...productBody })), products.createProduct);
+router.put('/admin/products/:productId/companies', ...superAdmin, scopeTo('product', 'productId'), validate(z.object({ organizationIds: idList })), products.setCompanies);
+router.post('/admin/products/:productId/text-sources', ...inProduct, validate(z.object({
+  title: z.string().trim().max(200).optional(),
+  format: z.enum(['text', 'json']),
+  content: z.string().min(1, 'Paste the text').max(1_000_000),
+  deferIndex: z.boolean().optional(),
+})), products.addTextSource);
 router.get('/admin/products/:productId/setup', ...inProduct, products.getSetup);
 router.patch('/admin/products/:productId', ...inProduct, validate(z.object(productBody).partial().refine((v) => Object.keys(v).length > 0, 'Nothing to update')), products.updateProduct);
 router.put('/admin/products/:productId/settings', ...inProduct, validate(settingsBody), products.saveSettings);
-router.post('/admin/products/:productId/onboarding/:step', ...inProduct, validate(z.object({ force: z.boolean().optional() }).default({})), products.startStep);
+router.post('/admin/products/:productId/learning', ...inProduct, products.createLearning);
+router.post('/admin/products/:productId/onboarding/:step',...inProduct, validate(z.object({ force: z.boolean().optional() }).default({})), products.startStep);
 router.get('/admin/products/:productId/documents', ...inProduct, products.listDocuments);
 router.post('/admin/products/:productId/documents', ...inProduct, products.receiveFile, products.uploadDocument);
 router.delete('/admin/documents/:sourceId', ...contentAdmins, scopeTo('source', 'sourceId'), products.removeDocument);
 
 // Content review: segment profiles and the objection library
-router.get('/admin/products', ...contentAdmins, content.listProducts);
+router.get('/admin/products', ...contentAdmins, products.listProducts);
 router.get('/admin/products/:productId/segments', ...inProduct, content.listSegments);
 router.post('/admin/segments/:id/approve', ...contentAdmins, scopeTo('segment'), content.approveSegment);
 

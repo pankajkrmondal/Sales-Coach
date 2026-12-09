@@ -196,7 +196,7 @@ export default function TeamReadiness() {
                     <Typography.Text>{a.name}</Typography.Text>
                     <Typography.Text strong>{a.average === null ? '–' : a.average}</Typography.Text>
                   </Space>
-                  <Progress percent={a.average || 0} showInfo={false} size="small" strokeColor={a.average === null ? '#E3E0EF' : scoreColor(a.average, passMark)} />
+                  <Progress percent={a.average || 0} showInfo={false} size="small" strokeColor={a.average === null ? 'var(--mw-border-strong)' : scoreColor(a.average, passMark)} />
                 </Col>
               ))}
             </Row>
