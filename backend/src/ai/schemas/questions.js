@@ -30,3 +30,13 @@ export const questionVerifySchema = z.object({
     }),
   ),
 });
+
+/** Output contract for the question_suggest route: options for a question an admin wrote. */
+export const questionSuggestSchema = z.object({
+  concept_id: z.string().describe('The module concept this question tests, e.g. "M03-C2"'),
+  difficulty: z.enum(DIFFICULTIES),
+  options: z.array(z.string()).describe('Exactly four options, one of them the correct answer'),
+  correct_option_text: z.string().describe('Exactly one of the options, copied character for character'),
+  explanation: z.string().describe('Why the answer is right, in one or two sentences, from the lesson'),
+  problem: z.string().describe('Empty if the lessons answer the question; otherwise say what the lessons do not cover'),
+});

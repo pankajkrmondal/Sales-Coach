@@ -67,12 +67,12 @@ export const STEPS = [
   {
     key: 'ingest',
     title: '1. Read website and documents',
-    text: 'Reads every website page (from the sitemap, or by following links; JavaScript pages in a headless browser) and every uploaded document, splits them into passages and indexes them for search. Safe to repeat: unchanged pages cost nothing.',
+    text: 'Reads every website page (from the sitemap, or by following links; JavaScript pages in a headless browser) and every uploaded document, splits them into knowledge snippets and indexes them for search. Safe to repeat: unchanged pages cost nothing.',
     result: (r) => [
       r.website && `${r.website.checked} pages ${r.website.discovery === 'crawl' ? 'found by following links' : 'in the sitemap'}, ${r.website.added} new, ${r.website.changed} changed`,
       r.website?.browser > 0 && `${r.website.browser} read with the browser`,
       r.website?.truncated && 'stopped at the page limit',
-      `${r.indexed} sources indexed, ${r.chunks} passages (${r.embedded} new)`,
+      `${r.indexed} sources indexed, ${r.chunks} knowledge snippets (${r.embedded} new)`,
       r.segments && `${r.segments.total} segment pages listed`,
     ],
   },
@@ -315,7 +315,7 @@ export function DocumentsCard({ productId }) {
             ),
           },
           { title: 'Text', dataIndex: 'characters', width: 110, render: (n) => `${Math.round(n / 1000)}k chars` },
-          { title: 'Passages', dataIndex: 'chunks', width: 110, render: (n) => (n ? n : <Tag color="processing">indexing</Tag>) },
+          { title: 'Snippets', dataIndex: 'chunks', width: 110, render: (n) => (n ? n : <Tag color="processing">indexing</Tag>) },
           { title: 'Updated', dataIndex: 'fetched_at', width: 140, render: (v) => dayjs(v).format('DD MMM HH:mm') },
           {
             title: '',
@@ -329,7 +329,7 @@ export function DocumentsCard({ productId }) {
                 </Upload>
                 <Popconfirm
                   title="Remove this document?"
-                  description="Its passages leave the knowledge base. Lessons written from it keep their text."
+                  description="Its snippets leave the knowledge base. Lessons written from it keep their text."
                   onConfirm={() => remove.mutate(d.id)}
                 >
                   <Button size="small" danger icon={<DeleteOutlined />} loading={remove.isPending && remove.variables === d.id} />

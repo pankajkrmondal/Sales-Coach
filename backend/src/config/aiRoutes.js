@@ -28,6 +28,8 @@ export const AI_ROUTES = Object.freeze({
   // headroom on both, since only tokens used are billed
   course_outline: { tier: 'tier3', maxTokens: 24000, cache: 'input', timeoutMs: 420_000 },
   // One call per lesson, so "regenerate one section" is one call
+  // One small call to re-check a module's summary, objectives and concepts against its lessons
+  module_outline_review: { tier: 'tier3', maxTokens: 4000, cache: 'input', timeoutMs: 120_000 },
   lesson_write: { tier: 'tier3', maxTokens: 6000, cache: 'input', timeoutMs: 240_000 },
   // One call per lesson (8–10 questions), so each call stays small
   question_pool: { tier: 'tier3', maxTokens: 8000, cache: 'input', timeoutMs: 240_000 },
@@ -42,6 +44,8 @@ export const AI_ROUTES = Object.freeze({
   // reasoning kept for accuracy; 2500 left too little room for it (raised 2 Dec,
   // before the first run). Only tokens used are billed (~$0.004 at the cap)
   question_verify: { tier: 'tier1', maxTokens: 8000, cache: 'input' },
+  // An admin's own question: the agent proposes the answer options and explanation
+  question_suggest: { tier: 'tier1', maxTokens: 3000, cache: 'input', reasoningEffort: 'low', timeoutMs: 90_000 },
   // Streamed. 800 with default reasoning came close to a cut-off (541 used on
   // 2 Dec); 'low' also shortens the wait for the first word
   assistant_answer: { tier: 'tier1', maxTokens: 1500, cache: 'first_turn', reasoningEffort: 'low' },

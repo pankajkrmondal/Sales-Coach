@@ -7,6 +7,7 @@
  * module opens only when the one before it is complete. Admins see every
  * published module unlocked, so they can preview the course.
  */
+import { moduleResources } from './moduleResources.js';
 import prisma from '../../config/database.js';
 import { ROLES } from '../../config/roles.js';
 import AppError from '../../utils/AppError.js';
@@ -87,8 +88,12 @@ export async function programView(user, programId) {
     orderBy: { sort_order: 'asc' },
     select: {
       id: true, sort_order: true, title: true, kind: true, outline: true,
-      lessons: { orderBy: { sort_order: 'asc' }, select: { id: true, sort_order: true, title: true } },
+      lessons: { orderBy: { sort_order: 'asc' }, select: { id: true, sort_order: true, title: true, plan: true } },
     },
+  });
+  const productPages = await prisma.kb_sources.findMany({
+    where: { product_id: program.product_id, status: 'active', url: { startsWith: 'http' } },
+    select: { url: true, title: true },
   });
   const lessonIds = modules.flatMap((m) => m.lessons.map((l) => l.id));
   const moduleIds = modules.map((m) => m.id);
@@ -117,8 +122,9 @@ export async function programView(user, programId) {
       kind: m.kind,
       summary: m.outline?.summary || '',
       objectives: m.outline?.objectives || [],
+      resources: moduleResources(m.lessons.flatMap((l) => l.plan?.source_urls || []), productPages),
       ...states[i],
-      lessons: m.lessons.map((l) => ({ ...l, completed: completedLessonIds.has(l.id) })),
+      lessons: m.lessons.map(({ plan, ...l }) => ({ ...l, completed: completedLessonIds.has(l.id) })),
     })),
     totals: {
       modules: modules.length,

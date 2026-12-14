@@ -67,7 +67,7 @@ function ProgramCard({ programId }) {
         <Space wrap>
           <Button type="primary" icon={<ReadOutlined />} onClick={() => navigate(`/learn/programs/${programId}`)}>Open course</Button>
           <Button icon={<PhoneOutlined />} onClick={() => navigate(`/learn/programs/${programId}/roleplay`)}>Roleplay</Button>
-          <Button icon={<TrophyOutlined />} onClick={() => navigate(`/learn/programs/${programId}/readiness`)}>Readiness</Button>
+          <Button icon={<TrophyOutlined />} onClick={() => navigate(`/learn/programs/${programId}/readiness`)}>Certificate</Button>
         </Space>
       </div>
       {totals.modules === 0 ? (

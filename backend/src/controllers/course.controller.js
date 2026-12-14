@@ -12,6 +12,7 @@ import { sha256 } from '../utils/hash.js';
 import * as pool from '../services/quiz/questionPool.service.js';
 import * as revisions from '../services/course/lessonRevision.service.js';
 import * as academy from '../services/course/academy.service.js';
+import { reviewModuleOutline } from '../services/course/outline.service.js';
 import { approveLesson as approveLessonService, approveOutline as approveOutlineService, publishModule as publishModuleService } from '../services/course/courseState.service.js';
 
 const GENERATE_JOB = { attempts: 1 }; // the gateway already retries provider errors
@@ -67,11 +68,28 @@ export const approveOutline = catchAsync(async (req, res) => {
   res.json({ success: true, ...result });
 });
 
-/** Edits a module's title and outline text. Not allowed once published. */
+/** The agent re-checks the outline text against the module's lessons; returns a proposal, saves nothing. */
+export const reviewOutline = catchAsync(async (req, res) => {
+  const module = await moduleInOrg(req.params.id, req.user.organization_id);
+  const proposal = await reviewModuleOutline({ moduleId: module.id, note: req.body?.note || '', userId: req.user.id });
+  res.json({ success: true, proposal });
+});
+
+/**
+ * Edits a module's title and outline text. Allowed at every stage; once published,
+ * a concept that has questions cannot be removed (its questions would lose their topic).
+ */
 export const updateModule = catchAsync(async (req, res) => {
   const module = await moduleInOrg(req.params.id, req.user.organization_id);
-  if (module.status === 'published') throw new AppError('A published module cannot be edited.', 409);
   const { title, summary, objectives, concepts } = req.body;
+  if (concepts !== undefined && module.status === 'published') {
+    const kept = new Set(concepts.map((c) => c.id).filter(Boolean));
+    const dropped = (module.outline?.concepts || []).filter((c) => !kept.has(c.id));
+    if (dropped.length) {
+      const used = await prisma.questions.count({ where: { module_id: module.id, concept_id: { in: dropped.map((c) => c.id) }, status: { not: 'retired' } } });
+      if (used) throw new AppError('A concept that already has quiz questions cannot be removed. Rename it instead, or retire its questions first.', 409);
+    }
+  }
   const outline = { ...(module.outline || {}) };
   if (summary !== undefined) outline.summary = summary;
   if (objectives !== undefined) outline.objectives = objectives;
@@ -216,6 +234,21 @@ export const listQuestions = catchAsync(async (req, res) => {
     orderBy: [{ status: 'asc' }, { concept_id: 'asc' }, { created_at: 'asc' }],
   });
   res.json({ success: true, counts: await pool.poolCounts(module.id), questions });
+});
+
+/** The agent proposes answer options for a question the admin wrote; saves nothing. */
+export const suggestQuestion = catchAsync(async (req, res) => {
+  const module = await moduleInOrg(req.params.id, req.user.organization_id);
+  const { stem, correct_answer: correctAnswer, lesson_id: lessonId } = req.body;
+  const suggestion = await pool.suggestQuestionOptions({ moduleId: module.id, stem, correctAnswer, lessonId, userId: req.user.id });
+  res.json({ success: true, suggestion });
+});
+
+/** An admin adds a question by hand. It starts as "checked" and goes live with Approve. */
+export const addQuestion = catchAsync(async (req, res) => {
+  const module = await moduleInOrg(req.params.id, req.user.organization_id);
+  const question = await pool.addManualQuestion({ moduleId: module.id, question: req.body, userId: req.user.id });
+  res.status(201).json({ success: true, question });
 });
 
 export const buildQuestions = catchAsync(async (req, res) => {

@@ -1,7 +1,7 @@
 /**
  * Seeds the starting data (safe to run more than once):
  *  - organization, the MeraWork product (https://mera.work)
- *  - the "MeraWork Sales Coach" program with settings decided on 1 Dec 2026 (doc 10)
+ *  - the "MeraWork Learning Path" program with settings decided on 1 Dec 2026 (doc 10)
  *  - the six readiness dimensions from the concept doc, equal weights
  *  - signup_enabled setting
  *  - SuperAdmin accounts from SC_SEED_ADMIN_EMAILS (Pankaj, Harish, Rohit, Sachin)
@@ -47,7 +47,7 @@ async function main() {
         organization_id: org.id,
         product_id: product.id,
         type: 'sales',
-        name: 'MeraWork Sales Coach',
+        name: 'MeraWork Learning Path',
         counterpart: 'buyer',
         settings: {
           pass_mark: 80, // per module (doc 10 B10)

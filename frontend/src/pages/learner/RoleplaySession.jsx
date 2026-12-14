@@ -268,7 +268,7 @@ export default function RoleplaySession() {
                   extra={(
                     <Space wrap style={{ justifyContent: 'center' }}>
                       <Button onClick={() => navigate(`/learn/programs/${data.session.programId}/roleplay`)}>Back to roleplay</Button>
-                      {own && <Button onClick={() => navigate(`/learn/programs/${data.session.programId}/readiness`)}>My readiness</Button>}
+                      {own && <Button onClick={() => navigate(`/learn/programs/${data.session.programId}/readiness`)}>My certificate</Button>}
                     </Space>
                   )}
                   // Compact on small screens so the transcript keeps most of the card

@@ -9,6 +9,7 @@ import prisma from '../../config/database.js';
 import { callAI } from '../../ai/gateway.js';
 import { loadPrompt, renderPrompt } from '../../ai/prompts/index.js';
 import { courseOutlineSchema } from '../../ai/schemas/courseOutline.js';
+import { moduleReviewSchema } from '../../ai/schemas/moduleReview.js';
 import AppError from '../../utils/AppError.js';
 import { segmentTag } from '../segments/segmentRegistry.js';
 import { loadProductData } from '../products/productData.js';
@@ -216,6 +217,71 @@ export async function generateCourseOutline({ programId, userId = null }) {
     lessons: modules.reduce((n, m) => n + m.lessons.length, 0),
     inventoryPages: inventory.length,
     warnings,
+    costUsd,
+    cached,
+  };
+}
+
+const REVIEW_PROMPT = { name: 'module_outline_review', version: 1 };
+const REVIEW_LESSON_CHARS = 6000;
+
+/**
+ * Asks the agent to re-check a module's summary, objectives and concepts against its
+ * lessons. Returns a proposal only: nothing is saved until the reviewer accepts it
+ * in the edit form. Concept ids the model invents are dropped, so quiz questions
+ * stay tied to the concepts that exist.
+ */
+export async function reviewModuleOutline({ moduleId, note = '', userId = null }) {
+  const module = await prisma.modules.findUniqueOrThrow({
+    where: { id: moduleId },
+    include: { lessons: { orderBy: { sort_order: 'asc' } }, program: { include: { product: true } } },
+  });
+  const outline = module.outline || {};
+  const lessons = module.lessons.filter((l) => l.content_md?.trim());
+  if (!lessons.length) throw new AppError('Write at least one lesson first. The agent checks the outline against the lessons.', 409);
+
+  const prompt = loadPrompt(REVIEW_PROMPT.name, REVIEW_PROMPT.version);
+  const system = renderPrompt(prompt.text, {
+    program_name: module.program.name,
+    product_name: module.program.product.name,
+    module_number: module.sort_order,
+    module_title: module.title,
+    module_kind: module.kind,
+  });
+  const parts = [
+    '<current_outline>',
+    `Summary: ${outline.summary || ''}`,
+    'Objectives:',
+    ...(outline.objectives || []).map((o) => `- ${o}`),
+    'Concepts:',
+    ...(outline.concepts || []).map((c) => `- ${c.id} ${c.name}: ${c.description}`),
+    '</current_outline>',
+    ...lessons.map((l) => `<lesson number="${l.sort_order}" title="${l.title}">\n${l.content_md.slice(0, REVIEW_LESSON_CHARS)}\n</lesson>`),
+  ];
+  if (note.trim()) parts.push(`<reviewer_note>\n${note.trim()}\n</reviewer_note>`);
+
+  const { data, costUsd, cached } = await callAI({
+    route: 'module_outline_review',
+    system,
+    messages: [{ role: 'user', content: parts.join('\n') }],
+    schema: moduleReviewSchema,
+    schemaName: 'module_outline_review',
+    promptVersion: prompt.version,
+    userId,
+    productId: module.program.product.id,
+    // "Check again" must not return the stored answer for unchanged input
+    cacheKeyParts: { lessons: lessons.map((l) => l.content_hash || l.id).join(','), check: Date.now() },
+  });
+
+  const known = new Set((outline.concepts || []).map((c) => c.id));
+  return {
+    summary: data.summary.trim(),
+    objectives: data.objectives.map((o) => o.trim()).filter(Boolean).slice(0, 10),
+    concepts: data.concepts
+      .filter((c) => c.name?.trim())
+      .slice(0, 12)
+      .map((c) => ({ ...(c.id && known.has(c.id) ? { id: c.id } : {}), name: c.name.trim(), description: c.description.trim() })),
+    changes: data.changes,
     costUsd,
     cached,
   };

@@ -530,7 +530,83 @@ body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Robo
   margin-bottom: 12px;
 }
 /* Lesson side panel: a little space between the section lists */
-.mw-lesson-side div + div > .mw-side-sub { margin-top: 12px; }
+/* Lesson side panel, two blocks: "you are here" (lessons) and "all modules" (course map) */
+.mw-side-here { background: var(--mw-primary-subtle); border: 1px solid var(--mw-primary-soft); border-radius: 14px; padding: 14px 12px 10px; }
+.mw-side-here-top { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 8px; }
+.mw-side-here .mw-side-title { margin-bottom: 0; }
+.mw-side-kicker { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--mw-primary); margin-bottom: 2px; }
+.mw-side-badge { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 10px; background: var(--mw-primary); color: #fff; font-weight: 700; font-size: 15px; }
+.mw-side-badge.sm { width: 26px; height: 26px; border-radius: 8px; font-size: 13px; background: var(--mw-primary-soft); color: var(--mw-primary); }
+.mw-side-badge.sm.done { background: transparent; color: #4a7c59; font-size: 20px; }
+.mw-side-item:disabled .mw-side-badge.sm { background: transparent; color: var(--mw-faint); }
+.mw-side-item.active .mw-side-badge.sm { background: var(--mw-primary); color: #fff; }
+.mw-side-here .mw-side-item.active { background: var(--mw-surface, #fff); box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+.mw-side-num { display: block; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--mw-muted); }
+.mw-side-all { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--mw-border); }
+.mw-side-mod { align-items: center; }
+.mw-side-mod .mw-side-badge { margin-top: 0; }
+.mw-side-mod-text { display: flex; flex-direction: column; min-width: 0; }
+.mw-side-mod-title { line-height: 1.3; }
+.mw-side-mod-meta { font-size: 12px; color: var(--mw-muted); font-weight: 400; }
+.mw-side-mod.active .mw-side-mod-meta { color: var(--mw-primary); font-weight: 600; }
+/* Course page: lessons as clearly clickable rows */
+.mw-lesson-rows { display: grid; gap: 8px; margin-top: 4px; }
+.mw-lesson-row {
+  display: flex; align-items: center; gap: 14px; width: 100%; text-align: left;
+  padding: 12px 16px; border: 1px solid var(--mw-border); border-radius: 12px;
+  background: var(--mw-surface); color: var(--mw-text); font: inherit; cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s, background 0.15s;
+}
+.mw-lesson-row:hover:not(:disabled) { border-color: var(--mw-primary); box-shadow: 0 2px 10px rgba(0,0,0,.08); transform: translateY(-1px); background: var(--mw-primary-subtle); }
+.mw-lesson-row:focus-visible { outline: 2px solid var(--mw-primary); outline-offset: 2px; }
+.mw-lesson-row:disabled { cursor: not-allowed; opacity: .6; }
+.mw-lesson-no { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: var(--mw-primary-soft); color: var(--mw-primary); font-weight: 700; font-size: 14px; }
+.mw-lesson-row.done .mw-lesson-no { background: transparent; color: #4a7c59; font-size: 24px; }
+.mw-lesson-name { flex: 1; min-width: 0; display: flex; flex-direction: column; font-weight: 600; font-size: 15px; color: var(--mw-ink); }
+.mw-lesson-kicker { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--mw-muted); }
+.mw-lesson-go { flex: none; display: inline-flex; gap: 6px; align-items: center; font-size: 13px; font-weight: 600; color: var(--mw-primary); }
+.mw-lesson-row:hover:not(:disabled) .mw-lesson-go .anticon { transform: translateX(3px); }
+.mw-lesson-go .anticon { transition: transform .15s; }
+.mw-lesson-row.quiz { border-style: dashed; }
+/* Course page: helpful links (demo, video, download…) under a module's summary */
+.mw-resources { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; }
+.mw-resources-title { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--mw-muted); margin-right: 4px; }
+.mw-resource {
+  display: inline-flex; align-items: center; gap: 7px; max-width: 320px; padding: 5px 12px; border-radius: 999px;
+  border: 1px solid var(--mw-primary-soft); background: var(--mw-primary-subtle); color: var(--mw-primary); font-size: 13px; text-decoration: none;
+  transition: background .15s, border-color .15s, box-shadow .15s;
+}
+.mw-resource:hover { background: var(--mw-primary-soft); border-color: var(--mw-primary); box-shadow: 0 1px 6px rgba(0,0,0,.1); color: var(--mw-primary); }
+.mw-resource-kind { font-weight: 700; }
+.mw-resource-name { color: var(--mw-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mw-resource-out { font-size: 11px; opacity: .7; }
+.mw-resource.demo, .mw-resource.video { background: var(--mw-primary); border-color: var(--mw-primary); color: #fff; }
+.mw-resource.demo .mw-resource-name, .mw-resource.video .mw-resource-name { color: #fff; }
+.mw-resource.demo:hover, .mw-resource.video:hover { background: var(--mw-primary-hover); color: #fff; }
+/* Admin course review: a module's goal, objectives, concepts and lessons as distinct blocks */
+.mw-mod-block { border: 1px solid var(--mw-border); border-radius: 14px; background: var(--mw-surface); padding: 14px 16px; min-width: 0; }
+.mw-mod-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.mw-mod-head.standalone { margin: 8px 0 0; }
+.mw-mod-head-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 10px; background: var(--mw-primary-soft); color: var(--mw-primary); font-size: 17px; }
+.mw-mod-head-text { flex: 1; min-width: 0; }
+.mw-mod-head h4 { margin: 0; font-family: var(--mw-heading); font-size: 15px; font-weight: 700; color: var(--mw-ink); }
+.mw-mod-head h4 em { font-style: normal; font-size: 12px; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--mw-primary-subtle); color: var(--mw-primary); }
+.mw-mod-head-text > span { font-size: 12.5px; color: var(--mw-muted); }
+.mw-mod-summary { margin: 0; font-size: 15px; line-height: 1.65; color: var(--mw-text); max-width: 900px; }
+.mw-mod-segments { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; font-size: 12px; color: var(--mw-muted); }
+.mw-mod-cols { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 12px; align-items: start; }
+@media (max-width: 1100px) { .mw-mod-cols { grid-template-columns: minmax(0, 1fr); } }
+.mw-mod-block.objectives { border-top: 3px solid #4a7c59; }
+.mw-mod-block.objectives .mw-mod-head-icon { background: rgba(74, 124, 89, .14); color: #4a7c59; }
+.mw-mod-block.concepts { border-top: 3px solid var(--mw-primary); }
+.mw-mod-objectives { list-style: none; margin: 0; padding: 0; counter-reset: obj; display: grid; gap: 8px; }
+.mw-mod-objectives li { counter-increment: obj; display: flex; gap: 10px; align-items: flex-start; line-height: 1.5; }
+.mw-mod-objectives li::before { content: counter(obj); flex: none; width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; background: rgba(74, 124, 89, .14); color: #4a7c59; }
+.mw-mod-concepts { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+.mw-mod-concept { border: 1px solid var(--mw-border); border-radius: 10px; padding: 10px 12px; background: var(--mw-primary-subtle); }
+.mw-mod-concept-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; color: var(--mw-ink); }
+.mw-mod-concept-top span { flex: none; font-size: 11px; color: var(--mw-muted); }
+.mw-mod-concept p { margin: 4px 0 0; font-size: 13px; line-height: 1.5; color: var(--mw-text); }
 /* Learner dashboard: progress per section */
 .mw-section-progress { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 24px; }
 .mw-section-progress-label { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; color: var(--mw-text); }

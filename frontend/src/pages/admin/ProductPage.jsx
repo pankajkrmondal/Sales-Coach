@@ -1,6 +1,6 @@
 /**
  * The product page (doc 15, Phase 4; Sachin, 8 Dec: "the most important screen"). Four tabs:
- *   Overview           companies, knowledge base, and the three sections (product learning,
+ *   Overview           knowledge base, and the three sections (product learning,
  *                      sales skill training, AI customer roleplay), each with one create button
  *   Knowledge sources  website, documents, pasted text and JSON; read them again
  *   Review and publish everything waiting for a person, for this product only
@@ -11,23 +11,21 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
-  Alert, App, Badge, Breadcrumb, Button, Card, Col, Collapse, Popconfirm, Row, Select, Space, Spin, Tabs, Tag, Tooltip, Typography,
+  Alert, App, Badge, Breadcrumb, Button, Card, Col, Collapse, Popconfirm, Row, Space, Spin, Tabs, Tag, Tooltip, Typography,
 } from 'antd';
 import {
-  CustomerServiceOutlined, DatabaseOutlined, EditOutlined, ReadOutlined, RiseOutlined,
+  ArrowLeftOutlined, CustomerServiceOutlined, DatabaseOutlined, ReadOutlined, RiseOutlined,
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import api, { errorMessage } from '../../services/api.js';
-import { useAuth } from '../../context/AuthContext.jsx';
-import { ROLES } from '../../constants/roles.js';
 import { IconTile, PageHeader } from '../../components/ui.jsx';
 import { useAdminProduct } from './AdminProduct.jsx';
 import {
   CourseSettingsForm, DocumentsCard, FactsForm, ObjectionGroupsForm, PersonaPresetsForm, SegmentsForm, STEPS, StepRow,
   TextSourceCard, useSetup, WebsiteForm, WebsiteReadingForm,
 } from './ProductsPanel.jsx';
-import { CompanyList, COURSE_STATE, useCompanyOptions } from './ProductList.jsx';
+import { COURSE_STATE } from './ProductList.jsx';
 import CourseReview from './CourseReview.jsx';
 import PersonaReview from './PersonaReview.jsx';
 import ContentReview from './ContentReview.jsx';
@@ -42,78 +40,6 @@ const PHASE = { starting: 'starting', outline: 'writing the outline', lessons: '
 
 // ── Overview ─────────────────────────────────────────────────────────
 
-function CompaniesCard({ setup }) {
-  const { message } = App.useApp();
-  const { user } = useAuth();
-  const queryClient = useQueryClient();
-  const [editing, setEditing] = useState(false);
-  const [chosen, setChosen] = useState([]);
-  const isSuper = user.role === ROLES.SUPER_ADMIN;
-  const { data: companies } = useCompanyOptions(isSuper && editing);
-  const { product } = setup;
-
-  const save = useMutation({
-    mutationFn: (organizationIds) => api.put(`/admin/products/${product.id}/companies`, { organizationIds }).then((r) => r.data),
-    onSuccess: () => {
-      message.success('Companies saved');
-      setEditing(false);
-      queryClient.invalidateQueries({ queryKey: ['product-setup', product.id] });
-      queryClient.invalidateQueries({ queryKey: ['admin-products'] });
-    },
-    onError: (err) => message.error(errorMessage(err)),
-  });
-
-  const start = () => {
-    setChosen(setup.companies.filter((c) => !c.owner).map((c) => c.id));
-    setEditing(true);
-  };
-  const removed = setup.companies.filter((c) => !c.owner && !chosen.includes(c.id));
-
-  return (
-    <Card
-      size="small"
-      title="Assigned companies"
-      className="mw-fill"
-      extra={isSuper && !editing && <Button size="small" icon={<EditOutlined />} onClick={start}>Change</Button>}
-    >
-      {!editing ? (
-        <>
-          <CompanyList companies={setup.companies} />
-          <Typography.Paragraph type="secondary" style={{ margin: '10px 0 0' }}>
-            Their learners can be enrolled in the course (Users). {product.owner?.name} owns the product and keeps its content.
-          </Typography.Paragraph>
-        </>
-      ) : (
-        <Space direction="vertical" style={{ width: '100%' }}>
-          <Typography.Text><Tag color="purple">{product.owner?.name}</Tag> owner, always included</Typography.Text>
-          <Select
-            mode="multiple"
-            allowClear
-            value={chosen}
-            onChange={setChosen}
-            placeholder="Other companies"
-            optionFilterProp="label"
-            style={{ width: '100%' }}
-            aria-label="Other companies"
-            options={(companies || []).filter((c) => c.id !== product.owner?.id).map((c) => ({ value: c.id, label: c.name, disabled: c.status === 'disabled' && !chosen.includes(c.id) }))}
-          />
-          {removed.length > 0 && (
-            <Alert
-              type="warning"
-              showIcon
-              message={`The course closes for the learners of ${removed.map((c) => c.name).join(', ')}. Their progress is kept and returns if you assign the product again.`}
-            />
-          )}
-          <Space>
-            <Button type="primary" loading={save.isPending} onClick={() => save.mutate(chosen)}>Save</Button>
-            <Button onClick={() => setEditing(false)} disabled={save.isPending}>Cancel</Button>
-          </Space>
-        </Space>
-      )}
-    </Card>
-  );
-}
-
 function KnowledgeCard({ setup, onOpen }) {
   const { counts, onboarding } = setup;
   const sourceCount = (type) => counts.sources.filter((s) => s.type === type && s.status === 'active').reduce((n, s) => n + s.count, 0);
@@ -123,7 +49,7 @@ function KnowledgeCard({ setup, onOpen }) {
   const items = [
     { label: 'Web pages', value: sourceCount('website') },
     { label: 'Documents and texts', value: sourceCount('document') },
-    { label: 'Passages', value: passages, sub: `${counts.chunks.published || 0} published` },
+    { label: 'Knowledge snippets', value: passages, sub: `${counts.chunks.published || 0} live for learners` },
   ];
   return (
     <Card
@@ -304,7 +230,7 @@ function SkillsSection({ setup, build, goReview, goSettings }) {
     status ||= s.published === s.total && s.approved === s.lessons
       ? <Tag color="green">Live for learners</Tag>
       : <Typography.Text type="secondary">Approve and publish them with the rest of the course.</Typography.Text>;
-    actions = <Button onClick={() => goReview('learning')}>Review sales skill training</Button>;
+    actions = <Button onClick={() => goReview('skills')}>Review sales skill training</Button>;
   } else if (!build.total) {
     // No course yet: the one build writes both sections
     status ||= <Typography.Text type="secondary">Written together with product learning: the course ends with the sales skill modules.</Typography.Text>;
@@ -341,7 +267,7 @@ function RoleplaySection({ setup, goReview, goSettings }) {
   const run = useMutation({
     mutationFn: () => api.post(`/admin/products/${setup.product.id}/onboarding/personas`, {}),
     onSuccess: () => {
-      message.success('Building the buyers. They appear in Review and publish when ready.');
+      message.success('Building the buyers. They appear under AI customer roleplay below when ready.');
       queryClient.invalidateQueries({ queryKey: ['product-setup', setup.product.id] });
     },
     onError: (err) => message.error(errorMessage(err)),
@@ -382,21 +308,32 @@ function RoleplaySection({ setup, goReview, goSettings }) {
   );
 }
 
-function OverviewTab({ setup, go }) {
+function OverviewTab({ setup, go, sub, setSub, pickSub, close }) {
   const build = useCourseBuild(setup);
+  // A review button swaps the overview for the review tabs; the link above them goes back
+  if (sub) {
+    return (
+      <div id="product-review" style={{ scrollMarginTop: 16 }}>
+        <Button type="link" icon={<ArrowLeftOutlined />} onClick={close} style={{ paddingLeft: 0, marginBottom: 4 }}>Back to overview</Button>
+        <ReviewTab setup={setup} sub={sub} setSub={pickSub} />
+      </div>
+    );
+  }
   return (
     <>
-      <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
-        <Col xs={24} lg={10}><CompaniesCard setup={setup} /></Col>
-        <Col xs={24} lg={14}><KnowledgeCard setup={setup} onOpen={() => go('sources')} /></Col>
-      </Row>
-      <Typography.Title level={5} style={{ margin: '8px 0 12px' }}>What learners get</Typography.Title>
+      <div style={{ marginBottom: 16 }}>
+        <KnowledgeCard setup={setup} onOpen={() => go('sources')} />
+      </div>
+      <Typography.Title level={5} style={{ margin: '8px 0 2px' }}>Training content</Typography.Title>
+      <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>
+        Build, review and publish what learners study and practise.
+      </Typography.Paragraph>
       <Row gutter={[16, 16]}>
-        <Col xs={24} lg={8}><LearningSection setup={setup} build={build} goReview={(sub) => go('review', sub)} /></Col>
+        <Col xs={24} lg={8}><LearningSection setup={setup} build={build} goReview={setSub} /></Col>
         <Col xs={24} lg={8}>
-          <SkillsSection setup={setup} build={build} goReview={(sub) => go('review', sub)} goSettings={() => go('settings')} />
+          <SkillsSection setup={setup} build={build} goReview={setSub} goSettings={() => go('settings')} />
         </Col>
-        <Col xs={24} lg={8}><RoleplaySection setup={setup} goReview={(sub) => go('review', sub)} goSettings={() => go('settings', 'personas')} /></Col>
+        <Col xs={24} lg={8}><RoleplaySection setup={setup} goReview={setSub} goSettings={() => go('settings', 'personas')} /></Col>
       </Row>
     </>
   );
@@ -426,14 +363,17 @@ function ReviewTab({ setup, sub, setSub }) {
     queryFn: () => api.get('/admin/content-updates', { params: { status: 'pending', productId } }).then((r) => r.data),
   });
   const label = (text, n) => <Space size={6}>{text}{n > 0 && <Badge count={n} color="var(--mw-primary)" />}</Space>;
-  const lessonDrafts = counts.lessons?.draft || 0;
-  const moduleDrafts = counts.modules.draft || 0;
+  const drafts = (key) => {
+    const c = sectionCounts(counts.byKind, key);
+    return (c.lessons.draft || 0) + (c.modules.draft || 0);
+  };
   return (
     <Tabs
       activeKey={sub || 'learning'}
       onChange={setSub}
       items={[
-        { key: 'learning', label: label('Product learning', lessonDrafts + moduleDrafts), children: <CourseReview productId={productId} /> },
+        { key: 'learning', label: label('Product learning', drafts('learning')), children: <CourseReview productId={productId} section="learning" /> },
+        { key: 'skills', label: label('Sales skill training', drafts('skills')), children: <CourseReview productId={productId} section="skills" /> },
         { key: 'roleplay', label: label('AI customer roleplay', counts.personas.draft || 0), children: <PersonaReview productId={productId} /> },
         { key: 'content', label: label('Segments and objections', (counts.segments.draft || 0) + (counts.objections.draft || 0)), children: <ContentReview productId={productId} /> },
         { key: 'updates', label: label('Website updates', updates?.counts?.pending || 0), children: <WebsiteUpdates productId={productId} /> },
@@ -482,7 +422,7 @@ function SettingsTab({ setup, open }) {
 
 // ── Page ─────────────────────────────────────────────────────────────
 
-const TABS = ['overview', 'sources', 'review', 'settings'];
+const TABS = ['overview', 'sources', 'settings'];
 
 export default function ProductPage() {
   const { productId } = useParams();
@@ -490,6 +430,7 @@ export default function ProductPage() {
   const { products, setProductId } = useAdminProduct();
   const { data: setup, isLoading, error } = useSetup(productId);
   const known = products.some((p) => p.id === productId);
+  // Review and publish now sits under Overview; old ?tab=review links land there
   const tab = TABS.includes(params.get('tab')) ? params.get('tab') : 'overview';
   const sub = params.get('sub') || undefined;
 
@@ -501,6 +442,21 @@ export default function ProductPage() {
   const go = (t, s) => {
     setParams(s ? { tab: t, sub: s } : { tab: t });
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Hidden until a review button is clicked; old ?tab=review links (sidebar shortcuts) open it once, then the address is cleaned
+  const [reviewOpen, setReviewOpen] = useState(null);
+  useEffect(() => {
+    if (params.get('tab') !== 'review') return;
+    setReviewOpen(params.get('sub') || 'learning');
+    setParams({ tab: 'overview' }, { replace: true });
+    setTimeout(() => document.getElementById('product-review')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
+  }, [params]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Pick a review tab (Product learning, buyers, …) on the Overview and bring it into view
+  const setReviewSub = (s) => {
+    setReviewOpen(s);
+    setTimeout(() => document.getElementById('product-review')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
   };
 
   const product = setup?.product;
@@ -532,9 +488,8 @@ export default function ProductPage() {
           onChange={(t) => go(t)}
           destroyOnHidden
           items={[
-            { key: 'overview', label: 'Overview', children: <OverviewTab setup={setup} go={go} /> },
+            { key: 'overview', label: 'Overview', children: <OverviewTab setup={setup} go={go} sub={reviewOpen} setSub={setReviewSub} pickSub={setReviewOpen} close={() => setReviewOpen(null)} /> },
             { key: 'sources', label: 'Knowledge sources', children: <SourcesTab setup={setup} /> },
-            { key: 'review', label: 'Review and publish', children: <ReviewTab setup={setup} sub={sub} setSub={(s) => go('review', s)} /> },
             { key: 'settings', label: 'Settings', children: <SettingsTab setup={setup} open={sub} /> },
           ]}
         />
