@@ -165,7 +165,7 @@ export async function createProduct(actor, body) {
         organization_id: org.id,
         product_id: product.id,
         type: 'sales',
-        name: `${name} Sales Coach`,
+        name: `${name} Learning Path`,
         counterpart: 'buyer',
         settings: defaultProgramSettings(name),
       },

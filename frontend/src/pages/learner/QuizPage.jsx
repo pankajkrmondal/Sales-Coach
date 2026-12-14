@@ -21,7 +21,7 @@ function Overview({ data, onStart, starting }) {
       {data.passed && <Alert type="success" showIcon message="You have passed this quiz. You can take it again for practice." />}
       {data.blockedReason && <Alert type="warning" showIcon message={data.blockedReason} />}
       {data.relearn.length > 0 && (
-        <Card size="small" title="Go through these lessons again, then mark each one complete">
+        <Card size="small" title="Before your next try, it helps to go through these lessons again">
           {data.lastWeakConcepts.length > 0 && (
             <Typography.Paragraph type="secondary">Topics to strengthen: {data.lastWeakConcepts.join(', ')}</Typography.Paragraph>
           )}
@@ -61,29 +61,39 @@ function Overview({ data, onStart, starting }) {
 
 function Attempt({ attempt, onSubmit, submitting }) {
   const [answers, setAnswers] = useState({});
-  const answered = Object.keys(answers).length;
+  const [step, setStep] = useState(0);
+  const total = attempt.questions.length;
+  const q = attempt.questions[step];
+  const last = step === total - 1;
+  const chosen = answers[q.id];
+  const picked = Number.isInteger(chosen);
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <Progress percent={Math.round((answered / attempt.questions.length) * 100)} format={() => `${answered}/${attempt.questions.length}`} />
-      {attempt.questions.map((q, i) => (
-        <Card key={q.id} size="small" title={<Typography.Text strong style={{ whiteSpace: 'normal' }}>{i + 1}. {q.stem}</Typography.Text>}>
-          <Radio.Group value={answers[q.id]} onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))}>
-            <Space direction="vertical">
-              {q.options.map((o, k) => <Radio key={k} value={k}>{o}</Radio>)}
-            </Space>
-          </Radio.Group>
-        </Card>
-      ))}
+      <Progress percent={Math.round((step / total) * 100)} format={() => `Question ${step + 1} of ${total}`} />
+      <Card key={q.id} title={<Typography.Text strong style={{ whiteSpace: 'normal', fontSize: 16 }}>{step + 1}. {q.stem}</Typography.Text>}>
+        <Radio.Group value={chosen} onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))} style={{ width: '100%' }}>
+          <Space direction="vertical" style={{ width: '100%' }}>
+            {q.options.map((o, k) => (
+              <Radio key={k} value={k} style={{ padding: '8px 12px', border: '1px solid var(--mw-border, #e5e7eb)', borderRadius: 8, width: '100%', whiteSpace: 'normal' }}>{o}</Radio>
+            ))}
+          </Space>
+        </Radio.Group>
+      </Card>
       <Space>
-        <Button
-          type="primary"
-          size="large"
-          loading={submitting}
-          onClick={() => onSubmit(Object.fromEntries(attempt.questions.map((q) => [q.id, answers[q.id] ?? null])))}
-        >
-          Submit answers
-        </Button>
-        {answered < attempt.questions.length && <Typography.Text type="secondary">Unanswered questions count as wrong.</Typography.Text>}
+        {last ? (
+          <Button
+            type="primary"
+            size="large"
+            disabled={!picked}
+            loading={submitting}
+            onClick={() => onSubmit(Object.fromEntries(attempt.questions.map((x) => [x.id, answers[x.id] ?? null])))}
+          >
+            Finish and see my score
+          </Button>
+        ) : (
+          <Button type="primary" size="large" disabled={!picked} onClick={() => setStep(step + 1)}>Next question</Button>
+        )}
+        {!picked && <Typography.Text type="secondary">Choose an answer to continue.</Typography.Text>}
       </Space>
     </Space>
   );
@@ -147,7 +157,7 @@ function ResultView({ result, onBack, programId }) {
   );
 }
 
-/** Module quiz (doc 09 step 4.3): overview → 10 questions → result and relearn. */
+/** Module quiz (doc 09 step 4.3): overview → 5 questions → result and relearn. */
 export default function QuizPage() {
   const { moduleId } = useParams();
   const { message } = App.useApp();

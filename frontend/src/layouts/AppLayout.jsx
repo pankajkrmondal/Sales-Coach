@@ -20,7 +20,7 @@ const TITLES = {
   dashboard: 'Dashboard',
   course: 'My course',
   roleplay: 'Roleplay practice',
-  readiness: 'Readiness and certificate',
+  readiness: 'Certificate',
   team: 'Team readiness',
 };
 
@@ -46,7 +46,7 @@ function LearnerShell() {
       ? [
           { key: 'course', icon: <ReadOutlined />, label: 'My course' },
           { key: 'roleplay', icon: <PhoneOutlined />, label: 'Roleplay practice' },
-          { key: 'readiness', icon: <TrophyOutlined />, label: 'Readiness' },
+          { key: 'readiness', icon: <TrophyOutlined />, label: 'Certificate' },
         ]
       : []),
     ...(REVIEW_ROLES.includes(user.role)

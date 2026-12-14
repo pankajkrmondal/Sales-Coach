@@ -291,6 +291,7 @@ const lessonEdit = z
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'Nothing to update');
+const reviewBody = z.object({ note: z.string().trim().max(2000).optional() });
 const regenerateBody = z.object({ note: z.string().trim().max(2000).optional() });
 
 const inProgram = [...contentAdmins, scopeTo('program', 'programId')];
@@ -303,6 +304,7 @@ router.get('/admin/programs/:programId/academy', ...inProgram, course.getAcademy
 router.post('/admin/programs/:programId/academy', ...inProgram, course.startAcademy);
 router.post('/admin/programs/:programId/academy/stop', ...inProgram, course.stopAcademy);
 router.patch('/admin/modules/:id', ...inModule, validate(moduleEdit), course.updateModule);
+router.post('/admin/modules/:id/outline/review', ...inModule, validate(reviewBody), course.reviewOutline);
 router.delete('/admin/modules/:id', ...inModule, course.deleteModule);
 router.post('/admin/modules/:id/write-lessons', ...inModule, course.writeModuleLessons);
 router.post('/admin/modules/:id/publish', ...inModule, course.publishModule);
@@ -344,8 +346,24 @@ const questionEdit = z
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'Nothing to update');
+const questionSuggest = z.object({
+  stem: z.string().trim().min(15).max(2000),
+  correct_answer: z.string().trim().max(500).optional(),
+  lesson_id: z.string().uuid().optional(),
+});
+const questionAdd = z.object({
+  concept_id: z.string().max(50),
+  difficulty: z.enum(['easy', 'medium', 'hard']),
+  stem: z.string().trim().min(15).max(2000),
+  options: z.array(z.string().trim().min(1).max(500)).length(4),
+  correct_option_text: z.string().trim().min(1).max(500),
+  explanation: z.string().trim().min(5).max(2000),
+  lesson_id: z.string().uuid().optional(),
+});
 const inQuestion = [...contentAdmins, scopeTo('question')];
 router.get('/admin/modules/:id/questions', ...inModule, validate(questionStatusFilter, 'query'), course.listQuestions);
+router.post('/admin/modules/:id/questions/suggest', ...inModule, validate(questionSuggest), course.suggestQuestion);
+router.post('/admin/modules/:id/questions', ...inModule, validate(questionAdd), course.addQuestion);
 router.post('/admin/modules/:id/questions/build', ...inModule, course.buildQuestions);
 router.post('/admin/modules/:id/questions/approve', ...inModule, course.approveQuestions);
 router.patch('/admin/questions/:id', ...inQuestion, validate(questionEdit), course.updateQuestion);

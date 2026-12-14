@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Breadcrumb, Button, Card, Col, Collapse, Empty, List, Progress, Result, Row, Space, Spin, Tag, Typography } from 'antd';
+import { Breadcrumb, Button, Card, Col, Collapse, Empty, Progress, Result, Row, Space, Spin, Tag, Typography } from 'antd';
 import {
-  ArrowRightOutlined, AuditOutlined, CheckCircleOutlined, CheckCircleTwoTone, LockOutlined, MessageOutlined, ReadOutlined,
+  ArrowRightOutlined, AuditOutlined, BookOutlined, DownloadOutlined, ExportOutlined, LinkOutlined, PlayCircleOutlined, RocketOutlined, TagOutlined, CheckCircleFilled, CheckCircleOutlined, CheckCircleTwoTone, LockOutlined, MessageOutlined, ReadOutlined,
 } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -10,6 +10,11 @@ import { PageHeader, StatTile } from '../../components/ui.jsx';
 import AssistantDrawer from '../../components/AssistantDrawer.jsx';
 import { moduleAction, pct } from './courseNav.js';
 import { groupBySection } from '../../constants/courseSections.js';
+
+const RESOURCE_ICON = {
+  video: <PlayCircleOutlined />, demo: <RocketOutlined />, download: <DownloadOutlined />,
+  pricing: <TagOutlined />, guide: <BookOutlined />, page: <LinkOutlined />,
+};
 
 /** The module's main button: Learn / Continue / Review, Take the quiz, or Locked (Rohit, 8 Dec). */
 function ModuleButton({ m, primary }) {
@@ -85,34 +90,49 @@ function ModuleList({ view, modules, upNext: firstOpenIncomplete }) {
         children: (
           <>
             {m.summary && <Typography.Paragraph type="secondary">{m.summary}</Typography.Paragraph>}
-            <List
-              size="small"
-              dataSource={m.lessons}
-              renderItem={(l) => (
-                <List.Item
-                  style={{ cursor: 'pointer' }}
-                  onClick={() => navigate(`/learn/lessons/${l.id}`)}
-                  extra={l.completed ? <Tag color="green" style={{ marginLeft: 12 }}>done</Tag> : null}
-                >
-                  {l.sort_order}. {l.title}
-                </List.Item>
-              )}
-            />
-            {m.hasQuiz && (
-              <Space style={{ marginTop: 8 }}>
-                <Button
-                  type={m.lessonsDone === m.lessonsTotal && !m.quizPassed ? 'primary' : 'default'}
-                  // Admins preview freely; learners open the quiz once every lesson is read
-                  disabled={!view.isAdmin && m.lessonsDone < m.lessonsTotal}
-                  onClick={() => navigate(`/learn/modules/${m.id}/quiz`)}
-                >
-                  Module quiz
-                </Button>
-                <Typography.Text type="secondary">
-                  {m.quizPassed ? 'Passed' : m.lessonsDone === m.lessonsTotal ? 'Pass it to open the next module' : 'Opens when every lesson is read'}
-                </Typography.Text>
-              </Space>
+            {m.resources?.length > 0 && (
+              <div className="mw-resources" aria-label="Helpful links for this module">
+                <span className="mw-resources-title">Helpful links</span>
+                {m.resources.map((r) => (
+                  <a key={r.url} className={`mw-resource ${r.type}`} href={r.url} target="_blank" rel="noopener noreferrer" title={r.url}>
+                    {RESOURCE_ICON[r.type] || <LinkOutlined />}
+                    <span className="mw-resource-kind">{r.label}</span>
+                    <span className="mw-resource-name">{r.title}</span>
+                    <ExportOutlined className="mw-resource-out" />
+                  </a>
+                ))}
+              </div>
             )}
+            <div className="mw-lesson-rows">
+              {m.lessons.map((l) => (
+                <button key={l.id} type="button" className={`mw-lesson-row${l.completed ? ' done' : ''}`} onClick={() => navigate(`/learn/lessons/${l.id}`)}>
+                  <span className="mw-lesson-no">{l.completed ? <CheckCircleFilled /> : l.sort_order}</span>
+                  <span className="mw-lesson-name">
+                    <span className="mw-lesson-kicker">Lesson {l.sort_order}</span>
+                    {l.title}
+                  </span>
+                  <span className="mw-lesson-go">{l.completed ? 'Read again' : 'Start'} <ArrowRightOutlined /></span>
+                </button>
+              ))}
+              {m.hasQuiz && (() => {
+                const ready = view.isAdmin || m.lessonsDone >= m.lessonsTotal;
+                return (
+                  <button
+                    type="button"
+                    className={`mw-lesson-row quiz${m.quizPassed ? ' done' : ''}`}
+                    disabled={!ready}
+                    onClick={() => navigate(`/learn/modules/${m.id}/quiz`)}
+                  >
+                    <span className="mw-lesson-no">{m.quizPassed ? <CheckCircleFilled /> : <AuditOutlined />}</span>
+                    <span className="mw-lesson-name">
+                      <span className="mw-lesson-kicker">Module quiz</span>
+                      {m.quizPassed ? 'Passed' : ready ? 'Pass it to open the next module' : 'Opens when every lesson is read'}
+                    </span>
+                    {ready && <span className="mw-lesson-go">{m.quizPassed ? 'Try again' : 'Take the quiz'} <ArrowRightOutlined /></span>}
+                  </button>
+                );
+              })()}
+            </div>
           </>
         ),
       }))}

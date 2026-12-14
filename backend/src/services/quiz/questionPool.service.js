@@ -13,7 +13,7 @@ import logger from '../../config/logger.js';
 import { callAI } from '../../ai/gateway.js';
 import { embedTexts } from '../../ai/embeddings.js';
 import { loadPrompt, renderPrompt } from '../../ai/prompts/index.js';
-import { questionVerifySchema, questionWriteSchema } from '../../ai/schemas/questions.js';
+import { questionSuggestSchema, questionVerifySchema, questionWriteSchema } from '../../ai/schemas/questions.js';
 import AppError from '../../utils/AppError.js';
 import { sha256 } from '../../utils/hash.js';
 import { mentionsDiscountAmount } from '../../utils/contentGuards.js';
@@ -311,4 +311,88 @@ export async function approvePool({ moduleId, userId }) {
 export async function poolCounts(moduleId) {
   const rows = await prisma.questions.groupBy({ by: ['status'], where: { module_id: moduleId }, _count: { _all: true } });
   return Object.fromEntries(rows.map((r) => [r.status, r._count._all]));
+}
+
+const LESSON_CHARS = 6000;
+
+async function moduleForQuestions(moduleId) {
+  return prisma.modules.findUniqueOrThrow({
+    where: { id: moduleId },
+    include: { program: { include: { product: true } }, lessons: { where: { status: 'approved' }, orderBy: { sort_order: 'asc' } } },
+  });
+}
+
+/**
+ * An admin wrote a question; the agent proposes the four options, the right answer, the
+ * concept, difficulty and explanation from the module's lessons. Nothing is saved.
+ */
+export async function suggestQuestionOptions({ moduleId, stem, correctAnswer = '', lessonId = null, userId = null }) {
+  const module = await moduleForQuestions(moduleId);
+  const lessons = lessonId ? module.lessons.filter((l) => l.id === lessonId) : module.lessons;
+  if (!lessons.length) throw new AppError('This module has no approved lesson to write the options from.', 409);
+  const { program } = module;
+  const facts = loadProductData(program.product, 'product', {});
+  const concepts = module.outline?.concepts || [];
+
+  const prompt = loadPrompt('question_suggest', 1);
+  const system = renderPrompt(prompt.text, {
+    program_name: program.name,
+    product_name: program.product.name,
+    module_number: module.sort_order,
+    module_title: module.title,
+    module_concepts: concepts.map((c) => `- ${c.id} ${c.name}: ${c.description}`).join('\n'),
+    pricing_rule: facts.pricing_rule || 'the prices stated in the lessons.',
+  });
+  const parts = [
+    `<question>\n${stem.trim()}\n</question>`,
+    ...(correctAnswer.trim() ? [`<correct_answer>\n${correctAnswer.trim()}\n</correct_answer>`] : []),
+    ...lessons.map((l) => `<lesson title="${l.title}">\n${l.content_md.slice(0, LESSON_CHARS)}\n</lesson>`),
+  ];
+  const { data, costUsd } = await callAI({
+    route: 'question_suggest',
+    system,
+    messages: [{ role: 'user', content: parts.join('\n\n') }],
+    schema: questionSuggestSchema,
+    schemaName: 'question_suggest',
+    promptVersion: prompt.version,
+    userId,
+    productId: program.product_id,
+    // "Suggest again" should give a fresh set of wrong options
+    cacheKeyParts: { suggest: Date.now() },
+  });
+  if (data.problem?.trim() && !data.correct_option_text.trim()) return { problem: data.problem.trim(), costUsd };
+  const options = data.options.map((o) => o.trim()).filter(Boolean);
+  const correct = data.correct_option_text.trim();
+  return {
+    concept_id: concepts.some((c) => c.id === data.concept_id) ? data.concept_id : concepts[0]?.id,
+    difficulty: data.difficulty,
+    options,
+    correct_option_text: options.includes(correct) ? correct : '',
+    explanation: data.explanation.trim(),
+    problem: data.problem?.trim() || '',
+    costUsd,
+  };
+}
+
+/**
+ * Saves a question an admin wrote. Written by a person, so it starts as "checked" (it still
+ * needs the usual Approve to go live), and it passes the same structural rules as AI questions.
+ */
+export async function addManualQuestion({ moduleId, question, userId = null }) {
+  const module = await moduleForQuestions(moduleId);
+  const concepts = module.outline?.concepts || [];
+  const { kept, dropped } = validateQuestions(
+    [{ ...question, type: question.type || 'mcq', segment_tags: [] }],
+    { conceptIds: concepts.map((c) => c.id), allowedTags: [] },
+  );
+  if (!kept.length) throw new AppError(`Please fix the question: ${dropped[0].reason}.`, 400);
+  const lessonId = question.lesson_id && module.lessons.some((l) => l.id === question.lesson_id) ? question.lesson_id : null;
+  const duplicate = await prisma.questions.findFirst({
+    where: { module_id: moduleId, content_hash: kept[0].content_hash, status: { not: 'retired' } },
+    select: { id: true },
+  });
+  if (duplicate) throw new AppError('This question is already in the module.', 409);
+  return prisma.questions.create({
+    data: { module_id: moduleId, lesson_id: lessonId, ...kept[0], status: 'checked', model: 'admin', prompt_version: userId ? `admin:${userId}` : 'admin' },
+  });
 }

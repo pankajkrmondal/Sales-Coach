@@ -189,7 +189,7 @@ export default function RoleplayHub() {
         <Typography.Paragraph>
           Every learner meets the same certification buyers. To be certified, pass a scored call (80% or more) with <b>{data.certRequired}</b> of them.
           {!data.certificationOpen && ' Certification opens when every module is complete.'}{' '}
-          <Link to={`/learn/programs/${programId}/readiness`}>See your readiness and certificate</Link>
+          <Link to={`/learn/programs/${programId}/readiness`}>See your certificate</Link>
         </Typography.Paragraph>
         {data.certificationPersonas.length ? (
           <Row gutter={[12, 12]}>

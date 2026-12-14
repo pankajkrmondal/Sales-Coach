@@ -67,13 +67,13 @@ test('questionsPerLesson: about 40 per module, at least 6 per lesson', () => {
 const pool = [];
 for (const c of ['C1', 'C2', 'C3', 'C4']) for (let i = 0; i < 5; i += 1) pool.push({ id: `${c}-${i}`, concept_id: c });
 
-test('drawQuestions: 10 questions, every concept covered, unseen first, no repeats', () => {
+test('drawQuestions: 5 questions, spread over the concepts, unseen first, no repeats', () => {
   for (let run = 0; run < 20; run += 1) {
     const seen = new Set(['C1-0', 'C1-1', 'C1-2', 'C2-0']);
-    const picked = drawQuestions(pool, { seenIds: seen, size: 10 });
-    assert.equal(picked.length, 10);
-    assert.equal(new Set(picked.map((q) => q.id)).size, 10);
-    assert.equal(new Set(picked.map((q) => q.concept_id)).size, 4);
+    const picked = drawQuestions(pool, { seenIds: seen, size: 5 });
+    assert.equal(picked.length, 5);
+    assert.equal(new Set(picked.map((q) => q.id)).size, 5);
+    assert.ok(new Set(picked.map((q) => q.concept_id)).size >= 4, 'one question per concept before any concept repeats');
     assert.ok(picked.every((q) => !seen.has(q.id)), 'enough unseen questions exist, so none are repeated');
   }
 });
@@ -97,7 +97,7 @@ test('gradeAttempt: shuffled order, score, pass mark, weak concepts and lessons 
   const twoWrong = { ...allRight, q8: 0, q9: null }; // one wrong, one unanswered
   const r = gradeAttempt(attemptQuestions, twoWrong, byId);
   assert.equal(r.score, 80);
-  assert.equal(r.passed, true, '80% meets the 80% pass mark');
+  assert.equal(r.passed, true, '80% meets the 75% pass mark');
   assert.deepEqual(r.weakConcepts, ['C2']);
   assert.deepEqual(r.relearnLessons, ['L2']);
 
@@ -105,4 +105,13 @@ test('gradeAttempt: shuffled order, score, pass mark, weak concepts and lessons 
   assert.equal(threeWrong.score, 70);
   assert.equal(threeWrong.passed, false);
   assert.deepEqual(threeWrong.relearnLessons.sort(), ['L1', 'L2']);
+});
+
+test('a hand-written question passes the same checks as an AI one', async () => {
+  const { validateQuestions } = await import('../../services/quiz/questionPool.service.js');
+  const base = { concept_id: 'M01-C1', type: 'mcq', difficulty: 'easy', stem: 'Which three needs is the product built around?', options: ['A one', 'B two', 'C three', 'D four'], correct_option_text: 'C three', explanation: 'Because the lesson says so.', segment_tags: [] };
+  const rules = { conceptIds: ['M01-C1'], allowedTags: [] };
+  assert.equal(validateQuestions([base], rules).kept.length, 1);
+  assert.equal(validateQuestions([{ ...base, correct_option_text: 'nope' }], rules).kept.length, 0);
+  assert.equal(validateQuestions([{ ...base, options: ['A one', 'B two', 'C three'] }], rules).kept.length, 0);
 });

@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Alert, App, Breadcrumb, Button, Card, Col, Divider, List, Progress, Result, Row, Space, Spin, Tag, Typography } from 'antd';
+import { Alert, App, Breadcrumb, Button, Card, Col, List, Progress, Result, Row, Space, Spin, Tag, Typography } from 'antd';
 import {
-  ArrowLeftOutlined, ArrowRightOutlined, AuditOutlined, CheckCircleFilled, CheckOutlined, LockOutlined, MessageOutlined, ReadOutlined,
+  ArrowLeftOutlined, ArrowRightOutlined, AuditOutlined, CheckCircleFilled, CheckOutlined, LockOutlined, MessageOutlined,
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -31,75 +31,94 @@ function LessonSidePanel({ programId, moduleId, lessonId }) {
   return (
     <Card size="small" className="mw-lesson-side" styles={{ body: { padding: 16 } }}>
       <Link to={coursePath(programId)} className="mw-side-back"><ArrowLeftOutlined /> Course overview</Link>
-      <div className="mw-eyebrow" style={{ marginBottom: 4 }}>
-        Module {mod.sort_order}{groupBySection(view.modules).length > 1 ? ` · ${sectionOf(mod.kind).title}` : ''}
-      </div>
-      <div className="mw-side-title">{mod.title}</div>
-      <Progress
-        percent={pct(mod.lessonsDone, mod.lessonsTotal)}
-        size="small"
-        format={() => `${mod.lessonsDone}/${mod.lessonsTotal}`}
-        strokeColor={{ '0%': 'var(--mw-primary)', '100%': 'var(--mw-primary-hover)' }}
-      />
-      <ul className="mw-side-list">
-        {mod.lessons.map((l) => (
-          <li key={l.id}>
-            <button
-              type="button"
-              className={`mw-side-item${l.id === lessonId ? ' active' : ''}`}
-              aria-current={l.id === lessonId ? 'page' : undefined}
-              onClick={() => navigate(`/learn/lessons/${l.id}`)}
-            >
-              {l.completed ? <CheckCircleFilled className="done" /> : <span className="mw-side-dot" />}
-              <span>{l.sort_order}. {l.title}</span>
-            </button>
-          </li>
-        ))}
-        {mod.hasQuiz && (
-          <li>
-            <button
-              type="button"
-              className="mw-side-item"
-              disabled={!allRead}
-              title={allRead ? undefined : 'Opens when every lesson is read'}
-              onClick={() => navigate(`/learn/modules/${mod.id}/quiz`)}
-            >
-              {mod.quizPassed ? <CheckCircleFilled className="done" /> : <AuditOutlined />}
-              <span>Module quiz{mod.quizPassed ? ' (passed)' : ''}</span>
-            </button>
-          </li>
-        )}
-      </ul>
-
-      <Divider style={{ margin: '14px 0 10px' }} />
-      {/* Grouped by section (doc 15, Phase 6); one section keeps the single "All modules" list */}
-      {(() => {
-        const groups = groupBySection(view.modules);
-        return groups.map(({ section, modules }) => (
-          <div key={section.key}>
-            <div className="mw-side-sub">{groups.length > 1 ? section.title : 'All modules'}</div>
-            <ul className="mw-side-list compact">
-              {modules.map((m) => {
-                const action = moduleAction(m);
-                return (
-                  <li key={m.id}>
-                    <button
-                      type="button"
-                      className={`mw-side-item${m.id === moduleId ? ' active' : ''}`}
-                      disabled={!action.to}
-                      title={action.kind === 'locked' ? 'Finish the module before this one to open it' : undefined}
-                      onClick={() => navigate(action.to)}
-                    >
-                      {m.complete ? <CheckCircleFilled className="done" /> : !m.unlocked ? <LockOutlined /> : <ReadOutlined />}
-                      <span>{m.sort_order}. {m.title}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+      {/* Block 1: where the learner is right now (this module and its lessons) */}
+      <div className="mw-side-here">
+        <div className="mw-side-here-top">
+          <span className="mw-side-badge">{mod.sort_order}</span>
+          <div>
+            <div className="mw-side-kicker">
+              You are in module {mod.sort_order} of {view.modules.length}
+            </div>
+            <div className="mw-side-title">{mod.title}</div>
           </div>
-        ));
-      })()}
+        </div>
+        <Progress
+          percent={pct(mod.lessonsDone, mod.lessonsTotal)}
+          size="small"
+          format={() => `${mod.lessonsDone}/${mod.lessonsTotal}`}
+          strokeColor={{ '0%': 'var(--mw-primary)', '100%': 'var(--mw-primary-hover)' }}
+        />
+        <div className="mw-side-sub">Lessons in this module</div>
+        <ul className="mw-side-list">
+          {mod.lessons.map((l) => (
+            <li key={l.id}>
+              <button
+                type="button"
+                className={`mw-side-item${l.id === lessonId ? ' active' : ''}`}
+                aria-current={l.id === lessonId ? 'page' : undefined}
+                onClick={() => navigate(`/learn/lessons/${l.id}`)}
+              >
+                {l.completed ? <CheckCircleFilled className="done" /> : <span className="mw-side-dot" />}
+                <span><span className="mw-side-num">Lesson {l.sort_order}</span>{l.title}</span>
+              </button>
+            </li>
+          ))}
+          {mod.hasQuiz && (
+            <li>
+              <button
+                type="button"
+                className="mw-side-item"
+                disabled={!allRead}
+                title={allRead ? undefined : 'Opens when every lesson is read'}
+                onClick={() => navigate(`/learn/modules/${mod.id}/quiz`)}
+              >
+                {mod.quizPassed ? <CheckCircleFilled className="done" /> : <AuditOutlined />}
+                <span><span className="mw-side-num">Quiz</span>Module quiz{mod.quizPassed ? ' (passed)' : ''}</span>
+              </button>
+            </li>
+          )}
+        </ul>
+      </div>
+
+      {/* Block 2: the whole course, grouped by section, grouped separately from the lessons above */}
+      <div className="mw-side-all">
+        {(() => {
+          const groups = groupBySection(view.modules);
+          return groups.map(({ section, modules }) => (
+            <div key={section.key}>
+              <div className="mw-side-sub">{groups.length > 1 ? `All modules · ${section.title}` : 'All modules in this course'}</div>
+              <ul className="mw-side-list compact">
+                {modules.map((m) => {
+                  const action = moduleAction(m);
+                  const current = m.id === moduleId;
+                  return (
+                    <li key={m.id}>
+                      <button
+                        type="button"
+                        className={`mw-side-item mw-side-mod${current ? ' active' : ''}`}
+                        disabled={!action.to}
+                        aria-current={current ? 'true' : undefined}
+                        title={action.kind === 'locked' ? 'Finish the module before this one to open it' : undefined}
+                        onClick={() => navigate(action.to)}
+                      >
+                        <span className={`mw-side-badge sm${m.complete ? ' done' : ''}`}>
+                          {m.complete ? <CheckCircleFilled /> : !m.unlocked ? <LockOutlined /> : m.sort_order}
+                        </span>
+                        <span className="mw-side-mod-text">
+                          <span className="mw-side-mod-title">{m.title}</span>
+                          <span className="mw-side-mod-meta">
+                            {current ? 'You are here' : m.complete ? 'Completed' : !m.unlocked ? 'Locked' : `${m.lessonsDone}/${m.lessonsTotal} lessons`}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ));
+        })()}
+      </div>
     </Card>
   );
 }

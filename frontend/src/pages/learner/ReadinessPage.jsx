@@ -48,11 +48,11 @@ export default function ReadinessPage() {
 
   return (
     <>
-      <Breadcrumb style={{ marginBottom: 12 }} items={[{ title: <Link to="/learn">Dashboard</Link> }, { title: <Link to={`/learn/programs/${programId}`}>{data.program.name}</Link> }, { title: 'Readiness' }]} />
+      <Breadcrumb style={{ marginBottom: 12 }} items={[{ title: <Link to="/learn">Dashboard</Link> }, { title: <Link to={`/learn/programs/${programId}`}>{data.program.name}</Link> }, { title: 'Certificate' }]} />
       <PageHeader
         eyebrow={data.program.name}
-        title="Your sales"
-        accent="readiness"
+        title="Your"
+        accent="certificate"
         subtitle="Six skills, scored from your roleplay calls. Pass certification to earn your certificate."
       />
 
@@ -90,9 +90,9 @@ export default function ReadinessPage() {
 
       <Row gutter={16}>
         <Col xs={24} lg={14}>
-          <Card title="Six-skill readiness" style={{ marginBottom: 16 }}>
+          <Card title="Six-skill scores" style={{ marginBottom: 16 }}>
             {r.overall === null ? (
-              <Empty description="Your readiness appears after your first scored roleplay." >
+              <Empty description="Your scores appear after your first scored roleplay." >
                 <Button onClick={() => navigate(`/learn/programs/${programId}/roleplay`)}>Go to roleplay</Button>
               </Empty>
             ) : (
