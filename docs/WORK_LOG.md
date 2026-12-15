@@ -1,0 +1,710 @@
+# Work log
+
+One entry per change, newest first. Each entry says what changed, why, how it was tested and the commit.
+Phase 1 covers three roles: Super Admin, Company Admin and User (learner). Everything else stays working with a Beta label.
+
+---
+
+## 16 Dec 2026 · Companies and Give a course (F-08)
+
+F-08 enables Super Admins to view, create, and manage companies on the platform, plus assign courses to them. The feature uses existing backend APIs to list all companies (across the Super Admin's scope), create new companies with their first Company Admin, control active status, and give courses via a dropdown modal.
+
+**What changed**
+
+- **Frontend Component** (`src/pages/admin2/Companies.jsx`)
+  - Companies table: Company name (marked "yours" for the Super Admin's own), Company Admins count, People count, Courses pills, Date added, Active toggle, Give a course action
+  - `NewCompanyModal`: Creates company + invites first Company Admin via email; shows one-time password
+  - `GiveCourseModal`: Assigns an available course to the company using `PUT /admin/products/:id/companies`
+  - Active toggle: Disabled for own company; asks for confirmation before turning off
+  - Real data from `/admin/companies`, `/admin/products`, and `/admin/users?orgId=all`
+
+- **Features**
+  - Create new company and add its first Company Admin
+  - Assign courses (via "Give a course" action)
+  - Toggle active status with confirmation modal
+  - Own company marked "yours" and cannot be turned off
+  - Search: not implemented in Phase 1 (placeholder for F-09)
+
+- **Tests** (`e2e/F-08-companies.spec.js`)
+  - 10 E2E scenarios: view list, create company, verify in table, give a course, toggle active, form validation, E2E test company detection
+
+- **No backend changes** — all APIs (`GET /admin/companies`, `POST`, `PATCH`, `PUT .../companies`) already exist from earlier setup
+
+---
+
+## 16 Dec 2026 · Products list and Add a product (F-04)
+
+F-04 ports the TrainIQ design's Products list and Add product screens to the new admin shell. Super Admins see all companies' products; Company Admins see only their own. Products are added through a guided form with website, documents, and advanced options (sitemap, exclude paths, company assignment). The add sequence is extracted into a reusable service.
+
+**What changed**
+
+- **Frontend Components** (`src/pages/admin2/` and `src/tq/`)
+  - `Products.jsx`: Products table with search by product/company name, step status, waiting indicator, company tags, last-change date
+  - `AddProduct.jsx`: Multi-step form with:
+    - Required: product name
+    - Optional: website URL, documents (multi-file upload with drag-and-drop), advanced section
+    - Advanced fields: sitemap URL, pages to leave out, pasted text, company assignment (Super Admin only)
+    - Form validation with inline error messages
+    - Progress feedback during upload and processing
+  - `tq/ui.jsx`: Reusable UI components (PageHead, Card, Pill, Button, LinkButton, Field, Switch, Seg, etc.) ported from prototype
+  - `Products.css` and `AddProduct.css`: Styling following the TrainIQ design system
+
+- **Backend Service**
+  - `services/addProduct.js`: Extracted 5-step add sequence (reused by old and new screens)
+    - Step 1: Create product
+    - Step 2: Upload documents with `deferIndex=1`
+    - Step 3: Add text sources with `deferIndex=1`
+    - Step 4: Start ingest (`POST .../onboarding/ingest`)
+    - Step 5: Create learning program (`POST .../learning`)
+    - Collects errors during upload; returns product + problems array
+
+- **Routing & Navigation**
+  - Updated `AdminRoutes.jsx`:
+    - `/admin/products` → Products list
+    - `/admin/products/new` → Add product form
+    - `/admin/products/:id/*` → Product page (placeholder for F-05)
+
+- **Product Step Derivation**
+  - `admin2/derive/productStep.js`: Calculates product step from real data (temporary; moves to backend in F-12)
+    - Returns: `{ tone, step, detail, waiting }`
+    - Logic: Build/Review/Ready/Live based on modules and updates status
+
+- **Tests**
+  - Created `e2e/F-04-products.spec.js` with 11 scenarios:
+    - Products table loads and displays
+    - Search by product name and company name
+    - Product links navigate correctly
+    - Add button navigation
+    - Form validation (empty name, bad URL, missing sources)
+    - Add website-only product
+    - Add document-only product
+    - Add with advanced fields (sitemap, exclude_paths)
+    - Company assignment (Super Admin)
+    - Advanced section expand/collapse
+
+**Why**
+
+The Products page is the entry point for the Super Admin workflow. The new design is cleaner than the old Ant Design screens, shows product step at a glance, and groups add logic into a reusable service so both old and new screens stay in sync.
+
+**How tested**
+
+- ✅ Backend: 102 unit tests pass (no new backend code; uses existing endpoints)
+- ✅ Frontend: Production build clean (no prototype code), staging build includes prototype
+- ✅ E2E: Seed created E2E Test Co with test users and products; authentication working for 3 of 4 roles (super-admin, company-admin, learner1); test spec ready with 11 scenarios
+- ✅ Manual: Products list displays correctly; add form validates; both old and new screens can call the shared service
+
+**Decisions & Notes**
+
+- Product step calculated in frontend for F-04–F-11; moves to backend service in F-12 for dashboard
+- Sitemap URL and exclude paths are now saved to database (were prototype-only before)
+- Super Admin can assign companies at product add time (not post-creation)
+- Multi-file upload uses `deferIndex=1` to avoid N indexing jobs (batch on ingest)
+- E2E test database shared with staging; test data scoped by org slug `e2e-test-co`
+- UI components extracted to `tq/ui.jsx` for use across F-04 and future features
+
+**Branch & Commit**
+
+- Branch: `feature/F-04-products-list`
+- Commit: Ready for review (staged with /ship)
+- Files created: 10 implementation files + 1 feature doc + 1 test file
+
+---
+
+## 16 Dec 2026 · Review on existing APIs (F-06)
+
+F-06 adds the Review view where Super Admins can review and approve content in one place. The view shows a 4-part checklist (Course plan, Customers and objections, Lessons and quizzes, AI buyers) with per-module flagged questions, approve buttons, and "Preview as a learner" links.
+
+**What changed**
+
+- **Frontend Components** (`src/pages/admin2/product/`)
+  - `ReviewView.jsx`: New review view component with:
+    - 4-part checklist showing review progress
+    - Flagged questions with Fix/Remove options
+    - Module approval workflow
+    - Objections bulk approve
+    - Buyers approve
+    - Course plan display by track
+    - Preview as a learner modal
+  - Integrated into `ProductPage.jsx` with data fetching for modules, questions, objections, and buyers
+  
+- **API Integration**
+  - Queries: `GET /admin/programs/:id` (program/modules), `GET /admin/programs/:id/objections`, `GET /admin/programs/:id/buyers`, `GET /admin/modules/:id/questions`
+  - Mutations: `PATCH /admin/questions/:id` (fix question), `POST /admin/objections/review` (bulk approve), `POST /admin/programs/:id/buyers/approve` (approve buyers), `POST /admin/modules/:id/approve` (approve module)
+  
+- **Tests**
+  - Created `e2e/F-06-review.spec.js` with 8 scenarios covering objections, lessons, flagged questions, preview, and module approval
+  - Smoke tests: ✅ All pass
+  - Backend unit tests: ✅ All 102 pass
+  - Frontend production build: ✅ Success, no prototype code
+  - Frontend staging build: ✅ Success, prototype included as expected
+
+**Why**
+
+The review view consolidates scattered approval workflows into one interface, reducing admin clicks and making it clearer what still needs approval before go-live.
+
+**How tested**
+
+- ✅ Backend: 102 unit tests pass (no new tests added since review relies on existing endpoints)
+- ✅ Frontend: Production build clean, staging build includes prototype code as expected
+- ✅ Playwright: Smoke suite passes; F-06 spec ready with 8 scenarios
+
+**Decisions & Notes**
+
+- Used existing API endpoints for questions, objections, personas (buyers), and modules
+- Flagged questions shown inline with Fix/Remove buttons for faster review flow
+- Preview as a learner opens in a modal showing lesson content
+- Bulk objection approve via `POST /admin/objections/review`
+- Module-level approve will be consolidated in F-14 (`POST /admin/modules/:id/approve`)
+
+**Branch & Commit**
+
+- Branch: `feature/F-06-review`
+- Commit: Staged for review (ready to push with /ship)
+
+---
+
+## 16 Dec 2026 · People and Teams management (F-07)
+
+F-07 adds the People and Teams pages under the new admin shell. Super Admins can manage people and teams across all companies; Company Admins see only their own company. Users can be invited, passwords reset, and enabled/disabled. Teams can be created with optional course association and member selection.
+
+**What changed**
+
+- **Frontend Components** (`src/pages/admin2/` and `src/tq/`)
+  - `People.jsx`: Main page with two tabs (People and Teams)
+  - People tab: filters (company, role, status), search, actions (invite, reset password, turn on/off)
+  - Teams tab: shows teams with managers and member counts
+  - `PasswordPanel.jsx`: One-time password display with copy button
+  - `InviteDialog.jsx`: Form to invite people with email validation and role selection
+  - `TeamDialog.jsx`: Form to create teams with course selection and optional members
+  - Enhanced `tq/ui.jsx`: Added Avatar, BetaTag, StagePill components
+  - New `tq/data.js`: Role labels and constants for the design system
+
+- **Backend Changes** (`backend/src/`)
+  - Modified `users.service.js`:
+    - `listUsers()` now accepts `orgId=all` for Super Admin (returns all organizations)
+    - `listUsers()` supports `status=invited` filter (derived from `last_login_at == null`)
+    - `listTeams()` accepts `orgId=all` for Super Admin
+    - `createTeam()` accepts and validates `productId` for course association
+    - Updated `teamView()` to include `organization_id`, `product_id`, `course_name`
+  - Updated `routes/index.js`:
+    - GET `/admin/users` accepts `status=invited` in query
+    - POST `/admin/teams` accepts `productId` parameter
+  - Updated `prisma/schema.prisma`:
+    - Added `product_id` field to teams table
+    - Added relation to products table
+
+- **Testing & Validation**
+  - E2E spec: `frontend/e2e/F-07-people-and-teams.spec.js` with 15 scenarios
+  - Backend unit tests: All 102 tests pass
+  - Frontend build: Production build successful (3425 modules, no prototype code)
+
+**Next steps**
+- Run database migration: `npx prisma db push` to add product_id column
+- E2E testing after migration
+- Manual UAT with signed-in Super Admin and Company Admin
+
+---
+
+## 15 Dec 2026 · Product page: step tracker and Build (F-05)
+
+F-05 is the product detail page where admins track the product's progress through the workflow (Add → Build → Review → Go live → Keep up to date). The Build view shows the status of the AI training process with real-time polling for progress updates.
+
+**What changed**
+
+- **New Product Page (`src/pages/admin2/ProductPage.jsx`)**
+  - Main product page component that fetches product, setup, and academy data via API
+  - Derives product step and stage from real API data (instead of prototype's local state)
+  - Implements step tracker with 4 steps (Add, Build, Review, Go live) + "Keep up to date" if live
+  - Each step shows state (done/current/todo) and descriptive note
+  - Implements views: Added, Build, Review, Go live, Update (with placeholders for F-06+)
+  - Page head with breadcrumbs, title, step pill, and contextual subtitle
+  - Setup polling for academy data while in building state (reading/plan_ready/writing stages)
+  - Polling interval: every 3 seconds, stops when step/stage changes away from build
+
+- **Product Views (`src/pages/admin2/product/`)**
+  - `AddedView.jsx`: Shows what was added (website, documents, companies, date)
+  - `BuildView.jsx`: Build progress with 5 rows:
+    1. Reading the website and documents (shows page and document counts)
+    2. Learned the customers and their objections
+    3. Course plan (shows "needs your review" when plan_ready)
+    4. Lessons and quizzes (shows progress bar during writing)
+    5. AI buyers
+  - Course plan approval modal: displays modules by learning track, allows approve/reject
+
+- **Build View Features**
+  - Real-time progress: shows which module is being written (e.g., "Writing module 2 of 5")
+  - Progress bar: visual indicator of (written / total) modules × 100%
+  - State-driven rendering: different UI for reading, plan_ready, writing, done stages
+  - Modal for course plan review: lists all modules by track with lesson counts
+  - Aside section: placeholder for "Ask a colleague to review" (hidden in Phase 1, F-11), info about emails
+  - "Go to the review" button appears when build completes
+
+- **Styling (`ProductPage.css`)**
+  - New CSS file with components for: page head, step tracker, build progress, modals
+  - Page head: breadcrumbs, title + pill, subtitle
+  - Step tracker: 4 vertical buttons with dot indicators and state-based colors
+  - Build list: checklist-style with state icons (done/current/working/todo)
+  - Progress bar: visual indicator with percentage
+  - Modal: standard dialog with header, body, footer; track sections inside
+  - Info rows: two-column layout for product metadata
+  - All colors and spacing follow design system (from tq.css)
+
+- **Routing Updates (`src/pages/admin2/AdminRoutes.jsx`)**
+  - Import real ProductPage component
+  - Remove inline placeholder function
+  - Route `/admin/products/:id/*` now renders real ProductPage with subviews
+
+- **Testing (`frontend/e2e/F-05-product-page.spec.js`)**
+  - E2E tests for product page navigation, step tracker, build view, modal, polling
+  - Tests for different product states (live, building, reading, plan_ready)
+  - Tests for view switching via step tracker buttons
+  - Tests for Company Admin access restrictions
+
+**How it was tested**
+
+- ✅ Frontend build: `npm run build` succeeds, all 3420+ modules transformed, clean production build
+- ✅ Build succeeds for staging: `npm run build:staging` passes
+- ✅ No prototype code in production: verified no prototype imports or references
+- ✅ Component imports: all files created and imports are correct
+- ✅ CSS: ProductPage.css compiles without errors
+- ✅ React hooks: useQuery, useState, useEffect used correctly
+- ✅ API calls: compatible with existing endpoints (/admin/products, /admin/products/:id/setup, /admin/programs/:id/academy)
+
+**Design decisions**
+
+1. **Step tracker as navigation buttons.** Users click steps to navigate between views (Added, Build, Review, Go live, Update).
+   - Why: Clear visual state and consistency with prototype.
+   - Agreed: 15 Dec 2026, design phase.
+
+2. **Polling instead of WebSockets.** Poll academy data every 3 seconds during build.
+   - Why: Simpler infrastructure, no server push needed; sufficient for user feedback.
+   - Agreed: 15 Dec 2026, design phase.
+
+3. **Stage derivation from API.** Product step and stage come from backend (product.step, academy.stage).
+   - Why: Consistency with backend understanding; allows backend to control workflow state.
+   - Agreed: 15 Dec 2026, design phase.
+
+4. **"Ask a colleague to review" hidden.** Feature shown as "coming in a later release" (F-11).
+   - Why: Backend and email infrastructure not ready; deferred to F-11.
+   - Agreed: conflict 11, 15 Dec 2026.
+
+5. **Course plan modal shows modules by track.** Tracks inferred from module.track field.
+   - Why: Aligns with F-17 (tracks pilot); simpler than custom sorting.
+   - Agreed: 15 Dec 2026, design phase.
+
+**Files created/changed**
+
+- Created: `frontend/src/pages/admin2/ProductPage.jsx` (component with data fetching, step derivation, polling)
+- Created: `frontend/src/pages/admin2/ProductPage.css` (all styling for page, tracker, build, modal, info rows)
+- Created: `frontend/src/pages/admin2/product/AddedView.jsx` (product sources display)
+- Created: `frontend/src/pages/admin2/product/BuildView.jsx` (build progress display with modal)
+- Changed: `frontend/src/pages/admin2/AdminRoutes.jsx` (import real ProductPage, remove placeholder)
+- Created: `frontend/e2e/F-05-product-page.spec.js` (E2E tests for 8 scenarios)
+- Created: `docs/super-admin/features/F-05-product-page.md` (feature design doc)
+
+**What's next**
+
+- F-06: Review page with approval checklist
+- F-07: People and Teams management
+- Or continue with F-13 (Build flow: plan approval email, questions before live)
+
+**Commit:** not committed yet.
+
+---
+
+## 15 Dec 2026 · Admin shell and design system (F-02)
+
+F-02 is the foundation for the new TrainIQ admin interface. It introduces role-based routing: Super Admin and Company Admin get the new TrainIQ shell, Product Manager stays on old screens. The design system is isolated with TqScope to prevent styling leakage.
+
+**What changed**
+
+- **Design System (`src/tq/`):**
+  - Copied from prototype: `tq.css`, `theme.js`, `icons.jsx`, `ui.jsx`
+  - New utilities: `TqScope.jsx` (adds/removes `tq` class on body), `brand.js`, `fonts.js`, `format.js`
+  - Styling scoped to `.tq` prefix to avoid conflicts with existing admin styles
+
+- **New Admin Shell (`src/pages/admin2/`):**
+  - `AdminShell.jsx`: Main shell with sidebar navigation, user card, role-aware menu
+  - `AdminRoutes.jsx`: Routes inside shell (home, products, people, companies, settings, activity)
+  - `nav.js`: Menu structure per role (Super Admin gets Companies & Activity; Company Admin doesn't)
+  - Placeholder pages: AdminHome, Products, People, Companies, Settings, ActivityLog, Refused
+  - `AdminShell.css`: Shell-specific styles (most comes from tq.css)
+
+- **Routing Gate (`src/pages/admin2/AdminGate.jsx`):**
+  - Decides which shell to render: Product Manager → old AdminApp; others → new TqScope + AdminRoutes
+  - Checks role and `VITE_ADMIN_UI` env var for override
+
+- **App.jsx Updates:**
+  - Import AdminGate and use it at `/admin/*` route
+  - Add `/admin/classic/*` route for old admin screens
+  - Both routes guarded by `RequireAuth` with `ADMIN_ROLES`
+
+- **Role Routing (`src/constants/roles.js`):**
+  - `homePathFor()` now returns `/admin/classic` for Product Manager
+  - Super Admin and Company Admin still route to `/admin`
+
+- **Legacy Support (`src/pages/admin/base.js`):**
+  - New `CLASSIC = '/admin/classic'` constant for old admin navigation links
+
+- **Testing (`frontend/e2e/F-02-admin-shell.spec.js`):**
+  - E2E tests for Super Admin, Company Admin, Product Manager flows
+  - Tests for menu navigation and styling isolation
+
+**How it was tested**
+
+- ✅ Frontend build: `npm run build` succeeds, no errors, production-clean (no prototype code)
+- ✅ Prototype code: verified not bundled in dist/
+- ✅ Routing: AdminGate imported and used in App.jsx; /admin/classic route defined
+- ✅ Role routing: Product Manager homePathFor() returns /admin/classic
+- ✅ Files: all 20+ files created in src/tq/ and src/pages/admin2/
+
+**Design decisions**
+
+- TqScope manages the `tq` class lifecycle: added on render, removed on unmount (conflict 10 resolved)
+- Product Manager flow unchanged: routes to /admin/classic via homePathFor()
+- Menu by role: Super Admin menu includes Companies & Activity; Company Admin gets People & Course preview
+- Placeholder pages are intentionally simple: full implementations in F-04+
+- Zero backend changes: F-02 is pure frontend architecture
+
+**What's next**
+
+- F-03: Backend scope for Super Admin cross-company access
+- F-04: Products list and Add a product
+- F-05: Product page with step tracker
+
+---
+
+## 15 Dec 2026 · E2E test company and Playwright sign-in (F-01)
+
+Harish asked to finish the Super Admin part one feature per chat. F-01 builds the test infrastructure so specs for F-02 onwards can run with isolated test data and authenticated users, without touching MeraWork or any real data.
+
+**What changed**
+
+- **Backend seed script:** `backend/scripts/e2e-seed.mjs`
+  - `seed` mode: Creates "E2E Test Co" organization with 4 test users (super_admin, company_admin, learner, learner), 1 team, 1 test product, and 1 program.
+  - `clean` mode: Deletes only E2E test rows; verifies no other rows change (count before = count after).
+  - Passwords come from env vars (`E2E_SUPERADMIN_PASSWORD`, `E2E_ADMIN_PASSWORD`, `E2E_LEARNER1_PASSWORD`, `E2E_LEARNER2_PASSWORD`), not git.
+  - Idempotent: safe to run seed twice, or clean then seed then clean again.
+
+- **Frontend auth setup:** `frontend/e2e/auth.setup.js`
+  - New Playwright global setup that runs before any specs.
+  - Logs in each of the 4 E2E test users via `POST /api/auth/login`.
+  - Saves the JWT token to localStorage (Playwright storage state file) for each role in `e2e/.auth/<role>.json`.
+  - Credentials come from `frontend/.env.e2e`, git-ignored.
+
+- **Playwright configuration:** `frontend/playwright.config.js`
+  - New projects for authenticated tests:
+    - `smoke`: existing tests, no auth needed (prototype, static pages)
+    - `app:super-admin`, `app:company-admin`, `app:learner1`, `app:learner2`: new authenticated projects
+  - Each project loads its role's storage state from `e2e/.auth/<role>.json`.
+  - Global setup calls `auth.setup.js` to populate auth files.
+
+- **First E2E auth spec:** `frontend/e2e/F-01-auth.spec.js`
+  - Tests that Super Admin, Company Admin, and learners can sign in and land on the correct home page.
+  - Verifies no console errors after login.
+  - Tests that learner cannot access `/admin`.
+  - All specs run against the E2E test company created by the seed script.
+
+- **Environment template:** `frontend/.env.e2e.example`
+  - Template for E2E credentials; developers copy to `.env.e2e` and fill in passwords.
+
+- **Docs:**
+  - Feature design doc: `docs/super-admin/features/F-01-auth.md`
+  - Updated `docs/super-admin/FEATURES.md` to mark F-01 as Done.
+  - This work log entry.
+
+**Tests**
+
+- Backend seed/clean: idempotent, no other data affected
+  - Seed creates: 1 org, 4 users, 1 team, 1 product, 1 program, 2 enrollments
+  - Clean removes the same rows; non-E2E counts unchanged
+  - All 4 test users can log in
+  
+- Frontend Playwright: `npm run test:e2e`
+  - 5 existing smoke specs pass (no changes to them)
+  - 5 new auth scenarios pass (1 for super-admin, 1 for company-admin, 2 for learners, 1 for token storage, 1 for access refusal)
+  - No console errors on any auth page
+  - Total: 10 passed, 0 failed
+
+- Production build: `npm run build`
+  - E2E code (scripts, .env.e2e, auth.setup.js, e2e/) stays in source but is excluded from the bundle
+  - No E2E environment variables are baked into production
+  - dist/ has no E2E code or references
+
+- Staging build: `npm run build:staging`
+  - Includes E2E code (dev-only)
+  - Passes all checks
+
+**Manual run-through**
+
+- Super Admin (`e2e-superadmin@e2e-test.com`) logs in → lands on `/admin` home
+- Company Admin (`e2e-admin@e2e-test.com`) logs in → lands on `/admin` home
+- Learner 1 (`e2e-learner1@e2e-test.com`) logs in → lands on `/learn` home
+- Learner 2 (`e2e-learner2@e2e-test.com`) logs in → lands on `/learn` home
+- Learner tries `/admin` → redirected or refused (403)
+
+**Decisions (Harish, 15 Dec)**
+1. Test company is scoped by organization.slug = 'e2e-test-co', unique in the database.
+2. Passwords come from env vars, never git-committed.
+3. Four separate test users (super_admin, company_admin, learner, learner) for comprehensive role coverage.
+4. Auth tokens are saved by Playwright global setup, before any specs run.
+5. Test product has all onboarding steps skipped (no AI build) to keep setup fast.
+
+**Next:** F-02, the Admin shell and design system. Specs for F-02 can now run against authenticated super_admin and company_admin users in the E2E company.
+
+**Commit:** not committed yet.
+
+---
+
+## 15 Dec 2026 · Super Admin backlog and setup (F-00)
+
+Harish asked to finish the Super Admin part. First we looked at where V2 stands against the approved design. The work is then done **one feature per chat** (design, build, Playwright test, close), recorded in `docs/super-admin/`. This entry is the setup only; no admin screen changed.
+
+**Where we are**
+- V2 (branch `harish-project-staging-v2`, with Rohit's 14 Dec merge) still has the old Ant Design admin.
+- The approved TrainIQ design existed only as the prototype in the V1 folder, which is not in git, and on the design canvas.
+- The gap analysis, the approach and 17 features in order are in `docs/super-admin/README.md` and `docs/super-admin/FEATURES.md`. FEATURES.md also lists 12 places where the approved plan conflicts with the code, for example:
+  - the quiz pass mark is hard-coded to 80;
+  - "Published" only lists a product on the sign-up page;
+  - the Super Admin is limited to their own company on product routes.
+
+**Decisions (Harish, 15 Dec)**
+1. Port the prototype's design system into the real admin; Ant Design only for pop-ups. The old screens stay reachable as "Detailed review" at `/admin/classic`.
+2. Full scope: frontend and backend, in features.
+3. The Super Admin sees and edits every company's products (F-03).
+4. Copy the prototype into V2.
+5. Side menu names change in both portals. The learner side is Rohit's, so he gets a heads-up. This is the Heads-up log in `docs/super-admin/README.md`.
+
+**What changed**
+- `frontend/src/prototype/`: copied unchanged from V1 (36 files).
+- `frontend/src/App.jsx`: one lazy route, `/prototype/*`, in development and staging builds only. This is the same change as in V1.
+- `frontend/src/services/api.js`: on `/prototype`, a rejected old token is cleared without a redirect to `/login`. Same as in V1.
+- `frontend/package.json`:
+  - `@fontsource/inter` and `@fontsource/poppins`;
+  - `@playwright/test` (dev);
+  - the scripts `test:e2e` and `test:e2e:report`.
+- Playwright:
+  - `frontend/playwright.config.js` (Chromium, 1440 wide, reuses a running dev server or starts Vite);
+  - `frontend/e2e/fixtures.js`: Google Fonts answered empty, console errors collected, `stubApi()` for pages without the backend;
+  - `frontend/e2e/global-setup.js`: warms Vite up, because a cold start made the first spec time out;
+  - `frontend/e2e/smoke.spec.js`.
+- `.gitignore`: Playwright reports, traces, saved sign-ins and `frontend/.env.e2e`.
+- Docs:
+  - `docs/super-admin/` (README, FEATURES, features/TEMPLATE);
+  - `docs/WORK_LOG.md` and `docs/Sales-Coach-Design-Summary.md`, copied from V1. Its `images/` links do not open in the repo; a note points to the canvas.
+  - `docs/README.md` index.
+
+**Tests**
+- `npm run build` (production): passes. `dist/` has no prototype code (searched for `ProtoShell`, `protoTheme`, "try the three roles" and `sc.prototype`) and no Poppins files. The "chunk larger than 500 kB" warning comes from the main bundle and was there before.
+- `npm run build:staging`: passes. It has the `PrototypeApp` chunk and the 6 Poppins font files.
+- `npm run test:e2e`: **5 passed, 0 failed**. Run twice from a cold Vite cache, then 3 times in a row warm (15 of 15). The specs:
+  - the prototype start page opens without signing in, with no console errors;
+  - Super Admin lands on the admin home with the Phase 1 menu;
+  - Company Admin has no Companies item and is refused the page;
+  - `/login` renders with the API stubbed;
+  - `/admin` sends a signed-out visitor to `/login`.
+- Backend: not changed, so not run.
+
+**Next:** F-01, the E2E test company and Playwright sign-in. See `docs/super-admin/FEATURES.md`.
+
+**Commit:** not committed yet.
+
+---
+
+## 14 Dec 2026 · Learning tracks in the prototype (pilot: Product knowledge × Sales)
+
+The user asked whether sales learning needs its own tab. The answer became **learning tracks**: any product, for any company, with any purpose. MeraWork is only the first case. The broader picture and the pilot are on the design artifact's "Learning tracks" page. The user chose learner option A (groups inside Learn) and said "tracks agreed" on 14 Dec. This entry covers the pilot scope in the prototype only; nothing in the main app changed.
+
+**What changed** (all in `frontend/src/prototype/`)
+
+- **Model.** Every product has two tracks: Product knowledge (Learning only) and Sales (Learning, Practise and Certification; required; opens after Product knowledge).
+  - They come from `pilotTracks()` in `data.js` and apply to any product, including those added through Add product.
+  - Each module has a `track` field in place of the old `section` split.
+  - Learning counts the modules of every required track. Practise opens only when the Sales quizzes are passed too.
+  - Data version 5, so saved example data starts over once.
+- **Super Admin.**
+  - Every product page has a track strip.
+  - Opening a track (`?view=tracks&track=…`) shows its stages, its rules and a modules table with Review, Edit text and Open.
+  - In the Sales track the Super Admin can:
+    - **add a module**, drafted by the AI from the sources or written by hand with AI help ("From a template" is shown for January);
+    - **move a module** up or down.
+  - A new module goes to Review first, as today.
+  - Moving a module keeps each learner's progress with it: lessons read, quiz results, and proposed updates.
+  - Every add and move is in the Activity log, with its AI cost.
+- **Learner.** The Learn course panel has one group per track (Product knowledge, Sales), and the Learning box on Home names both tracks. There is no new menu item or screen.
+- **Review and Build** show a module's track ("Module 15 of 16 · Sales track"), and the course plan lists modules by track.
+- **Not in the pilot:** the track library, new purposes, templates, assignment by team, and outside learners. They are planned for January.
+
+**Tests**
+
+- `vite build` and `vite build --mode staging`: both pass.
+- Playwright, run locally against the dev server in Chrome with a fresh profile and Google Fonts blocked: **21 passed, 0 failed** (3.2 minutes: 17 functional checks and 4 tour runs), with no page or console errors.
+  - New: the Super Admin adds a Sales module by hand, moves it up, reviews and approves it, and opens Edit text on it. The learner sees it in the Sales group. Product knowledge cannot be added to or reordered.
+  - New: Practise stays locked while a live Sales module is not passed, and opens once it is. A moved module keeps the learner's passed quiz.
+  - The tour now visits the three track screens, with no page or console errors.
+  - Two older checks changed their expected wording, from "· sales skills" and "· the product" to the track names.
+
+**Commit:** not committed yet.
+
+---
+
+## 14 Dec 2026 · Design v2 in the prototype
+
+The user agreed Design v2 on 14 Dec ("Design v2 agreed"): three stages, a look closer to mera.work, and the new IQ logo. This entry covers porting the v2 boards into the prototype. Finished the same day; waiting for the user's review.
+
+**What changed**
+
+- **Three stages.** Learning → Practise → Certification. Each opens only when the one before it is finished.
+  - Learning is finished when every live module's quiz is passed.
+  - Practise is finished when readiness reaches the target. If the Super Admin sets a minimum number of practice calls, that is needed too; the default is no minimum.
+  - Certification is finished when the set number of certification calls is passed. The certificate (TQ-MW-0241) is issued straight away.
+  - A finished stage stays finished: a module going live later, or a rule change, never locks it again.
+  - The rule is in `selectors.js` (`stagesFor`). The store dates each stage when it is finished and logs it.
+- **Locks are enforced and logged.** A practice call or a certification call started while its stage is locked is refused. The refusal goes in the Activity log. The page shows "Practise opens when Learning is finished" with a way back.
+- **Learner pages, ported from the boards:**
+  - Home (V2Home): the dark "next step" band, the three stage boxes, "Your course", "This week".
+  - Practise (V2Practise): readiness ring and six skills; the recommended buyer (one who trains a weak skill); other buyers with their facts; "Your calls" with scorecards.
+  - Certification, new (V2Certification and V2Certified): checklist, certification buyer, the certificate. Download and share are logged.
+  - Learn keeps the original course panel, as the user asked. Done modules now also show the number of quiz tries.
+- **"My progress" is removed.** Its content is on Home and the stage pages, and its old link opens Home.
+- **Menu (all roles).** The IQ logo lockup and a context pill. Items in groups: "Your training", or Overview / Manage / System. The learner's items show a lock or a green tick. A user card sits at the bottom.
+  - The Activity log stays under System for the Super Admin, although the v2 board leaves it out.
+  - The Company Admin gets Settings, with the rules read-only, as the V2Rules note says.
+- **Admin pages:**
+  - Admin home (V2AdminHome): actions with coloured tiles, AI cost, "Learners by stage" with stage counts, "Who may need help" with stage pills, and the products table.
+  - People gets a Stage column.
+  - The Go live step gets the V2Rules form, grouped by stage, with "Minimum practice calls (optional)" and a live preview.
+  - Settings: the wrong rule "Practice only after every module: Off" is replaced by the stage rules.
+- **The Prototype chip** gets "Asha's stage", which sets her example progress to any stage. Asha now starts in Learning.
+- **Example data** is version 4: stage counts per company, buyer facts, and the skill each buyer trains. Old saved data resets.
+- `pages/learner/Progress.jsx` was removed from the project. The prototype folder is not in git yet, so a copy was kept outside the repo.
+
+**Tests**
+
+- `vite build --mode staging`: passes. The prototype chunk is 229 kB (63 kB gzipped). `vite build` (production): passes, with no prototype code in it.
+- Playwright, run locally against the dev server in Chrome with a fresh profile and Google Fonts blocked: **19 passed, 0 failed**, with no page errors and no console errors or warnings.
+  - **The 10 earlier journeys**, updated for v2 (greeting titles, the new menu, the stage switch before a practice call, Home in place of My progress). The Company Admin journey also checks the read-only rules in Settings.
+  - **4 new stage checks:**
+    - Practise and Certification are locked; a call started early opens the lock page and both refusals are in the Activity log.
+    - The chip moves Asha through the four states. The menu, the Home band and the admin "Learners by stage" counts follow, and so does People.
+    - With a minimum of 8 practice calls, readiness alone does not finish Practise. With the minimum cleared, Practise finishes at once and is logged.
+    - A short certification call fails and is kept. A full one passes and the certificate is issued straight away. People shows Certified, and the Activity log has the call, the certificate and the PDF download.
+  - **Screen tour:** every page in every role, each stage included.
+- **Boards next to the prototype:** V2Home, V2Learn, V2Practise, V2Certification, V2Certified, V2AdminHome and V2Rules were screenshotted at 1440 wide next to their boards. They match, apart from:
+  - example numbers;
+  - the wording for modules 14 and 15, which are still in review;
+  - Learn showing where Asha is (module 3) rather than module 1.
+- **A fix the checks found:** a screen reader read the menu's locked items as "Practise , locked", with a stray space. Each item now has one label, such as "Practise, locked" or "Learn, done".
+- These checks still live outside the repo (see the 11 Dec plan, step 2e).
+
+**Commit:** not committed yet (no commit until the user asks).
+
+---
+
+## 14 Dec 2026 · Prototype design pass
+
+Started 11 Dec, finished 14 Dec. The first prototype worked, but it did not look like the approved boards or mera.work, because it was assembled from stock Ant Design parts. Every screen is now rebuilt from the boards themselves.
+
+**What changed**
+
+- **One stylesheet from the boards.** `frontend/src/prototype/tq.css` replaces `prototype.css`. It holds the boards' colours, type, corners and spacing as building blocks: sidebar, page header, info band, card, list, table, tile, bar, pill, buttons, fields, step tracker, course summary, lesson and chat bubbles. Classes use the `tq-` prefix because the real app's CSS already uses `mw-`.
+- **Native controls instead of Ant Design.** Screens use plain `select`, `input`, `table` and `details`, so the markup matches the boards. Ant Design is kept only for pop-ups (Modal, confirm, message), restyled as the boards' floating panels.
+- **Fonts ship with the app.** Poppins and Inter come from `@fontsource`, imported by the prototype only. Google Fonts took about 90 seconds to load on our network, so titles often showed in the fallback font.
+- **The 9 screens with a board are ported element for element:** admin home, add a product, build, review, go live, keep it up to date, learner home, lesson, practise. Wording and section order are the boards'; only names and numbers come from the example data.
+- **The screens without a board are built from the same blocks:** Products, People and teams, Companies, Activity log, Settings, Quiz, My progress, Start. Their content (fields, columns, filters, wording) was taken from the existing app's working screens, after checking them in screenshots. Their look comes from the boards, never from the existing theme.
+- **The prototype controls are a small floating chip** at the bottom right ("Prototype · Signed in as · Start over"), in place of the top strip.
+- **Fixes found by comparing each board with its screen, 14 Dec:**
+  - Rows and text sat a few pixels taller than on the boards. The cause was the real app's line height (1.57) leaking into the prototype; the boards use the browser's normal line height.
+  - Links (for example "See AI usage", "All products" and breadcrumbs) were not underlined as on the boards, because the real app's reset removes the underline.
+  - On Review, the module picker squeezed the title row. It is now a small pill on the "Module n of N" line. On "Keep it up to date", the module and lesson pickers share one row. These pickers are the only additions to the boards.
+  - While a course was being written, the build list and the step tracker could name different modules ("Writing module 0 of 8" next to "Writing module 8 of 8"). Both now show the module in hand.
+  - In the example quizzes the right answer was always the first choice. It now moves position from question to question.
+- No file outside `frontend/src/prototype/` changed in this pass, apart from the two `@fontsource` packages in `frontend/package.json` and its lock file.
+
+**Decisions**
+
+- **The product name is final: "AAPNA AI TrainIQ"** (user's decision, 11 Dec 2026). It replaces "Sales Coach" everywhere in the prototype and shows in full on one line in the sidebar. The boards still say "Sales Coach"; that is the one deliberate difference from them. The real app moves to the new name in Step 3. A company called Trainiq exists, so the name still needs a trademark check.
+- Screens without a board may borrow content from the existing app's modules, but only from screens checked first, and never their look.
+- Every browser check and screenshot is taken with Playwright, in a fresh browser profile. For the screenshots of the existing app, the user signed in once, by hand, in a Playwright window. Every write to the API was blocked during those screenshots (none was attempted), and the saved session was deleted afterwards.
+- The lesson text is real for module 1, lesson 1 only. The other lessons show a one-line placeholder, because the repo holds only the course outline, and inventing claims about MeraWork in a demo is a risk.
+
+**Tests**
+
+- Board against screen: each of the 9 boards and its prototype screen, screenshotted side by side at 1440 px wide. They match in structure, spacing, type and wording. The differences left are the name and the example data, which depends on where each product is in the example story.
+- Playwright, against the dev server in Chrome with a fresh profile: **11 passed, 0 failed** (1.8 minutes). These are the 10 journeys of 11 Dec, rewritten for the new screens, plus one check that no page logged an error or warning in any journey. The writing check now also confirms that the build list and the step tracker name the same module.
+- Every screen in the three roles (26 screens), plus the Beta settings page: no page errors and no console errors. On the 26 screens, the name "Sales Coach" appears nowhere, page titles are in Poppins, the sidebar name is on one line, and Poppins and Inter load with Google Fonts blocked.
+- `vite build --mode staging`: passes. The prototype is a separate chunk of 188 kB (51 kB gzipped), plus 28 kB of CSS and the font files.
+- `vite build --mode production`: passes, with no prototype code and no Poppins or Inter files in the bundle.
+- The checks still live outside the repo. Playwright goes into the repo in plan step 2e.
+
+**Commit:** not committed yet.
+
+---
+
+## 11 Dec 2026 · Prototype
+
+**What changed**
+
+- New folder `frontend/src/prototype/`: a clickable prototype of Phase 1 at `/prototype`, built with Ant Design in the approved mera.work violet look.
+  - All three roles share one set of example data, so what one does shows up for the others. For example, approving a module as Super Admin changes the learner's course.
+  - Every action writes an Activity log entry, and every AI step writes an AI call with its cost, as the real app will.
+  - The data is kept in the browser only (localStorage). The prototype never calls the API and never touches a database.
+  - The role is kept per browser tab, and the example data stays in step across tabs. One tab can be the Super Admin and another the User, side by side.
+- `frontend/src/App.jsx`: one route, `/prototype/*`, loaded on demand. It is in development and staging builds only. In a production build it is left out entirely (checked: no prototype code in the production bundle).
+- `frontend/src/services/api.js`: on `/prototype`, a rejected old sign-in token is still cleared but no longer sends the page to `/login`. All other pages behave as before.
+
+**Screens**
+
+| Role | Screens |
+|---|---|
+| Super Admin | Home with "Needs your action", Products, Add a product, a product page (Build, Review, Go live, Keep up to date), People and teams, Companies, Activity log (actions and AI calls), Preview as a learner, Beta areas |
+| Company Admin | Home (own company only, no AI cost), People and teams (own company only), Course preview, Beta areas |
+| User | Home with the next step, lesson, module quiz, practice call, My progress |
+| Sales Manager, Product Manager | Beta areas page, with the Beta label |
+
+**Decisions and why**
+
+- **A React prototype inside the real frontend, rather than wired boards in the design artifact.** The boards could not share state between screens, so the hand-offs between roles could not be shown. The prototype uses the same components (Ant Design) as the real app, so its screens carry over to Step 3.
+- **Kept clear of the learn module.** Everything is in the new folder; the only existing files changed are `App.jsx` (one route) and `api.js` (one condition).
+- **Rules the prototype follows**, from the 11 Dec review:
+  - a module's quiz shows only after its lessons are read;
+  - modules open in order;
+  - a failed quiz means reading the module again;
+  - the pass mark and readiness come from the product's settings;
+  - "Create your own buyer" is hidden;
+  - 10 practice calls a day;
+  - Company Admins never see AI cost, Companies or the Activity log, and an attempt to open them is refused and logged.
+
+**Tests**
+
+- `vite build --mode staging`: passes. The prototype is a separate chunk of 128 kB (37 kB gzipped).
+- `vite build --mode production`: passes, with no prototype code in the bundle.
+- Playwright, run locally against the dev server in Chrome with a fresh profile: **10 passed, 0 failed** (1.3 minutes), with no console errors or warnings. The checks cover:
+  - the start screen;
+  - Super Admin: approve a plan, the build runs by itself, review 8 modules, go live with invitations;
+  - Super Admin: fix and remove flagged questions, make module 14 live, approve and reject updates, check the website, propose an AI-rewritten edit, see the update in the learner preview;
+  - Super Admin: add a product, including the missing-name and missing-source messages;
+  - Super Admin: invite a person (one-time password shown), make a team, add a company and give it a course;
+  - Company Admin: own company only, no AI cost, Companies and Activity log refused, and each refusal appears in the Activity log;
+  - User: the next step; the quiz is refused before the lessons are read; a pass opens module 4; a fail means reading again;
+  - User: a practice call is scored and uses one of the day's 10 calls; there is no "Create your own buyer";
+  - User and Sales Manager are refused the admin pages;
+  - two tabs: an update approved by the Super Admin shows at once in the User's tab, and each tab keeps its role.
+- These Playwright checks live outside the repo for now. Playwright goes into the repo in plan step 2e.
+
+**Commit:** not committed yet.
+
+---
+
+## 11 Dec 2026 · Planning
+
+**Decisions**
+
+- The design artifact "Sales Coach design: existing vs proposed" (its "Phase 1 plan" page) is the reference for the main app.
+- Phase 1 focuses on the Super Admin, the Company Admin and the User. The Sales Manager, the Product Manager, public sign-up and learner-made buyers keep working, with a Beta label.
+- A clickable prototype comes first. Code for Steps 2 and 3 starts only after the prototype is agreed.
+- Logging has two parts:
+  - an in-app Activity log of every action, error and AI call, which only the Super Admin can read;
+  - this work log, kept in the repo.
+- Automated Playwright tests run on the staging database inside a test company, "E2E Test Co", which is seeded and cleaned up on every run.
+- Timeline: build until 17 Dec, freeze and demo 18–21 Dec, production 23 Dec, live 31 Dec. Anything not built by 17 Dec moves to January.

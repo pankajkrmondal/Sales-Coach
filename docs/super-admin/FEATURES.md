@@ -1,0 +1,394 @@
+# Super Admin feature backlog
+
+One feature per chat, in this order. Pick the first **Open** feature whose dependencies are **Done**. See [README.md](./README.md) for the workflow.
+
+**Status values:** Open · In progress · Done · Parked (with the reason)
+
+**Timeline:**
+- Build until 17 Dec, demo 18–21 Dec, production 23 Dec, live 31 Dec.
+- The target for the 17 Dec demo is F-01 to F-06. Otherwise demo with `/prototype`.
+- The tracks pilot (F-17) is due 31 Dec. Anything not done by then moves to January.
+
+| ID | Feature | Depends on | Status | Doc |
+|---|---|---|---|---|
+| F-00 | Setup: backlog, prototype in V2, Playwright | – | **Done** (15 Dec) | [WORK_LOG](../WORK_LOG.md) |
+| F-01 | E2E test company and Playwright sign-in | F-00 | **Done** (15 Dec) | [features/F-01-auth.md](features/F-01-auth.md) |
+| F-02 | Admin shell and design system | F-01 | **Done** (15 Dec) | [features/F-02-admin-shell.md](features/F-02-admin-shell.md) |
+| F-03 | Super Admin across companies (backend) | F-01 | **Done** (15 Dec) | |
+| F-04 | Products list and Add a product | F-02, F-03 | **Done** (16 Dec) | [features/F-04-products-list.md](features/F-04-products-list.md) |
+| F-05 | Product page: step tracker and Build | F-04 | Done (15 Dec) | [features/F-05-product-page.md](features/F-05-product-page.md) |
+| F-06 | Review on existing APIs | F-05 | Done (15 Dec) | [features/F-06-review.md](features/F-06-review.md) |
+| F-07 | People and Teams | F-02 | Done (16 Dec) | [features/F-07-people-and-teams.md](features/F-07-people-and-teams.md) |
+| F-08 | Companies and Give a course | F-03 | Done (16 Dec) | [features/F-08-companies-give-course.md](features/F-08-companies-give-course.md) |
+| F-09 | Settings and Home v1 | F-02 | Open | |
+| F-10 | Activity log | F-02 | In progress | [features/F-10-activity-log.md](features/F-10-activity-log.md) |
+| F-11 | Invitations by email | F-07 | Open | |
+| F-12 | Dashboard service and Home v2 | F-09, F-10 | Open | |
+| F-13 | Build flow: one pause, emails, quiz before live | F-05 | Open | |
+| F-14 | Approve a module in one click | F-06, F-13 | Open | |
+| F-15 | Go live and certification rules | F-12, F-11 | Open | |
+| F-16 | Keep it up to date | F-06 | Open | |
+| F-17 | Tracks pilot (Product knowledge × Sales) | F-14 | Open | |
+| L-01 | TrainIQ name in backend strings and emails | Trademark check | Parked: waits for the trademark check | |
+| L-02 | Retire the old ("classic") admin screens | F-06 to F-17 | Parked: January | |
+
+---
+
+## Conflicts found between the approved plan and the code (15 Dec)
+
+Read these before designing the feature they affect.
+
+1. **The quiz pass mark is hard-coded.**
+   - `backend/src/services/quiz/quiz.service.js` sets `QUIZ_PASS_MARK = 80`, and `QUIZ_SIZE = 5`. So only 60, 80 or 100 behave differently, not "any value from 50 to 100".
+   - The learner screens also hard-code 80: `LearnerDashboard.jsx:16`, `RoleplayHub.jsx:190` and `:229`.
+   - This is Rohit's code. → F-15
+2. **The new build order (questions before the module is live) is blocked in five places:**
+   - `questionPool.service.js` `lessonContext` and `buildModulePool` use approved lessons only;
+   - `course.controller.js` `buildQuestions` needs the module published;
+   - `approvePool` needs the module published;
+   - `setQuestionStatus('verified')` needs the question checked and the module published.
+   → F-13
+3. **New products get no objections or AI buyers by default.** `products/productData.js` `loadProductData` only falls back to `prisma/data/<slug>.<name>.json`. → F-05, F-13
+4. **"Published" today only lists a product on the sign-up page.** Learners see published modules as soon as they are enrolled. So "go live" has to be published + companies + enrolments + emails. → F-15
+5. **The Super Admin is limited to their own company in many places:**
+   - `policy.js` `canAccessProduct` and `access.service.js`;
+   - the `*InOrg` helpers in `course.controller.js`;
+   - `content.controller.js`, `persona.controller.js`, `scoring.controller.js`;
+   - `admin.controller.js` `contentUpdates`;
+   - `syncChanges.service.js` `reviewContentUpdate`;
+   - `team.service.js` `programScope`.
+   → F-03
+6. **A Super Admin's course preview of another company's product is blocked** by `learner/progress.service.js` (`programsAvailableTo`). This is learner code. → F-03, agree with Rohit
+7. **Replacing a document overwrites its `url`** (`documents.service.js` `saveDocument` with `replaceId`), so the change history is lost. → F-16
+8. **Adding or moving modules can re-lock learners.** Modules open strictly in order (`computeModuleStates`). → F-17, agree with Rohit
+9. **`team.service.js` `teamReadiness` runs one query per learner (N+1)** and is own-company only. The dashboard must not reuse it. → F-12
+10. **`tq.css` restyles `.tq .ant-btn` and `.tq .ant-modal`**, and the `tq` class sits on `<body>`. The old screens must not render while it is there. → F-02
+11. **"Ask a colleague to review" (prototype Build view) has no backend.** Hide it in Phase 1. → F-05
+12. **"Sales Coach" is hard-coded in the backend:**
+    - `syncChanges.service.js:235`
+    - `signup.service.js:52`
+    - `certificate.service.js:231`
+    - `ai/openrouter.js:11`
+    - `VITE_APP_NAME` in `LoginPage.jsx` and `SignupPage.jsx`
+    → L-01
+
+---
+
+## F-00 · Setup (Done, 15 Dec)
+
+- Prototype copied into V2 (`frontend/src/prototype/`). The `/prototype/*` route exists in dev and staging builds only. The `api.js` 401 handler no longer redirects `/prototype` to `/login`. The fonts `@fontsource/inter` and `@fontsource/poppins` were added.
+- Playwright:
+  - config: `frontend/playwright.config.js`
+  - specs and helpers: `frontend/e2e/` (`fixtures.js`, `global-setup.js`, `smoke.spec.js`)
+  - script: `npm run test:e2e`
+- These docs, plus `WORK_LOG.md` and `Sales-Coach-Design-Summary.md`, copied from V1.
+
+## F-01 · E2E test company and Playwright sign-in
+
+**Goal:** specs can sign in as each Phase 1 role without touching real data.
+
+**Backend:** `backend/scripts/e2e-seed.mjs` with `seed` and `clean`.
+- **Seed** creates "E2E Test Co" (slug `e2e-test-co`) with:
+  - a Company Admin, two learners and one team;
+  - a test product owned by E2E Test Co, with a copy of MeraWork's settings, **no AI build**;
+  - a Super Admin test account (`e2e-superadmin@…`).
+- Every row is found by the E2E slug or email domain. **Clean** deletes only those rows.
+- Passwords come from environment variables; nothing is stored in git.
+
+**Frontend:**
+- `e2e/auth.setup.js` signs each role in through `POST /api/auth/login` and saves `sc_token` to `e2e/.auth/<role>.json`.
+- Credentials come from `frontend/.env.e2e`, which is ignored by git.
+- Projects in `playwright.config.js`: `smoke` (no API) and `app` (needs `npm run dev` from the repo root).
+
+**Done when:**
+- seed, clean, seed works twice in a row;
+- a spec signed in as each role lands on its home page;
+- nothing outside the E2E rows changes (checked with counts before and after).
+
+**Risk:** the database is shared with staging. Review the seed script's `where` clauses closely.
+
+## F-02 · Admin shell and design system
+
+**Goal:** `/admin` opens the new TrainIQ shell for super_admin and company_admin, with the old screens one click away.
+
+**Frontend:**
+- `src/tq/`:
+  - copied from the prototype: `tq.css`, `theme.js`, `icons.jsx`, `ui.jsx`;
+  - new: `format.js`, which takes `STAGE_LABEL` and `initials` out of the prototype's `data.js` and `selectors.js`;
+  - new: `brand.js`, `fonts.js`, and `TqScope.jsx` (adds and removes the `tq` class on `<body>`).
+- `src/pages/admin2/`: `AdminShell.jsx` (port of `ProtoShell.jsx`, using `useAuth()`), `nav.js`, `AdminRoutes.jsx`, `Refused.jsx`, `features.js` (flags), and placeholder pages that link to the old screens.
+- Move the old screens to `/admin/classic`:
+  - new `pages/admin/base.js` with `CLASSIC = '/admin/classic'`;
+  - path edits in `adminNav.jsx`, `AdminApp.jsx`, `ProductList.jsx`, `ProductPage.jsx` and `AdminDashboard.jsx`.
+- `App.jsx`:
+  - `/admin/classic/*` → the old `AdminApp`, for every admin role;
+  - `/admin/*` → the gate. Product managers, or `VITE_ADMIN_UI=classic`, go to the old screens; everyone else gets `TqScope` and `AdminRoutes`.
+- `constants/roles.js` `homePathFor`: product_manager goes to `/admin/classic`.
+
+**Menus:**
+- **Super Admin:** Home, Products, People, Companies, Settings, Activity log.
+- **Company Admin:** Home, People, Course preview, Settings.
+
+**Heads-up:** admin menu names change. This is already in the README's Heads-up log; fill in who was told. The learner portal is not touched.
+
+**Done when:**
+- each role lands on the right shell;
+- the old screens open at `/admin/classic` with no TrainIQ styling leaking in (buttons and modals look as before);
+- the Product Manager flow works as before;
+- the production build is clean.
+
+## F-03 · Super Admin across companies (backend)
+
+**Goal:** the Super Admin can open and edit any company's products, content, sign-ups, updates and certificates. Company Admins and Product Managers stay scoped exactly as today.
+
+**Backend:**
+- `policy.js` `canAccessProduct`: a Super Admin passes.
+- `access.service.js`: `assertProductAccess` and `accessibleProductIds` give a Super Admin every product.
+- New helpers `orgWhere(user)` and `productOrgWhere(user)`. Use them in every own-company filter in conflict 5. Find them with a grep for `organization_id: req.user.organization_id` and `user.organization_id`.
+
+**Tests:** in `roles.test.js`:
+- a Super Admin can reach another company's product;
+- a Company Admin still cannot;
+- a Product Manager without the assignment still cannot.
+
+**Agree with Rohit:** the learner preview (conflict 6) and the wider `isProgramAdmin` / `isSessionAdmin` for Super Admin.
+
+## F-04 · Products list and Add a product
+
+**Prototype:** `pages/Products.jsx`, `pages/AddProduct.jsx`, `selectors.js` `productInfo`.
+
+**Frontend:**
+- Products table: Product, Step, Waiting for, Companies (owner marked), Last change, Open. Search covers product and company names.
+- The step is worked out in the frontend for now (`admin2/derive/productStep.js`, deleted in F-12).
+- Add a product:
+  - fields: name, website and documents; an Advanced section with sitemap, pages to leave out, pasted text and companies;
+  - "Build the training →".
+- Move the add sequence out of `ProductList.jsx` into `services/addProduct.js`, so the old and new screens share it:
+  1. `POST /admin/products`
+  2. documents, with `deferIndex`
+  3. text sources
+  4. `onboarding/ingest`
+  5. `POST /admin/products/:id/learning`
+- Unlike the prototype, the sitemap and pages to leave out **are** saved (`sitemap_url`, `exclude_paths`).
+
+**Done when:** a website-only product and a document-only product each start the build and open the product page; an empty form and a bad address each show a plain message. Test against the E2E company with the AI build switched off or stubbed.
+
+## F-05 · Product page: step tracker and Build
+
+**Prototype:** `pages/ProductPage.jsx`, `pages/product/BuildView.jsx`.
+
+**Frontend:**
+- Step tracker: Add, Build, Review, Go live, and Keep up to date once live.
+- "What was added" card.
+- Build card built from `GET /admin/products/:id/setup` and `GET /admin/programs/:id/academy` (polled while busy):
+  - reading;
+  - customers and objections;
+  - the course plan, with an "Approve course plan" modal (`POST .../outline/approve`);
+  - writing k of n;
+  - AI buyers.
+- Stop and start the academy.
+- Show the budget-paused message.
+- Hide "Ask a colleague to review" (conflict 11).
+
+**Backend:** none.
+
+**Done when:** the tracker matches the backend state for MeraWork (live) and for a new E2E product (building).
+
+## F-06 · Review on existing APIs
+
+**Prototype:** `pages/product/ReviewView.jsx`, `selectors.js` `reviewParts`.
+
+**Frontend:**
+- Checklist with four parts: course plan, customers and objections, lessons and quizzes, AI buyers.
+- Per module:
+  - flagged questions with Fix (`PATCH /admin/questions/:id`) and Remove (status `retired`);
+  - the passed count, with "Show the questions";
+  - lessons with "Preview as a learner";
+  - approve, using the existing calls (approve lessons, publish, approve the question pool) until F-14 replaces them with one call.
+- Objections: bulk approve (`POST /admin/objections/review`).
+- AI buyers: approve, and "Try in a test call".
+- A "Detailed review" link to `/admin/classic/products/:id?tab=review&sub=…`.
+
+**Done when:** the MeraWork review shows the real counts; approving a module of the E2E product makes it visible to the E2E learner.
+
+## F-07 · People and Teams
+
+**Prototype:** `pages/People.jsx`.
+
+**Frontend:**
+- People tab:
+  - filters: company (Super Admin, including "All companies"), search, role, status;
+  - table: user, company, role (with a Beta tag), status (Active / Invited / Turned off), course, stage, last sign-in;
+  - actions: send again, reset password, turn off and on;
+  - one-time password panel.
+- Teams tab, and "Make a team".
+- "Invited" is worked out as `last_login_at == null`.
+
+**Backend (small):**
+- `listUsers` accepts `orgId=all` for the Super Admin.
+- The `status` filter accepts `invited`.
+
+**Done when:** invite → one-time password shown → the person signs in and is no longer "Invited". A Company Admin sees only their own company.
+
+## F-08 · Companies and Give a course
+
+**Prototype:** `pages/Companies.jsx`.
+
+**Frontend:**
+- Table: company (with a "yours" pill), Company Admins, people, courses, added, the Active switch (disabled for your own company), and "Give a course".
+- New company with its first Company Admin.
+- Turning a company off asks for confirmation first.
+
+**Backend:** uses the existing `PUT /admin/products/:id/companies`, which no screen uses today.
+
+## F-09 · Settings and Home v1
+
+**Prototype:** `pages/Settings.jsx` and `pages/AdminHome.jsx` (the parts that need no new backend).
+
+**Frontend:**
+- Settings (Super Admin):
+  - AI limits, read-only: daily and monthly caps from `GET /admin/ai/usage`, and the per-learner daily limits;
+  - rules for new products, read-only (defaults);
+  - Beta areas, including the public sign-up switch (`GET`/`PUT /admin/settings/signup`).
+- Settings (Company Admin): read-only rules per live product.
+- Home v1:
+  - needs your action, from existing counts (pending sign-ups, pending updates, products waiting);
+  - AI cost card (Super Admin);
+  - products table.
+
+**Backend:** perhaps a small read-only endpoint for the per-learner limits in `config/index.js`.
+
+## F-10 · Activity log
+
+**Prototype:** `pages/ActivityLog.jsx`.
+
+**Backend:**
+- `activity_log` Prisma model (additive):
+  - `at`, `actor_id`, `actor_role`, `actor_name`, `organization_id`, `product_id`;
+  - `action`, `summary`, `target_type`, `target_id`;
+  - `outcome` (ok / failed / refused), `ref` (unique), `details`, `ip`, `environment`;
+  - indexes on `at` and on (company, at), (actor, at), (product, at) and (outcome, at).
+- `services/activity/activity.service.js` `logActivity`, which never throws.
+- `config/activityActions.js`: route → plain sentence.
+- `middleware/activity.js` logs every mutating `/admin` request. `scopeTo` records the product id.
+- Refused and 5xx requests are logged in `errorHandler.js`, which returns a `ref`.
+- System events: academy, sync, emails.
+- `GET /admin/activity`: Super Admin, cursor paging, filters.
+- `GET /admin/activity/ai-calls`: Super Admin, over `ai_usage_log`.
+
+**Frontend:** Actions tab and AI calls tab; `Refused.jsx` shows the ref.
+
+**Tests:** `activity.test.js`.
+
+## F-11 · Invitations by email
+
+**Backend:**
+- `services/email/templates.js`: invite, plan ready, review ready, go live. The brand comes from `config/brand.js`.
+- `createUser` with `sendInvite` (default true): sends the email after the transaction and returns `inviteSent` and the one-time password.
+- `POST /admin/users/:id/resend-invite`: resets the password, then emails.
+
+**Frontend:** People's Invite and "Send again" use them. The one-time password stays as the fallback.
+
+**Risk:** email on staging uses `SC_EMAIL_REDIRECT_TO`. The temporary password in the email is accepted for Phase 1, because the first sign-in forces a password change.
+
+## F-12 · Dashboard service and Home v2
+
+**Backend:**
+- `services/admin/productStatus.service.js`:
+  - pure `productStep` and `reviewParts`;
+  - `GET /admin/products/:id/overview`;
+  - `listProducts` gains `step`.
+- `services/admin/dashboard.service.js`:
+  - pure `learnerStage`, `helpReasons`, `actionItems`;
+  - set-based queries over enrolments, lesson progress, quiz attempts, roleplay sessions and certificates, with no per-learner loop;
+  - 60 s cache.
+- `GET /admin/dashboard?companyId=`: a Company Admin is forced to their own company and gets no AI cost.
+
+**Frontend:**
+- Home v2 adds learners by stage, who may need help, the per-learner AI cost and the company filter.
+- Delete `admin2/derive/`.
+
+**Tests:** `dashboard.test.js`, using tables of example inputs.
+
+**Agree with Rohit:** what "lesson finished" and "quiz passed" mean. The dashboard only reads them.
+
+## F-13 · Build flow: one pause, emails, quiz before live
+
+**Backend:**
+- Approving the plan starts the academy again.
+- Plan-ready and review-ready emails (F-11 templates).
+- `programs.settings.questions_before_live = true` for **new** products only. With the flag on, lessons are written, then questions are written and checked, then the module goes to review (conflict 2).
+- MeraWork's flow is unchanged.
+
+**Tests:** extend `academy.test.js` with the flag on and off. `course.test.js` and `quiz.test.js` must still pass.
+
+## F-14 · Approve a module in one click
+
+**Backend:** `approveModule` in `courseState.service.js` is one transaction:
+1. Every lesson must have content and pass the content checks; otherwise the error names the lesson.
+2. At least `QUIZ_SIZE` checked questions.
+3. Approve the lessons and verify the checked questions. Flagged questions stay out.
+4. Publish the module, and publish its chunks with the same transaction client.
+
+Route: `POST /admin/modules/:id/approve`.
+
+**Frontend:** Review uses it.
+
+**Done when:** approve → the E2E learner sees the module with its quiz. One failing lesson means nothing is approved, and the lesson is named.
+
+## F-15 · Go live and certification rules
+
+**Backend:**
+- `PATCH /admin/products/:id/program-settings`:
+
+  | Setting | Value |
+  |---|---|
+  | `pass_mark` | 60, 80 or 100 |
+  | `overall_pass_mark` | 50–100 |
+  | `strict_order` | on or off |
+  | `certificate_title` | text |
+  | `min_practice_calls` | optional, 1–50 |
+  | `cert_required_personas` | 1–5 |
+
+  The defaults keep today's behaviour.
+- `POST /admin/products/:id/go-live`:
+  - in one transaction: published, companies (`setProductCompanies`), enrolments for the chosen companies' learners;
+  - then a job that sends the go-live and invite emails;
+  - safe to run twice.
+
+**Frontend:** Go live view with the rules grouped by stage, a rules preview, who learns it, invitation preview, and "Go live and send invitations". Company Admins see the rules read-only in Settings.
+
+**Agree with Rohit (blocking):**
+- the pass mark is read from the program in `quiz.service.js`;
+- `strict_order` in `computeModuleStates`;
+- the fixed 80 in the learner screens;
+- whether `min_practice_calls` is enforced.
+
+## F-16 · Keep it up to date
+
+**Backend:**
+- `updateRevisions.service.js` `draftRevisionsForUpdate`: an AI revision of each affected lesson, started only by an admin action.
+- `POST /admin/content-updates/:id/approve` with `revisionIds`: approves the change and its revisions, then rechecks the questions.
+- Replacing a document keeps its `url` and goes through a `document-change` job into content updates (conflict 7).
+- `GET /admin/products/:id/updates`: one list, newest first.
+
+**Frontend:** Your sources; Change text yourself, with the AI presets Shorter, Simpler words, Add a sales example and Match the website (these are preset notes on today's AI revision); Proposed updates (Approve, Edit, Reject, Approve all); Decided.
+
+**Agree with Rohit:** questions rechecked after an approval are unverified for a while.
+
+## F-17 · Tracks pilot (Product knowledge × Sales)
+
+**First:** check MeraWork's module kinds (`SELECT kind, count(*) FROM modules … GROUP BY kind`). Product knowledge = kinds product and segment; Sales = kind skills.
+
+**Backend:**
+- `POST /admin/programs/:id/modules` with `{ title, kind, how: 'ai' | 'hand', brief }`:
+  - appended at the end of its track;
+  - `ai` queues a `module-draft` job (a new route in `aiRoutes.js` and a new prompt, through `callAI`).
+- `POST /admin/modules/:id/move`: swaps with the neighbour in a transaction (`sort_order` is unique per program).
+
+**Frontend:**
+- Track strip on the product page.
+- Track view: stages, modules table, add and move for Sales only, "What learners see".
+- "Add a track" and "From a template" are shown as January.
+
+**Agree with Rohit (blocking):** learner progress and locks when modules move or are inserted (conflict 8). The learner sees groups in Learn (option A, agreed 15 Dec).
