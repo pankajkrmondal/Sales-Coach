@@ -322,20 +322,26 @@ export const getDashboard = catchAsync(async (req, res) => {
 
 /** Product overview: step and review parts (F-12). */
 export const getProductOverview = catchAsync(async (req, res) => {
-  const product = await prisma.products.findUnique({
+  const loaded = await prisma.products.findUnique({
     where: { id: req.params.id },
-    include: { modules: true, updates: true, objections: true, buyers: true },
+    select: { id: true, organization_id: true, name: true, slug: true, status: true, created_at: true, ...productStatus.STATUS_SELECT },
   });
 
-  if (!product) {
+  if (!loaded) {
     return res.status(404).json({ success: false, error: 'Product not found' });
   }
 
   // Access control
-  if (req.user.role !== 'super_admin' && product.organization_id !== req.user.organization_id) {
+  if (req.user.role !== 'super_admin' && loaded.organization_id !== req.user.organization_id) {
     return res.status(403).json({ success: false, error: 'You do not have access to this product' });
   }
 
+  const programId = loaded.programs[0]?.id;
+  const [objections, buyers] = await Promise.all([
+    prisma.objections.findMany({ where: { product_id: loaded.id, status: 'approved' }, select: { id: true } }),
+    programId ? prisma.personas.findMany({ where: { program_id: programId, status: 'approved' }, select: { id: true } }) : [],
+  ]);
+  const product = { ...productStatus.withStatusFields(loaded), objections, buyers };
   const step = productStatus.productStepInfo(product);
   const reviewParts = productStatus.reviewParts(product);
 

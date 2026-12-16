@@ -1,10 +1,22 @@
 import { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import dayjs from 'dayjs';
 import { PageHead, Card, Pill, LinkButton } from '../../tq/ui.jsx';
 import Icon from '../../tq/icons.jsx';
 import api from '../../services/api.js';
 import './Products.css';
+
+/** "Today", "Yesterday", "5 days ago", else "12 Dec 2026": when the product last changed (for now, when it was added). */
+function productLastChange(p) {
+  const ts = p.updated_at || p.created_at;
+  if (!ts) return '—';
+  const days = dayjs().startOf('day').diff(dayjs(ts).startOf('day'), 'day');
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  if (days < 30) return `${days} days ago`;
+  return dayjs(ts).format('D MMM YYYY');
+}
 
 export default function Products() {
   const navigate = useNavigate();

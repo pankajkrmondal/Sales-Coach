@@ -71,20 +71,19 @@ export async function listProducts(user, editableIds) {
     where: { OR: [{ id: { in: editableIds } }, ...(assigned ? [assigned] : [])] },
     select: {
       id: true, organization_id: true, name: true, slug: true, description: true, website_url: true, sitemap_url: true, status: true, created_at: true,
-      step: true, stage: true, planReadyAt: true,
       organization: { select: { id: true, name: true } },
       companies: { select: { assigned_at: true, organization: { select: { id: true, name: true } } }, orderBy: { assigned_at: 'asc' } },
-      programs: { where: { type: 'sales' }, select: { id: true, name: true }, take: 1 },
-      modules: { select: { id: true, status: true, n: true, readyAt: true } },
-      updates: { select: { id: true, status: true } },
+      ...productStatus.STATUS_SELECT,
+      programs: { ...productStatus.STATUS_SELECT.programs, select: { ...productStatus.STATUS_SELECT.programs.select, name: true } },
     },
     orderBy: { name: 'asc' },
   });
   const editable = new Set(editableIds);
-  return products.map((p) => {
-    const program = p.programs[0] || null;
+  return products.map((loaded) => {
+    const p = productStatus.withStatusFields(loaded);
+    const program = p.programs[0] ? { id: p.programs[0].id, name: p.programs[0].name } : null;
     const total = p.modules?.length || 0;
-    const published = p.modules?.filter((m) => m.status === 'published').length || 0;
+    const published = p.modules?.filter((m) => m.status === 'live').length || 0;
     const stepInfo = productStatus.productStepInfo(p);
     return {
       id: p.id,

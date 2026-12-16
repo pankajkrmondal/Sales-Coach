@@ -5,6 +5,7 @@
  */
 
 import prisma from '../../config/database.js';
+import { STATUS_SELECT, withStatusFields } from './productStatus.service.js';
 
 // In-memory cache: map of "orgId" -> { data, timestamp }
 const cache = new Map();
@@ -37,7 +38,7 @@ export async function learnerStage(enrollments) {
   // Query: lesson progress for all learners (set-based)
   const lessonProgress = await prisma.lesson_progress.findMany({
     where: { user_id: { in: learnerIds } },
-    select: { user_id: true, lesson_id: true, status: true },
+    select: { user_id: true, lesson_id: true },
   });
 
   // Query: quiz attempts (set-based)
@@ -70,10 +71,9 @@ export async function learnerStage(enrollments) {
   });
 
   // Count lessons completed per learner
+  // A lesson_progress row means the lesson is finished
   lessonProgress.forEach((lp) => {
-    if (lp.status === 'completed') {
-      learnerData[lp.user_id].lessonsCompleted += 1;
-    }
+    learnerData[lp.user_id].lessonsCompleted += 1;
   });
 
   // Count quizzes passed per learner (pass mark = 80)
@@ -181,7 +181,7 @@ export async function actionItems(products, organizationId) {
   const items = [];
 
   // Count pending sign-ups per org
-  const pendingSignups = await prisma.sign_ups.count({
+  const pendingSignups = await prisma.users.count({
     where: { organization_id: organizationId, status: 'pending' },
   });
   if (pendingSignups > 0) {
@@ -234,15 +234,15 @@ export async function getDashboardData(organizationId) {
 
   // Query enrollments for the organization
   const enrollments = await prisma.enrollments.findMany({
-    where: { organization_id: organizationId },
+    where: { user: { organization_id: organizationId } },
     select: { user_id: true },
   });
 
   // Query products for the organization
-  const products = await prisma.products.findMany({
+  const products = (await prisma.products.findMany({
     where: { organization_id: organizationId },
-    include: { modules: true, updates: true, objections: true },
-  });
+    select: { id: true, name: true, ...STATUS_SELECT },
+  })).map(withStatusFields);
 
   // Calculate dashboard components
   const learnersByStage = await learnerStage(enrollments);

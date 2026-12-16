@@ -63,6 +63,11 @@ export function productStepInfo(product) {
   const count = (status) => modules.filter((m) => m.status === status).length;
   const pending = updates.filter((u) => u.status === 'pending');
 
+  // Add step: sources are in, the course has not been started
+  if (product.step === 'add') {
+    return { tone: 'mist', step: 'Add', detail: 'No course yet', waiting: 'You: start the build' };
+  }
+
   // Build step
   if (product.step === 'build') {
     if (product.stage === 'reading') {
@@ -76,7 +81,7 @@ export function productStepInfo(product) {
 
   // Review step
   if (product.step === 'review') {
-    return { tone: 'warn', step: 'Review', detail: `${count('approved')} of ${n} modules approved`, waiting: 'Your review' };
+    return { tone: 'warn', step: 'Review', detail: `${count('approved') + count('live')} of ${n} modules approved`, waiting: 'Your review' };
   }
 
   // Ready step
@@ -133,4 +138,54 @@ export function reviewParts(product) {
       detail: buyers.length > 0 ? `${buyers.length} AI buyers` : 'No AI buyers',
     },
   };
+}
+
+/** The fields of a product (and its sales course) needed to work out its step. */
+export const STATUS_SELECT = {
+  onboarding: true,
+  programs: {
+    where: { type: 'sales' },
+    take: 1,
+    select: {
+      id: true,
+      modules: { select: { id: true, status: true, sort_order: true, approved_at: true, created_at: true, _count: { select: { lessons: true } } } },
+    },
+  },
+  content_updates: { select: { id: true, status: true } },
+};
+
+/**
+ * Adds what productStepInfo and reviewParts read (step, stage, planReadyAt, modules with
+ * n/readyAt and simple statuses, updates) to a product loaded with STATUS_SELECT.
+ * Module statuses: draft (plan not approved), building (plan approved, lessons being written),
+ * review (lessons written, not published), live (published).
+ */
+export function withStatusFields(product) {
+  const raw = product.programs?.[0]?.modules || [];
+  const modules = raw
+    .map((m) => ({
+      id: m.id,
+      n: m.sort_order,
+      readyAt: m.approved_at || m.created_at,
+      status: m.status === 'published' ? 'live' : m.status === 'outline_approved' ? (m._count?.lessons ? 'review' : 'building') : 'draft',
+    }))
+    .sort((a, b) => a.n - b.n);
+  const has = (s) => modules.some((m) => m.status === s);
+  const ingest = product.onboarding?.ingest?.state;
+  let step;
+  let stage = null;
+  let planReadyAt = null;
+  if (!modules.length) {
+    step = ingest === 'running' || ingest === 'queued' ? 'build' : 'add';
+    stage = step === 'build' ? 'reading' : null;
+  } else if (has('draft')) {
+    step = 'build';
+    stage = 'plan_ready';
+    planReadyAt = raw.reduce((t, m) => (!t || m.created_at < t ? m.created_at : t), null);
+  } else if (has('building')) {
+    step = 'build';
+    stage = 'writing';
+  } else if (has('live')) step = 'live';
+  else step = 'review';
+  return { ...product, step, stage, planReadyAt, modules, updates: product.content_updates || [] };
 }
