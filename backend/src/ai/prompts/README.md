@@ -16,6 +16,8 @@
 | `question_write.v1.md` | `question_pool` (Tier 3) | `schemas/questions.js` (`questionWriteSchema`) |
 | `question_verify.v1.md` | `question_verify` (Tier 1) | `schemas/questions.js` (`questionVerifySchema`) |
 | `persona_card.v1.md` | `persona_card` (Tier 3, admin) and `practice_persona` (Tier 1, learner) | `schemas/persona.js` (`personaCardSchema`) |
+| `roleplay_buyer.v4.md` | `roleplay_practice` (Tier 1) / `roleplay_certification` (Tier 2), streamed | as v3; the state line also carries `interest=1-4; raised=O…; resolved=O…` for the practice interest meter and concerns tracker |
+| `roleplay_buyer.v3.md` | `roleplay_practice` (Tier 1) / `roleplay_certification` (Tier 2), streamed | as v2. Adds per-turn `<website_notes>` (published website excerpts) to challenge wrong product claims, probing questions for the buyer's own setup, and a next step only after two concrete product answers |
 | `roleplay_buyer.v2.md` | `roleplay_practice` (Tier 1) / `roleplay_certification` (Tier 2), streamed | free text, first line `[[stage=…; outcome=…]]` (stripped from the stream). v1 put that line last; it was missing on ~1 in 3 turns |
 | `roleplay_learner_sim.v2.md` | `roleplay_learner_sim` (Tier 1, evals only) | free text |
 | `roleplay_score.v2.md` | `score_practice` (Tier 1, 1 run) / `score_certification` (Tier 2, 3 runs, median) | `schemas/evaluation.js` (`evaluationSchema`); overall computed in code. v1 let objection references ("O10") into learner feedback |

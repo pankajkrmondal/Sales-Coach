@@ -18,16 +18,94 @@ import { loadPrompt, renderPrompt } from '../../ai/prompts/index.js';
 
 // v2 (2 Dec): state line first (v1 put it last and it was missing on ~1 in 3
 // turns), clearer next_step rule, shorter replies
-const PROMPT = { name: 'roleplay_buyer', version: 2 };
+// v3 (15 Dec): website notes per turn to challenge wrong claims; probes the product
+// for the buyer's own setup; a next step needs two concrete product answers
+// v4 (15 Dec): the state line also carries interest (1-4) and raised/resolved objections
+const PROMPT = { name: 'roleplay_buyer', version: 4 };
+export const DIFFICULTIES = Object.freeze(['easy', 'realistic', 'tough']);
+const DIFFICULTY_NOTE = {
+  easy: 'Today you are in a good mood and open to new ideas. Answer questions fully, raise only your two most important concerns, and accept a reasonable answer the first time.',
+  realistic: '',
+  tough: 'Today you are rushed and sceptical. Keep answers short, push back twice on any vague answer, raise all your concerns, and ask for proof before you accept a claim.',
+};
+
+/** Instructions for the buyer's mood, chosen by the learner before a practice chat. */
+export function difficultyNote(level) {
+  const text = DIFFICULTY_NOTE[level];
+  return text ? `\n\n# Your mood today\n\n${text}` : '';
+}
+
+/** "O3, O7" | "none" -> ['O3', 'O7'] */
+function idList(state, key) {
+  const raw = state.match(new RegExp(`${key}\\s*=\\s*([^;\\]]*)`, 'i'))?.[1] || '';
+  return [...new Set(raw.split(/[,\s]+/).map((x) => x.trim().toUpperCase()).filter((x) => /^O\d+$/.test(x)))];
+}
+const NOTE_CHARS = 700; // per excerpt
+const TAG = /<\/?\s*(website_notes|salesperson_message)\s*>/gi;
+
+/**
+ * The latest salesperson message as the model sees it: website excerpts the buyer
+ * "remembers" (only on this turn, so the cached prefix is unchanged), then the
+ * message itself. Tags typed by the learner are removed so they cannot fake notes.
+ * @param {string} text
+ * @param {string[]} [notes]
+ */
+export function learnerContent(text, notes = []) {
+  const said = `<salesperson_message>\n${String(text).replace(TAG, '')}\n</salesperson_message>`;
+  const kept = notes.map((n) => String(n || '').replace(TAG, '').replace(/\s+/g, ' ').trim().slice(0, NOTE_CHARS)).filter(Boolean);
+  if (!kept.length) return said;
+  return `<website_notes>\n${kept.map((n) => `- ${n}`).join('\n')}\n</website_notes>\n\n${said}`;
+}
 export const STAGES = Object.freeze(['discovery', 'pitch', 'objections', 'close']);
 export const OUTCOMES = Object.freeze(['open', 'next_step', 'ended']);
 const MARKER = '[[';
+
+const CONDITIONAL_NEXT_STEP = 'If one of your concerns is still open, a next step that settles it counts: for example, they confirm the point in writing by a set date and you then book a demo or pilot with your team. Agreeing to such a step is OUTCOME next_step.';
 
 const LAST_TURN_NOTE = `
 
 # Time
 
-The meeting time is up. In this reply, wrap up naturally: agree to a concrete next step if your conditions are met, otherwise say politely that you have to go. Set OUTCOME to next_step or ended.`;
+The meeting time is up. In this reply, wrap up naturally. If the salesperson has proposed a concrete next step (what, who, when) that would settle your open concerns, agree to it and set OUTCOME to next_step. ${CONDITIONAL_NEXT_STEP} End without a next step (OUTCOME ended) only if they never proposed one, or handled the meeting poorly.`;
+
+const STAGE_NUDGE = {
+  pitch: 'If the salesperson has not yet explained how the product would help you, ask them directly how it solves the problems you described.',
+  objections: 'If you have not yet raised your concerns, raise one of your hidden objections now.',
+  close: 'Ask the salesperson what next step they propose. You still agree only if your conditions are met.',
+};
+
+/**
+ * The meeting clock (all four stages should fit in the message cap). Each stage owns
+ * a quarter of the messages; when the furthest stage reached is behind the one the clock
+ * expects, the buyer is told to move the meeting on, one stage at a time. In the last
+ * three messages before the final one the buyer moves straight to the close, asks for a
+ * next step in that reply and may accept a conditional one, so a chat cannot run out
+ * while a concern is still being argued. Returns '' when no note is needed (the cached
+ * prompt is then unchanged).
+ * @param {{ turn: number, cap: number, reached: string|null }} p  turn: this salesperson message, 1-based
+ */
+export function pacingNote({ turn, cap, reached }) {
+  if (turn >= cap) return LAST_TURN_NOTE;
+  const left = cap - turn;
+  const reachedIdx = Math.max(0, STAGES.indexOf(reached));
+  if (left <= 3) {
+    if (reachedIdx >= 3) return `\n\n# Time\n\nThe meeting has about ${left} more exchange${left === 1 ? '' : 's'} left. ${CONDITIONAL_NEXT_STEP}`;
+    return `
+
+# Time
+
+Only about ${left} more exchange${left === 1 ? '' : 's'} left before you must leave. In this reply, answer briefly, then ask the salesperson directly what next step they propose, and set STAGE to close. ${CONDITIONAL_NEXT_STEP} Stay in character, as a busy buyer watching the clock would.`;
+  }
+  const expectedIdx = left <= 4 ? 3 : Math.min(3, Math.floor(((turn - 1) * STAGES.length) / cap));
+  if (reachedIdx >= expectedIdx) return '';
+  // Near the end the close comes next whatever was skipped; earlier, one stage at a time
+  const target = left <= 4 ? 'close' : STAGES[reachedIdx + 1];
+  return `
+
+# Time
+
+The meeting has about ${left} more exchange${left === 1 ? '' : 's'} left, and it is running behind. ${STAGE_NUDGE[target]} Stay in character and keep it natural, as a busy buyer watching the clock would.`;
+}
 
 /**
  * Passes streamed text through to onText without the state line:
@@ -104,10 +182,14 @@ export function parseBuyerReply(text) {
   const reply = body.trim();
   const stage = state.match(/stage\s*=\s*([a-z_]+)/i)?.[1]?.toLowerCase();
   const outcome = state.match(/outcome\s*=\s*([a-z_]+)/i)?.[1]?.toLowerCase();
+  const interest = Number(state.match(/interest\s*=\s*(\d)/i)?.[1]);
   return {
     reply,
     stage: STAGES.includes(stage) ? stage : null,
     outcome: OUTCOMES.includes(outcome) ? outcome : 'open',
+    interest: interest >= 1 && interest <= 4 ? interest : null,
+    raised: idList(state, 'raised'),
+    resolved: idList(state, 'resolved'),
     hasState: Boolean(state),
   };
 }
@@ -169,7 +251,13 @@ export function buyerSystemPrompt({ program, product, persona, facts = {} }) {
 
 /** Stored turns → chat messages (the learner is the "user", the buyer the "assistant"). */
 export function toMessages(turns) {
-  return turns.map((t) => ({ role: t.speaker === 'learner' ? 'user' : 'assistant', content: t.content }));
+  // Every salesperson message is wrapped the same way (stable text, so the prompt cache holds)
+  const messages = turns.map((t) => (t.speaker === 'learner'
+    ? { role: 'user', content: learnerContent(t.content) }
+    : { role: 'assistant', content: t.content }));
+  // The buyer may speak first (opening question); the conversation must still start with a user message
+  if (messages[0]?.role === 'assistant') messages.unshift({ role: 'user', content: '(The salesperson joins the meeting.)' });
+  return messages;
 }
 
 /**
@@ -177,16 +265,18 @@ export function toMessages(turns) {
  * @returns {Promise<{ reply, stage, outcome, hasState, model, costUsd }>}
  */
 export async function buyerTurn({
-  mode, system, promptVersion, history, learnerText, isLast = false,
+  mode, system, promptVersion, history, learnerText, notes = [], isLast = false, note = null,
   userId = null, organizationId = null, productId = null, onDelta, signal,
 }) {
+  // An explicit pacing note (roleplay.service) wins; isLast alone keeps the old behaviour (evals)
+  const timeNote = note ?? (isLast ? LAST_TURN_NOTE : '');
   const route = mode === 'certification' ? 'roleplay_certification' : 'roleplay_practice';
   const filter = createMarkerFilter((t) => onDelta?.(t));
   const result = await streamAI({
     route,
-    // The last-turn note goes after the cached prefix's text, so only that one call misses the cache
-    system: isLast ? system + LAST_TURN_NOTE : system,
-    messages: [...history, { role: 'user', content: learnerText }],
+    // A time note goes after the cached prefix's text, so only calls that carry one miss the cache
+    system: timeNote ? system + timeNote : system,
+    messages: [...history, { role: 'user', content: learnerContent(learnerText, notes) }],
     promptVersion,
     userId,
     organizationId,

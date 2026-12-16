@@ -30,11 +30,11 @@ test('marker filter: the state line never reaches the learner, even when split a
 
 test('parseBuyerReply: visible text, stage and outcome; unknown values fall back', () => {
   assert.deepEqual(parseBuyerReply('Fine, send the trial link.\n[[stage=close; outcome=next_step]]'), {
-    reply: 'Fine, send the trial link.', stage: 'close', outcome: 'next_step', hasState: true,
+    reply: 'Fine, send the trial link.', stage: 'close', outcome: 'next_step', interest: null, raised: [], resolved: [], hasState: true,
   });
-  assert.deepEqual(parseBuyerReply('Hmm, okay.'), { reply: 'Hmm, okay.', stage: null, outcome: 'open', hasState: false });
+  assert.deepEqual(parseBuyerReply('Hmm, okay.'), { reply: 'Hmm, okay.', stage: null, outcome: 'open', interest: null, raised: [], resolved: [], hasState: false });
   assert.deepEqual(parseBuyerReply('[[stage=objections; outcome=open]]\nAnd my engineers?'), {
-    reply: 'And my engineers?', stage: 'objections', outcome: 'open', hasState: true,
+    reply: 'And my engineers?', stage: 'objections', outcome: 'open', interest: null, raised: [], resolved: [], hasState: true,
   });
   const odd = parseBuyerReply('Right. [[stage=negotiation; outcome=maybe]]');
   assert.equal(odd.stage, null);
@@ -107,12 +107,11 @@ test('normaliseSpec and combinationHash: defaults by size, same combination → 
   assert.notEqual(a, combinationHash('p1', { role: 'CEO', industry: 'Insurance', size: 'SMBs' }));
 });
 
-test('roleplayGates: practice and certification open when every module is complete; admins always', () => {
+test('roleplayGates: practice is always open; certification opens when every module is complete; admins always', () => {
   const partial = { modules: 15, modulesComplete: 14 };
   const full = { modules: 15, modulesComplete: 15 };
-  assert.deepEqual(roleplayGates({ totals: partial }), { courseComplete: false, practiceOpen: false, certificationOpen: false, certRequired: 1 });
+  assert.deepEqual(roleplayGates({ totals: partial }), { courseComplete: false, practiceOpen: true, certificationOpen: false, certRequired: 1 });
   assert.equal(roleplayGates({ totals: full }).certificationOpen, true);
-  assert.equal(roleplayGates({ totals: partial, settings: { practice_requires_course: false } }).practiceOpen, true);
   assert.equal(roleplayGates({ totals: partial, admin: true }).certificationOpen, true);
   assert.equal(roleplayGates({ totals: { modules: 0, modulesComplete: 0 } }).courseComplete, false);
   assert.equal(roleplayGates({ totals: full, settings: { cert_required_personas: 2 } }).certRequired, 2);

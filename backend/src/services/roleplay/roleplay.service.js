@@ -2,8 +2,8 @@
  * Roleplay sessions (doc 09 steps 5.2–5.3, doc 08 section 2).
  *
  * Gates (decided in the plan's learner journey, doc 09 section 10):
- *  - practice opens when every module is complete (program setting
- *    practice_requires_course, default true); limit per learner per day
+ *  - practice is open from the start (no need to finish the course first);
+ *    limit per learner per day
  *  - certification opens when every module is complete; only approved
  *    certification personas; Tier 2; limit per learner per day
  *  - admins can try any persona that is not retired, in either mode; their
@@ -23,7 +23,7 @@ import { REVIEW_ROLES } from '../../config/roles.js';
 import { canAccessProduct } from '../users/policy.js';
 import { assertCanReviewLearner } from '../users/access.service.js';
 import { isScorable, startScoring } from '../scoring/evaluation.service.js';
-import { issueCertificateIfEligible } from '../scoring/certificate.service.js';
+import { issueCertificateIfEligible, learnerReadiness } from '../scoring/certificate.service.js';
 import { InvalidOutputError, ProviderError } from '../../ai/errors.js';
 import AppError from '../../utils/AppError.js';
 import { istPeriodStart } from '../../utils/time.js';
@@ -31,7 +31,12 @@ import { publicPersona } from '../../ai/schemas/persona.js';
 import { programView } from '../learner/progress.service.js';
 import { loadProductData } from '../products/productData.js';
 import { buildPersona, PERSONA_DIMENSIONS } from './persona.service.js';
-import { buyerSystemPrompt, buyerTurn, toMessages } from './buyer.js';
+import { DIFFICULTIES, STAGES, buyerSystemPrompt, buyerTurn, difficultyNote, pacingNote, toMessages } from './buyer.js';
+import { openingMessage, roleQuestions, roleQuestionsNote } from './opening.js';
+import { embedTexts } from '../../ai/embeddings.js';
+import { hybridSearch } from '../ingestion/kbStore.js';
+
+const WEBSITE_NOTES = 3; // excerpts per turn
 
 const isReviewer = (user) => REVIEW_ROLES.includes(user.role);
 /** Admin of the session's product (G1: product managers only for their assigned products). */
@@ -60,10 +65,10 @@ export async function scoreInBackground(sessionId, { force = false } = {}) {
 /** Pure gate rules, unit-tested. */
 export function roleplayGates({ totals, settings = {}, admin = false }) {
   const courseComplete = totals.modules > 0 && totals.modulesComplete === totals.modules;
-  const practiceNeedsCourse = settings.practice_requires_course !== false;
   return {
     courseComplete,
-    practiceOpen: admin || !practiceNeedsCourse || courseComplete,
+    // Practice is open from day one, so learners can try a buyer while they learn
+    practiceOpen: true,
     certificationOpen: admin || courseComplete,
     certRequired: Number(settings.cert_required_personas) || 1,
   };
@@ -120,7 +125,7 @@ export async function roleplayHub(user, programId) {
     }),
     prisma.product_segments.findMany({
       where: { product_id: view.program.product.id, status: 'approved', dimension: { in: PERSONA_DIMENSIONS } },
-      select: { dimension: true, name: true },
+      select: { dimension: true, name: true, profile: true },
       orderBy: [{ dimension: 'asc' }, { name: 'asc' }],
     }),
     sessionsToday(user.id, 'practice'),
@@ -135,6 +140,8 @@ export async function roleplayHub(user, programId) {
 
   const options = {};
   for (const d of PERSONA_DIMENSIONS) options[d] = segments.filter((s) => s.dimension === d).map((s) => s.name);
+  const { readiness } = await learnerReadiness(user, programId);
+  const practiceList = [...listed.filter((p) => !p.is_certification), ...mine.filter((p) => !listed.some((x) => x.id === p.id))];
 
   return {
     program: { id: view.program.id, name: view.program.name, product: view.program.product },
@@ -151,8 +158,73 @@ export async function roleplayHub(user, programId) {
     practicePersonas: listed.filter((p) => !p.is_certification).map(publicPersona),
     myPracticePersonas: mine.map(publicPersona),
     options,
-    sessions: sessions.map(sessionSummary),
+    // Buyer roles to pick from, with what each one cares about (from the role segments)
+    roles: segments
+      .filter((s) => s.dimension === 'role')
+      .map((s) => roleBrief(s)),
+    readiness: readiness.overall === null ? { overall: null, passMark: readiness.passMark, dimensions: [] } : {
+      overall: readiness.overall,
+      passMark: readiness.passMark,
+      band: readiness.band,
+      source: readiness.source,
+      dimensions: readiness.dimensions,
+    },
+    recommended: recommendBuyer({ buyers: practiceList, sessions, readiness }),
+    sessions: withScoreChange(sessions.map(sessionSummary)),
   };
+}
+
+/** A short line on what a role cares about, from its segment profile. */
+/** A role for the learner's role picker: the card line plus the brief shown before a chat. Objections stay hidden. */
+export function roleBrief(segment) {
+  const profile = segment.profile || {};
+  const text = (v) => String(typeof v === 'object' && v ? v.text || v.name || '' : v ?? '').trim();
+  const list = (v, n) => (Array.isArray(v) ? v : []).map(text).filter(Boolean).slice(0, n);
+  return {
+    name: segment.name,
+    summary: roleSummary(profile),
+    about: text(profile.summary),
+    goals: list(profile.goals, 3),
+    pains: list(profile.pains, 3),
+    measures: list(profile.measures, 4),
+  };
+}
+
+function roleSummary(profile = {}) {
+  const pick = (v) => (Array.isArray(v) ? v[0] : v);
+  const text = profile.summary || pick(profile.goals) || pick(profile.pains) || '';
+  const t = String(typeof text === 'object' ? text.text || text.name || '' : text).trim();
+  return t.length > 90 ? `${t.slice(0, 87).replace(/\s+\S*$/, '')}…` : t;
+}
+
+/** Each scored call's change against the scored call before it (sessions are newest first). */
+export function withScoreChange(list) {
+  return list.map((s, i) => {
+    if (s.score === null) return { ...s, change: null };
+    const prev = list.slice(i + 1).find((x) => x.score !== null);
+    return { ...s, change: prev ? Math.round((s.score - prev.score) * 10) / 10 : null, first: !prev };
+  });
+}
+
+/**
+ * The buyer to practise with next: one the learner has met least (fresh concerns), and
+ * the reason in terms of the learner's two weakest skills. Pure, unit-tested.
+ */
+export function recommendBuyer({ buyers, sessions, readiness }) {
+  if (!buyers.length) return null;
+  const met = new Map();
+  for (const s of sessions) if (s.mode === 'practice') met.set(s.persona_id, (met.get(s.persona_id) || 0) + 1);
+  const buyer = [...buyers].sort((a, b) => (met.get(a.id) || 0) - (met.get(b.id) || 0))[0];
+  const weak = [...(readiness?.dimensions || [])].sort((a, b) => a.score - b.score).slice(0, 2);
+  const name = (buyer.card?.name || buyer.name).split(' ')[0];
+  const fresh = !met.get(buyer.id);
+  let reason;
+  if (!weak.length) reason = `Start here to get your first scores on the six skills. ${fresh ? `You have not chatted with ${name} yet.` : ''}`.trim();
+  else {
+    const list = weak.map((d) => `${d.name.toLowerCase()} (${d.score})`).join(' and ');
+    reason = `Your weakest ${weak.length === 1 ? 'skill is' : 'skills are'} ${list}. ${fresh ? `You have not chatted with ${name} yet, so you will meet new concerns.` : `${name} is the buyer you have practised with least.`}`;
+  }
+  return { persona: publicPersona(buyer), reason, weak: weak.map((d) => d.key) };
 }
 
 /** A learner builds (or reuses) a practice buyer from a segment combination. */
@@ -172,7 +244,7 @@ export async function createPracticePersona(user, programId, spec) {
   }
 }
 
-export async function startSession(user, { personaId, mode }) {
+export async function startSession(user, { personaId, mode, difficulty = 'realistic' }) {
   // A buyer belongs to the product's owner company; learners of companies the product is
   // assigned to use it too (doc 15, Phase 3). programView checks the course is open to them.
   const persona = await prisma.personas.findUnique({ where: { id: personaId } });
@@ -202,6 +274,26 @@ export async function startSession(user, { personaId, mode }) {
   const session = await prisma.roleplay_sessions.create({
     data: { user_id: user.id, persona_id: persona.id, mode, is_preview: admin },
   });
+
+  // The buyer opens with a question their role cares about (from the role's approved profile)
+  const roleSegment = await prisma.product_segments.findFirst({
+    where: { product_id: view.program.product.id, dimension: 'role', name: persona.role, status: 'approved' },
+    select: { profile: true },
+  });
+  const questions = roleQuestions({ role: persona.role, title: persona.card?.title, faqs: roleSegment?.profile?.faqs });
+  await prisma.roleplay_turns.create({
+    data: {
+      session_id: session.id,
+      turn_index: 0,
+      speaker: 'counterpart',
+      content: openingMessage({ card: persona.card, questions }),
+      meta: {
+        stage: 'discovery', outcome: 'open', interest: 2, opener: true, questions,
+        // Certification is always the realistic buyer, so every learner meets the same test
+        difficulty: mode === 'certification' || !DIFFICULTIES.includes(difficulty) ? 'realistic' : difficulty,
+      },
+    },
+  });
   return { sessionId: session.id };
 }
 
@@ -225,6 +317,65 @@ async function loadSession(user, sessionId, { forWrite = false } = {}) {
   return session;
 }
 
+/**
+ * Published website excerpts about what is being discussed (the buyer's question and the
+ * salesperson's answer), so the buyer can catch wrong product claims. Short messages
+ * ("ok", "thanks") skip the search. Never throws: without notes the chat simply goes on.
+ */
+async function websiteNotes(productId, query, who) {
+  if (query.replace(/\s+/g, ' ').trim().length < 40) return [];
+  try {
+    const [vector] = await embedTexts([query.slice(-2000)], 'RETRIEVAL_QUERY', { ...who, productId });
+    const chunks = await hybridSearch({ productId, query: query.slice(-2000), queryVector: vector, limit: WEBSITE_NOTES });
+    return chunks.map((c) => c.content);
+  } catch (err) {
+    logger.warn('Roleplay: website notes unavailable for this turn', { error: err.message });
+    return [];
+  }
+}
+
+const INTEREST_LABEL = { 1: 'Cold', 2: 'Neutral', 3: 'Warm', 4: 'Ready' };
+
+/**
+ * What the learner sees of the buyer's mood in a PRACTICE chat: interest now, and the
+ * concerns the buyer has raised so far (said out loud, so nothing hidden is revealed).
+ * Certification shows nothing: it is a test. Concern IDs the card does not hold are ignored.
+ */
+export function chatMood({ mode, card = {}, turns, ended = false }) {
+  if (mode === 'certification') return null;
+  const objections = card.hidden_objections || [];
+  const byId = new Map(objections.map((o) => [String(o.objection_id).toUpperCase(), o]));
+  const buyerMeta = turns.filter((t) => t.speaker === 'counterpart').map((t) => t.meta || {});
+  const interest = [...buyerMeta].reverse().find((m) => m.interest)?.interest || 2;
+  const raised = new Set(buyerMeta.flatMap((m) => m.raised || []).filter((id) => byId.has(id)));
+  const resolved = new Set(buyerMeta.flatMap((m) => m.resolved || []).filter((id) => raised.has(id)));
+  const short = (t) => (t.length > 80 ? `${t.slice(0, 77).replace(/\s+\S*$/, '')}…` : t);
+  return {
+    interest,
+    label: INTEREST_LABEL[interest],
+    total: objections.length,
+    concerns: [...raised].map((id) => ({ id, text: short(String(byId.get(id).raise_as || 'A concern')), resolved: resolved.has(id) })),
+    // After a practice conversation, every concern the buyer had, with what would have settled it
+    ...(ended ? {
+      review: objections.map((o) => {
+        const id = String(o.objection_id).toUpperCase();
+        return {
+          id,
+          text: String(o.raise_as || 'A concern'),
+          status: resolved.has(id) ? 'settled' : raised.has(id) ? 'open' : 'missed',
+          settle: String(o.satisfied_when || ''),
+        };
+      }),
+    } : {}),
+  };
+}
+
+/** The furthest of the four stages a conversation has reached (it may step back, the clock does not). */
+export function furthestStage(stages) {
+  const idx = Math.max(-1, ...stages.map((s) => STAGES.indexOf(s)));
+  return idx < 0 ? null : STAGES[idx];
+}
+
 function sessionView(session) {
   const learnerTurns = session.turns.filter((t) => t.speaker === 'learner').length;
   return {
@@ -233,6 +384,8 @@ function sessionView(session) {
       mode: session.mode,
       status: session.status,
       stage: session.stage,
+      reached: furthestStage([session.stage, ...session.turns.map((t) => t.meta?.stage)]),
+      difficulty: session.turns.find((t) => t.meta?.opener)?.meta.difficulty || 'realistic',
       end_reason: session.end_reason,
       is_preview: session.is_preview,
       started_at: session.started_at,
@@ -243,6 +396,7 @@ function sessionView(session) {
       programId: session.persona.program_id,
     },
     persona: publicPersona(session.persona),
+    mood: chatMood({ mode: session.mode, card: session.persona.card, turns: session.turns, ended: session.status !== 'active' }),
     turns: session.turns.map((t) => ({ id: t.id, turn_index: t.turn_index, speaker: t.speaker, content: t.content, stage: t.meta?.stage || null })),
   };
 }
@@ -257,19 +411,28 @@ export async function getSession(user, sessionId) {
  */
 export async function sendTurn({ user, sessionId, text, onDelta, signal }) {
   const session = await loadSession(user, sessionId, { forWrite: true });
-  if (session.status !== 'active') throw new AppError('This roleplay has ended. Start a new one to continue practising.', 409);
+  if (session.status !== 'active') throw new AppError('This conversation has ended. Start a new one to continue practising.', 409);
   if (Date.now() - session.started_at.getTime() > sessionMaxMs()) {
     await prisma.roleplay_sessions.update({ where: { id: session.id }, data: { status: 'finished', end_reason: 'expired', ended_at: new Date() } });
-    throw new AppError('This roleplay has timed out. Start a new one.', 409);
+    throw new AppError('This conversation has timed out (conversations close 2 hours after they start). Start a new one.', 409);
   }
   const cap = config.limits.roleplayTurnCap;
   const learnerTurns = session.turns.filter((t) => t.speaker === 'learner').length;
   if (learnerTurns >= cap) throw new AppError('This roleplay has reached its message limit.', 409);
   const isLast = learnerTurns + 1 >= cap;
+  const reached = furthestStage([session.stage, ...session.turns.map((t) => t.meta?.stage)]);
+  const note = pacingNote({ turn: learnerTurns + 1, cap, reached });
 
   const { persona } = session;
   const facts = loadProductData(persona.program.product, 'product', {});
-  const { system, promptVersion } = buyerSystemPrompt({ program: persona.program, product: persona.program.product, persona, facts });
+  const base = buyerSystemPrompt({ program: persona.program, product: persona.program.product, persona, facts });
+  // Stable for the whole session, so the prompt cache still applies
+  const opener = session.turns.find((t) => t.meta?.opener)?.meta || {};
+  const system = base.system + roleQuestionsNote(opener.questions) + difficultyNote(opener.difficulty);
+  const { promptVersion } = base;
+
+  const lastBuyer = [...session.turns].reverse().find((t) => t.speaker === 'counterpart')?.content || '';
+  const notes = await websiteNotes(persona.program.product_id, `${lastBuyer}\n${text}`, { userId: user.id, organizationId: user.organization_id });
 
   const result = await buyerTurn({
     mode: session.mode,
@@ -277,7 +440,9 @@ export async function sendTurn({ user, sessionId, text, onDelta, signal }) {
     promptVersion,
     history: toMessages(session.turns),
     learnerText: text,
+    notes,
     isLast,
+    note,
     userId: user.id,
     organizationId: user.organization_id,
     productId: persona.program.product_id,
@@ -300,7 +465,10 @@ export async function sendTurn({ user, sessionId, text, onDelta, signal }) {
         turn_index: next + 1,
         speaker: 'counterpart',
         content: result.reply,
-        meta: { stage: result.stage, outcome: result.outcome, model: result.model, state_line: result.hasState },
+        meta: {
+          stage: result.stage, outcome: result.outcome, interest: result.interest, raised: result.raised, resolved: result.resolved,
+          model: result.model, state_line: result.hasState,
+        },
       },
     }),
     prisma.roleplay_sessions.update({
@@ -312,7 +480,8 @@ export async function sendTurn({ user, sessionId, text, onDelta, signal }) {
 
   return {
     turn: { id: buyer.id, turn_index: buyer.turn_index, speaker: 'counterpart', content: buyer.content, stage: result.stage },
-    session: { status: updated.status, stage: updated.stage, end_reason: updated.end_reason, learnerTurns: learnerTurns + 1, turnCap: cap },
+    mood: chatMood({ mode: session.mode, card: persona.card, turns: [...session.turns, { speaker: 'counterpart', meta: buyer.meta }], ended: !!end }),
+    session: { status: updated.status, stage: updated.stage, reached: furthestStage([reached, updated.stage]), end_reason: updated.end_reason, learnerTurns: learnerTurns + 1, turnCap: cap },
   };
 }
 
@@ -320,13 +489,15 @@ export async function sendTurn({ user, sessionId, text, onDelta, signal }) {
 export async function finishSession(user, sessionId) {
   const session = await loadSession(user, sessionId, { forWrite: true });
   if (session.status === 'active') {
+    // The buyer's opening line alone does not make a conversation
+    const talked = session.turns.some((t) => t.speaker === 'learner');
     await prisma.roleplay_sessions.update({
       where: { id: session.id },
-      data: session.turns.length
+      data: talked
         ? { status: 'finished', end_reason: 'learner_ended', ended_at: new Date() }
         : { status: 'abandoned', end_reason: 'learner_ended', ended_at: new Date() },
     });
-    if (session.turns.length) void scoreInBackground(session.id);
+    if (talked) void scoreInBackground(session.id);
   }
   return getSession(user, sessionId);
 }
@@ -357,7 +528,7 @@ export async function rescore(user, sessionId) {
   const existing = await prisma.evaluations.findUnique({ where: { session_id: session.id } });
   const force = isSessionAdmin(user, session);
   if (session.user_id !== user.id && !force) throw new AppError('Roleplay not found.', 404);
-  if (existing?.status === 'done' && !force) throw new AppError('This call is already scored.', 409);
+  if (existing?.status === 'done' && !force) throw new AppError('This chat is already scored.', 409);
   const evaluation = await scoreInBackground(session.id, { force });
   return { evaluation: evaluationView(evaluation, { session, user }) };
 }

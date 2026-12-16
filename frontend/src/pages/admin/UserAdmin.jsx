@@ -3,6 +3,8 @@
  * admin tabs. Rules (ranks, scopes) are enforced by the API; the screens only offer
  * what the signed-in admin may do.
  */
+import { useAdminProduct } from './AdminProduct.jsx';
+import { StageTag } from './stages.jsx';
 import { useEffect, useState } from 'react';
 import {
   Alert, App, Button, Card, Form, Input, Modal, Popconfirm, Select, Space, Switch, Table, Tag, Tooltip, Typography,
@@ -12,7 +14,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import api, { errorMessage } from '../../services/api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { ROLE_COLORS, ROLES, roleLabel } from '../../constants/roles.js';
+import { ADMIN_ROLES, ROLE_COLORS, ROLES, roleLabel } from '../../constants/roles.js';
 
 const STATUS_COLORS = { active: 'green', pending: 'orange', disabled: 'default' };
 const TEAM_ROLES = [ROLES.LEARNER, ROLES.SALES_MANAGER];
@@ -187,6 +189,14 @@ export function UsersPanel() {
     queryFn: () => api.get('/admin/users', { params: { ...(orgId ? { orgId } : {}), ...filters } }).then((r) => r.data),
   });
 
+  // Learner stages from the Admin Panel home's overview (same request, shared cache)
+  const overview = useQuery({
+    queryKey: ['admin-overview', orgId],
+    queryFn: () => api.get('/admin/overview', { params: orgId ? { orgId } : {} }).then((r) => r.data),
+    staleTime: 60_000,
+  });
+  const stages = overview.data?.stageByUser || {};
+
   const setStatus = useMutation({
     mutationFn: ({ id, status }) => api.patch(`/admin/users/${id}`, { status }),
     onSuccess: (_, v) => { message.success(v.status === 'disabled' ? 'User disabled' : 'User enabled'); queryClient.invalidateQueries({ queryKey: ['admin-users'] }); },
@@ -203,9 +213,12 @@ export function UsersPanel() {
       title: 'User',
       dataIndex: 'name',
       render: (_, u) => (
-        <div>
-          <b>{u.name}</b>{u.isSelf && <Tag style={{ marginLeft: 6 }}>you</Tag>}
-          <br /><Typography.Text type="secondary" style={{ fontSize: 12 }}>{u.email}</Typography.Text>
+        <div className="mw-person">
+          <span className="mw-help-avatar">{(u.name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('')}</span>
+          <div>
+            <b>{u.name}</b>{u.isSelf && <Tag className="mw-round-tag" style={{ marginLeft: 6 }}>you</Tag>}
+            <br /><Typography.Text type="secondary" style={{ fontSize: 12 }}>{u.email}</Typography.Text>
+          </div>
         </div>
       ),
     },
@@ -215,7 +228,7 @@ export function UsersPanel() {
       dataIndex: 'status',
       render: (s, u) => (
         <Space size={4} wrap>
-          <Tag color={STATUS_COLORS[s]}>{s}</Tag>
+          <Tag className="mw-round-tag" color={STATUS_COLORS[s]}>{s === 'pending' ? 'Waiting' : s[0].toUpperCase() + s.slice(1)}</Tag>
           {u.must_change_password && s === 'active' && <Tooltip title="Has not chosen their own password yet"><Tag color="gold">new password due</Tag></Tooltip>}
         </Space>
       ),
@@ -230,6 +243,12 @@ export function UsersPanel() {
           {!u.programs.length && !u.products.length && !u.teams.length && <Typography.Text type="secondary">–</Typography.Text>}
         </Space>
       ),
+    },
+    {
+      title: 'Stage',
+      render: (_, u) => (stages[u.id]
+        ? <StageTag stage={stages[u.id]} />
+        : <Typography.Text type="secondary">{ADMIN_ROLES.includes(u.role) ? 'Not a learner' : '–'}</Typography.Text>),
     },
     { title: 'Last login', dataIndex: 'last_login_at', render: (v) => (v ? dayjs(v).format('DD MMM YYYY HH:mm') : 'never') },
     {
@@ -451,6 +470,7 @@ export function CompaniesPanel() {
     queryKey: ['admin-companies'],
     queryFn: () => api.get('/admin/companies').then((r) => r.data.companies),
   });
+  const { products } = useAdminProduct();
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['admin-companies'] });
     queryClient.invalidateQueries({ queryKey: ['access-options'] });
@@ -475,7 +495,7 @@ export function CompaniesPanel() {
       <Card size="small" style={{ marginBottom: 16 }}>
         <Space wrap>
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>New company</Button>
-          <Typography.Text type="secondary">A company gets its own users, teams and products. Its Company Admin manages them.</Typography.Text>
+          <Typography.Text type="secondary">A company gets its own people, teams and courses. Its Company Admin manages them and sees their own people only.</Typography.Text>
         </Space>
       </Card>
       {error && <Alert type="error" showIcon message={errorMessage(error)} style={{ marginBottom: 16 }} />}
@@ -485,12 +505,25 @@ export function CompaniesPanel() {
         dataSource={data || []}
         pagination={false}
         columns={[
-          { title: 'Company', dataIndex: 'name', render: (n, c) => <div><b>{n}</b>{c.id === user.organization?.id && <Tag style={{ marginLeft: 6 }}>yours</Tag>}<br /><Typography.Text type="secondary" style={{ fontSize: 12 }}>{c.slug}</Typography.Text></div> },
-          { title: 'Company Admins', dataIndex: 'admins', render: (a) => (a.length ? <Space size={[4, 4]} wrap>{a.map((x) => <Tooltip key={x.id} title={x.email}><Tag color={x.status === 'active' ? 'purple' : 'default'}>{x.name}</Tag></Tooltip>)}</Space> : '–') },
-          { title: 'Users', dataIndex: 'users', align: 'right' },
-          { title: 'Products', dataIndex: 'products', align: 'right' },
-          { title: 'Teams', dataIndex: 'teams', align: 'right' },
-          { title: 'Created', dataIndex: 'created_at', render: (v) => dayjs(v).format('DD MMM YYYY') },
+          { title: 'Company', dataIndex: 'name', render: (n, c) => <div><b>{n}</b>{c.id === user.organization?.id && <Tag className="mw-round-tag" style={{ marginLeft: 6 }}>yours</Tag>}<br /><Typography.Text type="secondary" style={{ fontSize: 12 }}>{c.slug}</Typography.Text></div> },
+          { title: 'Company Admins', dataIndex: 'admins', render: (a) => (a.length ? <Space size={[4, 4]} wrap>{a.map((x) => <Tooltip key={x.id} title={x.email}><span>{x.name}</span></Tooltip>)}</Space> : <Typography.Text type="secondary">None yet</Typography.Text>) },
+          { title: 'People', dataIndex: 'users', align: 'right' },
+          {
+            title: 'Courses',
+            render: (_, c) => {
+              const courses = products.filter((p) => p.companies?.some((x) => x.id === c.id));
+              return courses.length ? (
+                <Space size={[6, 6]} wrap>
+                  {courses.map((p) => {
+                    const live = ['live', 'partly_live'].includes(p.course?.state);
+                    return <Tooltip key={p.id} title={live ? 'Course live' : 'Course not live yet'}><Tag className="mw-round-tag" color={live ? 'green' : 'default'}>{p.name}</Tag></Tooltip>;
+                  })}
+                </Space>
+              ) : <Typography.Text type="secondary">None yet</Typography.Text>;
+            },
+          },
+          { title: 'Teams', dataIndex: 'teams', align: 'right', responsive: ['xl'] },
+          { title: 'Added', dataIndex: 'created_at', render: (v) => dayjs(v).format('D MMM YYYY') },
           {
             title: 'Active',
             dataIndex: 'status',

@@ -1,18 +1,18 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { Alert, Button, Form, Input, Typography } from 'antd';
-import { LockOutlined, MailOutlined, PhoneOutlined, ReadOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
+import { LockOutlined, MailOutlined, CommentOutlined, ReadOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { AuthShell } from '../components/ui.jsx';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../context/AuthContext.jsx';
 import api, { errorMessage } from '../services/api.js';
 import { homePathFor } from '../constants/roles.js';
 
-const APP_NAME = import.meta.env.VITE_APP_NAME || 'Sales Coach';
+const APP_NAME = 'AAPNA AI TrainIQ';
 
 export const AUTH_FEATURES = [
   { icon: <ReadOutlined />, color: 'violet', title: 'Learn the product', text: 'Short modules with a quiz to move on' },
-  { icon: <PhoneOutlined />, color: 'cyan', title: 'Practise with AI buyers', text: 'Realistic calls, scored on six sales skills' },
+  { icon: <CommentOutlined />, color: 'cyan', title: 'Practise with AI buyers', text: 'Realistic chats, scored on six sales skills' },
   { icon: <SafetyCertificateOutlined />, color: 'green', title: 'Get certified', text: 'A certificate anyone can verify by QR code' },
 ];
 

@@ -8,13 +8,13 @@
 export const COURSE_SECTIONS = Object.freeze([
   {
     key: 'learning',
-    title: 'Product learning',
+    title: 'Product knowledge',
     kinds: ['product', 'segment'],
     text: 'The product, and the buyers who use it.',
   },
   {
     key: 'skills',
-    title: 'Sales skill training',
+    title: 'Sales',
     kinds: ['skills'],
     text: 'Discovery, pitching, demos, objection handling and closing.',
   },

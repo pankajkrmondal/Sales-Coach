@@ -24,6 +24,14 @@ export const COURSE_STATE = {
   live: { color: 'green', text: 'Live' },
 };
 
+/** The product's step, as on the Admin Panel home: Build until a module is live, then Live. */
+export function productStep(p) {
+  const c = p.course || {};
+  if (c.state === 'live' || c.state === 'partly_live') return { tag: 'Live', color: 'green', text: `${c.published} of ${c.modules} modules live` };
+  if (c.state === 'building') return { tag: 'Build', color: 'blue', text: `${c.modules} modules planned` };
+  return { tag: 'Add', color: 'default', text: 'No course yet' };
+}
+
 const emptyToNull = (v) => (v === '' || v === undefined ? null : v);
 const day = (v) => dayjs(v).format('DD MMM YYYY');
 
@@ -252,7 +260,7 @@ export default function ProductList() {
           style={{ maxWidth: 320 }}
           aria-label="Search products"
         />
-        {canAdd && <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add new product</Button>}
+        {canAdd && <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add a product</Button>}
       </div>
       <Table
         rowKey="id"
@@ -285,30 +293,42 @@ export default function ProductList() {
               </Space>
             ),
           },
-          { title: 'Assigned companies and date', width: 250, render: (_, p) => <CompanyList companies={p.companies} /> },
           {
-            title: 'Status',
-            width: 120,
-            render: (_, p) => (p.status === 'published'
-              ? <Tooltip title="Listed on the sign-up page"><Tag color="green">Published</Tag></Tooltip>
-              : <Tag>Draft</Tag>),
-          },
-          {
-            title: 'Course',
-            width: 160,
+            title: 'Step',
+            width: 230,
             render: (_, p) => {
-              const s = COURSE_STATE[p.course.state];
+              const step = productStep(p);
               return (
-                <Space direction="vertical" size={0}>
-                  <Tag color={s.color}>{s.text}</Tag>
-                  {p.course.modules > 0 && (
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>{p.course.published} of {p.course.modules} modules published</Typography.Text>
-                  )}
+                <Space size={8} wrap>
+                  <Tag color={step.color} className="mw-round-tag">{step.tag}</Tag>
+                  <span>{step.text}</span>
                 </Space>
               );
             },
           },
+          {
+            title: 'Companies',
+            width: 240,
+            render: (_, p) => (
+              <Space size={[6, 6]} wrap>
+                {p.companies.map((c) => (
+                  <Tooltip key={c.id} title={`${c.owner ? 'Owner · ' : 'Assigned '}${day(c.assigned_at)}`}>
+                    <Tag className="mw-round-tag" color={c.owner ? 'purple' : 'default'}>{c.name}{c.owner ? ' (owner)' : ''}</Tag>
+                  </Tooltip>
+                ))}
+              </Space>
+            ),
+          },
+          {
+            title: 'On sign-up page',
+            width: 130,
+            responsive: ['lg'],
+            render: (_, p) => (p.status === 'published'
+              ? <Tooltip title="Listed on the sign-up page"><Tag color="green" className="mw-round-tag">Listed</Tag></Tooltip>
+              : <Tag className="mw-round-tag">Not listed</Tag>),
+          },
           { title: 'Added', dataIndex: 'created_at', width: 120, render: day, responsive: ['xl'] },
+          { title: '', width: 90, align: 'right', render: (_, p) => p.canEdit && <Button shape="round" onClick={(e) => { e.stopPropagation(); open(p); }}>Open</Button> },
         ]}
       />
       {canAdd && <NewProductDrawer open={adding} onClose={() => setAdding(false)} />}

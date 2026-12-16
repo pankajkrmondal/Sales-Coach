@@ -157,10 +157,6 @@ function RoleplaySettings({ productId, program }) {
           <Typography.Text type="secondary">(1 for the pilot, 2 for full rollout)</Typography.Text>
         </Space>
         <Space>
-          <Switch checked={s.practice_requires_course !== false} loading={update.isPending} onChange={(v) => update.mutate({ practice_requires_course: v })} />
-          <Typography.Text>Practice opens only after every module is complete</Typography.Text>
-        </Space>
-        <Space>
           <Switch checked={s.scoring_confirmed === true} loading={update.isPending} onChange={(v) => update.mutate({ scoring_confirmed: v })} />
           <Typography.Text>Scoring confirmed by a sales lead</Typography.Text>
           <Typography.Text type="secondary">(off: new certificates are marked "Pilot")</Typography.Text>

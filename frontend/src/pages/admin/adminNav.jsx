@@ -5,12 +5,13 @@
  * review, website updates, certificates) lives on its product page (doc 15, Phase 4).
  */
 import {
-  ApartmentOutlined, AppstoreOutlined, BankOutlined, DollarOutlined, ShoppingOutlined, TeamOutlined, UserAddOutlined,
+  ApartmentOutlined, BankOutlined, HomeOutlined, DollarOutlined, SettingOutlined, ShoppingOutlined, TeamOutlined, UserAddOutlined,
 } from '@ant-design/icons';
 import { ADMIN_ROLES, ORG_ADMIN_ROLES, ROLES } from '../../constants/roles.js';
 import { CompaniesPanel, TeamsPanel, UsersPanel } from './UserAdmin.jsx';
 import ProductList from './ProductList.jsx';
 import { CostPanel, PendingUsersPanel } from './AdminPanels.jsx';
+import SettingsPage from './SettingsPage.jsx';
 
 const SUPER = [ROLES.SUPER_ADMIN];
 
@@ -19,26 +20,20 @@ export const ADMIN_GROUPS = [
     key: 'overview',
     label: 'Overview',
     items: [
-      { key: 'dashboard', path: '/admin', icon: <AppstoreOutlined />, label: 'Dashboard', roles: ADMIN_ROLES },
+      { key: 'dashboard', path: '/admin', icon: <HomeOutlined />, label: 'Home', roles: ADMIN_ROLES },
     ],
   },
   {
-    key: 'content',
-    label: 'Products',
+    key: 'manage',
+    label: 'Manage',
     items: [
       {
         key: 'products', path: '/admin/products', icon: <ShoppingOutlined />, label: 'Products', roles: ADMIN_ROLES,
         description: 'Every product, the companies it is assigned to, and its course. Open one to set up its sources and run the onboarding steps.',
         render: () => <ProductList />,
       },
-    ],
-  },
-  {
-    key: 'people',
-    label: 'People',
-    items: [
       {
-        key: 'users', path: '/admin/users', icon: <TeamOutlined />, label: 'Users', roles: ORG_ADMIN_ROLES,
+        key: 'users', path: '/admin/users', icon: <TeamOutlined />, label: 'People', roles: ORG_ADMIN_ROLES,
         description: 'Create, edit and disable users, set roles and reset passwords.',
         render: () => <UsersPanel />,
       },
@@ -60,13 +55,18 @@ export const ADMIN_GROUPS = [
     ],
   },
   {
-    key: 'platform',
-    label: 'Platform',
+    key: 'system',
+    label: 'System',
     items: [
       {
         key: 'ai-cost', path: '/admin/ai-cost', icon: <DollarOutlined />, label: 'AI cost', roles: SUPER,
         description: 'AI spend against the caps, and by company, product, route and model for any dates.',
         render: () => <CostPanel />,
+      },
+      {
+        key: 'settings', path: '/admin/settings', icon: <SettingOutlined />, label: 'Settings', roles: SUPER,
+        description: 'The limits that keep AI spend under control, the rules new products start with, and the parts marked Beta.',
+        render: () => <SettingsPage />,
       },
     ],
   },

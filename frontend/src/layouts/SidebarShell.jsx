@@ -1,48 +1,49 @@
-import { useRef, useState } from 'react';
-import { Avatar, Button, Dropdown, Layout, Menu } from 'antd';
-import { useNavigate } from 'react-router-dom';
-import { KeyOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, SettingOutlined, UserOutlined } from '@ant-design/icons';
+import { useEffect, useState } from 'react';
+import { Button, Dropdown, Layout, Menu } from 'antd';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { BgColorsOutlined, KeyOutlined, LogoutOutlined, MenuOutlined, SettingOutlined, UserOutlined } from '@ant-design/icons';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { roleLabel } from '../constants/roles.js';
 import { Brand, BrandMark } from '../components/ui.jsx';
-import ThemeToggle from '../components/ThemeToggle.jsx';
 import ChangePasswordModal from '../components/ChangePasswordModal.jsx';
 
-const COLLAPSED_KEY = 'sc.sidebarCollapsed';
+const THEMES = [
+  { key: 'skyline', label: 'Skyline' },
+  { key: 'light', label: 'Light' },
+  { key: 'dark', label: 'Dark' },
+];
+
+const initials = (name = '') => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
 
 /**
- * The app frame shared by the learner portal and the Admin Panel, laid out like the
- * ATS (Sachin, 8 Dec review): a left sidebar that collapses to an icon rail, and a
- * slim top bar with the page title, page-specific controls and the user menu.
+ * The TrainIQ app frame shared by the learner portal and the Admin Panel: a left
+ * sidebar with the brand, a context pill (the course, or the company in view), the
+ * grouped menu and the signed-in user at the foot. Wide screens have no top bar; below
+ * the lg breakpoint a slim bar with a menu button opens the sidebar over the page.
  *
- *   items        AntD Menu items (keys are what onSelect receives)
+ *   items        AntD Menu items (keys are what onSelect receives); groups allowed
  *   selectedKey  the highlighted item
  *   onSelect     called with an item's key
- *   title        page title in the top bar
- *   brandSub     line under "Sales Coach" in the sidebar
- *   topbarExtra  controls before the user menu (portal switch, product picker…)
+ *   title        page name, shown in the slim bar on small screens
+ *   context      { icon, label } pill under the brand
+ *   footer       extra controls above the user card (portal switch, approval note…)
  *   className    extra class on the outer frame (e.g. to tint the Admin Panel)
  */
-export default function SidebarShell({ items, selectedKey, onSelect, title, brandSub, topbarExtra, className = '', children }) {
+export default function SidebarShell({ items, selectedKey, onSelect, title, context, footer, className = '', children }) {
   const { user, logout } = useAuth();
-  const { isDark } = useTheme();
+  const { isDark, mode, setTheme } = useTheme();
   const navigate = useNavigate();
+  const location = useLocation();
   const [pwOpen, setPwOpen] = useState(false);
+  const [narrow, setNarrow] = useState(false);
+  const [open, setOpen] = useState(false);
 
-  // The user's own choice is kept for wide screens; a narrow screen folds the
-  // sidebar without overwriting that choice, and widening restores it.
-  const storedCollapsed = () => localStorage.getItem(COLLAPSED_KEY) === 'true';
-  const [collapsed, setCollapsedState] = useState(storedCollapsed);
-  const narrow = useRef(false);
-  const setCollapsed = (value) => {
-    setCollapsedState(value);
-    if (!narrow.current) localStorage.setItem(COLLAPSED_KEY, String(value));
-  };
-  const onBreakpoint = (broken) => {
-    narrow.current = broken;
-    setCollapsedState(broken || storedCollapsed());
-  };
+
+  // A new page closes the sidebar on small screens and starts at the top
+  useEffect(() => {
+    setOpen(false);
+  }, [location.pathname]);
 
   const userMenu = {
     items: [
@@ -52,16 +53,22 @@ export default function SidebarShell({ items, selectedKey, onSelect, title, bran
         label: (
           <div className="mw-user-head">
             <div className="mw-user-name">{user.name}</div>
-            <div className="mw-user-role">{roleLabel(user.role)}</div>
-            <div className="mw-user-email">{user.email}{user.organization?.name ? ` · ${user.organization.name}` : ''}</div>
+            <div className="mw-user-email">{user.email}</div>
           </div>
         ),
       },
       { type: 'divider' },
+      {
+        key: 'theme',
+        icon: <BgColorsOutlined />,
+        label: 'Theme',
+        children: THEMES.map((t) => ({ key: `theme:${t.key}`, label: t.key === mode ? `${t.label} ✓` : t.label })),
+      },
       { key: 'password', icon: <KeyOutlined />, label: 'Change password' },
       { key: 'logout', icon: <LogoutOutlined />, label: 'Log out', danger: true },
     ],
     onClick: ({ key }) => {
+      if (key.startsWith('theme:')) setTheme(key.slice(6));
       if (key === 'password') setPwOpen(true);
       if (key === 'logout') {
         logout();
@@ -70,43 +77,58 @@ export default function SidebarShell({ items, selectedKey, onSelect, title, bran
     },
   };
 
+  const org = user.organization?.name;
   return (
     <Layout className={`mw-glow ${className}`} style={{ minHeight: '100vh', background: 'var(--mw-canvas)' }}>
+      {narrow && open && <div className="mw-side-scrim" onClick={() => setOpen(false)} aria-hidden="true" />}
       <Layout.Sider
-        className="mw-sider"
+        className={`mw-sider${narrow ? ' narrow' : ''}${narrow && open ? ' open' : ''}`}
         theme={isDark ? 'dark' : 'light'}
         width={248}
-        collapsedWidth={72}
-        collapsible
-        collapsed={collapsed}
+        collapsedWidth={0}
+        collapsed={narrow && !open}
         trigger={null}
         breakpoint="lg"
-        onBreakpoint={onBreakpoint}
+        onBreakpoint={(broken) => { setNarrow(broken); setOpen(false); }}
       >
-        <div className={`mw-sider-brand${collapsed ? ' collapsed' : ''}`}>
-          {collapsed ? <BrandMark size={30} /> : <Brand to="/" sub={brandSub} />}
+        <div className="mw-side">
+          <div className="mw-sider-brand"><Brand to="/" /></div>
+          {context?.label && (
+            <div className="mw-side-context" title={context.label}>
+              {context.icon}
+              <span>{context.label}</span>
+            </div>
+          )}
+          <Menu mode="inline" selectedKeys={[selectedKey]} items={items} onClick={({ key }) => onSelect(key)} />
+          <div className="mw-side-foot">
+            {footer}
+            <Dropdown menu={userMenu} trigger={['click']} placement="topLeft">
+              <button type="button" className="mw-side-user" aria-label={`${user.name}: account menu`}>
+                <span className="mw-side-user-avatar">{initials(user.name)}</span>
+                <span className="mw-side-user-text">
+                  <b>{user.name}</b>
+                  <span>{roleLabel(user.role)}{org ? ` · ${org}` : ''}</span>
+                </span>
+                <SettingOutlined className="mw-side-user-gear" />
+              </button>
+            </Dropdown>
+          </div>
         </div>
-        <Menu mode="inline" selectedKeys={[selectedKey]} items={items} onClick={({ key }) => onSelect(key)} />
       </Layout.Sider>
 
       <Layout style={{ background: 'transparent', minWidth: 0 }}>
-        <header className="mw-topbar">
-          <Button
-            type="text"
-            aria-label={collapsed ? 'Show the menu' : 'Fold the menu'}
-            icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-            onClick={() => setCollapsed(!collapsed)}
-            style={{ width: 36, height: 36, fontSize: 16 }}
-          />
-          <div className="mw-topbar-title">{title}</div>
-          <ThemeToggle />
-          {topbarExtra}
-          <Dropdown menu={userMenu} trigger={['click']} placement="bottomRight">
-            <button type="button" className="mw-avatar-btn" aria-label={`${user.name}: account menu`} title={user.name}>
-              <Avatar size={36} icon={<UserOutlined />} style={{ background: 'var(--mw-grad-primary)' }} />
-            </button>
-          </Dropdown>
-        </header>
+        {narrow && (
+          <header className="mw-topbar">
+            <Button type="text" aria-label="Open the menu" icon={<MenuOutlined />} onClick={() => setOpen(true)} style={{ width: 36, height: 36, fontSize: 16 }} />
+            <BrandMark size={28} />
+            <div className="mw-topbar-title">{title}</div>
+            <Dropdown menu={userMenu} trigger={['click']} placement="bottomRight">
+              <button type="button" className="mw-avatar-btn" aria-label={`${user.name}: account menu`}>
+                <span className="mw-side-user-avatar">{initials(user.name) || <UserOutlined />}</span>
+              </button>
+            </Dropdown>
+          </header>
+        )}
         <main className="mw-content">{children}</main>
       </Layout>
       <ChangePasswordModal open={pwOpen} onClose={() => setPwOpen(false)} />
@@ -114,7 +136,7 @@ export default function SidebarShell({ items, selectedKey, onSelect, title, bran
   );
 }
 
-/** Admin glyph from the ATS: a person with a small gear badge. */
+/** Admin glyph: a person with a small gear badge. */
 export function AdminPortalIcon() {
   return (
     <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', lineHeight: 0 }}>
@@ -124,12 +146,12 @@ export function AdminPortalIcon() {
   );
 }
 
-/** Top-bar button that switches between the learner portal and the Admin Panel. */
+/** Sidebar-foot button that switches between the learner portal and the Admin Panel. */
 export function PortalSwitch({ icon, label, to }) {
   const navigate = useNavigate();
   return (
-    <Button className="mw-top-btn" type="text" icon={icon} aria-label={label} title={label} onClick={() => navigate(to)}>
-      <span className="mw-btn-label">{label}</span>
+    <Button className="mw-side-switch" block icon={icon} onClick={() => navigate(to)}>
+      {label}
     </Button>
   );
 }

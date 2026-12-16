@@ -21,6 +21,7 @@
  * STALE_PENDING_MS (server restarted) can be started again.
  */
 import prisma from '../../config/database.js';
+import config from '../../config/index.js';
 import logger from '../../config/logger.js';
 import { callAI } from '../../ai/gateway.js';
 import { embedTexts } from '../../ai/embeddings.js';
@@ -284,7 +285,7 @@ async function factChunks(productId, learnerTexts, who = {}) {
 }
 
 /** Builds the scorer's input for a session. Exported for the calibration script. */
-export async function scoringInput({ session, turnCap = 12 }) {
+export async function scoringInput({ session, turnCap = config.limits.roleplayTurnCap }) {
   const { persona } = session;
   const { program } = persona;
   const dimensions = program.rubric_dimensions;

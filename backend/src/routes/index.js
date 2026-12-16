@@ -83,12 +83,14 @@ const contentAdmins = [...signedIn, requireRole(ROLES.PRODUCT_MANAGER, ROLES.COM
 const inProduct = [...contentAdmins, scopeTo('product', 'productId')];
 
 const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+router.get('/admin/overview', ...contentAdmins, validate(z.object({ orgId: z.string().uuid().optional() }), 'query'), admin.overview);
 router.get('/admin/ai/usage', ...superAdmin, validate(z.object({ from: isoDay.optional(), to: isoDay.optional() }), 'query'), admin.aiUsage);
 router.post('/admin/products/:productId/sync', ...inProduct, admin.runSyncNow);
 router.get('/admin/users/pending', ...orgAdmins, admin.pendingUsers);
 router.post('/admin/users/:userId/approve', ...orgAdmins, admin.approveUser);
 router.get('/admin/content-updates', ...contentAdmins, validate(z.object({ status: z.enum(['pending', 'approved', 'rejected', 'superseded']).optional(), productId: z.string().uuid().optional() }), 'query'), admin.contentUpdates);
 router.post('/admin/content-updates/:id/review', ...contentAdmins, scopeTo('contentUpdate'), validate(z.object({ decision: z.enum(['approved', 'rejected']) })), admin.reviewContentUpdate);
+router.get('/admin/settings/overview', ...superAdmin, admin.settingsOverview);
 router.get('/admin/settings/signup', ...superAdmin, admin.signupSettings);
 router.put('/admin/settings/signup', ...superAdmin, validate(z.object({ enabled: z.boolean() })), admin.updateSignupSetting);
 router.patch('/admin/products/:productId/status', ...superAdmin, validate(z.object({ status: z.enum(['draft', 'published']) })), admin.updateProductStatus);
@@ -451,7 +453,11 @@ const personaSpec = z.object({
   team: segmentName.nullish(),
   need: segmentName.nullish(),
 });
-const startRoleplaySchema = z.object({ personaId: z.string().uuid(), mode: z.enum(['practice', 'certification']) });
+const startRoleplaySchema = z.object({
+  personaId: z.string().uuid(),
+  mode: z.enum(['practice', 'certification']),
+  difficulty: z.enum(['easy', 'realistic', 'tough']).default('realistic'),
+});
 const turnSchema = z.object({ text: z.string().trim().min(1, 'Type your message').max(2000, 'Keep each message under 2,000 characters') });
 router.get('/learn/programs/:programId/roleplay', ...learnerAuth, roleplay.hub);
 router.post('/learn/programs/:programId/roleplay/personas', ...learnerAuth, assistantLimiter, validate(personaSpec), roleplay.createPersona);

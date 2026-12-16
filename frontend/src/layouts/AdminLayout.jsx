@@ -1,5 +1,6 @@
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { ReadOutlined } from '@ant-design/icons';
+import { CodeSandboxOutlined, ReadOutlined } from '@ant-design/icons';
+import { ROLES } from '../constants/roles.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { AdminProductProvider } from '../pages/admin/AdminProduct.jsx';
 import { adminGroupsFor, adminItemFor } from '../pages/admin/adminNav.jsx';
@@ -34,8 +35,8 @@ export default function AdminLayout() {
         selectedKey={current?.key}
         onSelect={(key) => pathOf[key] && navigate(pathOf[key])}
         title={current?.label}
-        brandSub="Admin Panel"
-        topbarExtra={<PortalSwitch icon={<ReadOutlined />} label="Learner portal" to="/learn" />}
+        context={{ icon: <CodeSandboxOutlined />, label: user.role === ROLES.SUPER_ADMIN ? 'All companies' : user.organization?.name || 'Your company' }}
+        footer={<PortalSwitch icon={<ReadOutlined />} label="Learner portal" to="/learn" />}
       >
         <Outlet />
       </SidebarShell>
