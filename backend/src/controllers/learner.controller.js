@@ -3,6 +3,7 @@
  * completion, and the streamed Learning Assistant. Every route here runs after
  * authenticate + requireActive, so pending sign-ups cannot use it.
  */
+import { lessonResources } from '../services/learner/moduleResources.js';
 import catchAsync from '../utils/catchAsync.js';
 import logger from '../config/logger.js';
 import config from '../config/index.js';
@@ -26,6 +27,7 @@ export const getProgram = catchAsync(async (req, res) => {
 
 export const getLesson = catchAsync(async (req, res) => {
   const { lesson, module, view } = await progress.openLesson(req.user, req.params.lessonId);
+  const resources = await lessonResources(lesson, view.program.product_id);
   const ordered = view.modules.flatMap((m) => m.lessons.map((l) => ({ ...l, module_id: m.id, unlocked: m.unlocked })));
   const i = ordered.findIndex((l) => l.id === lesson.id);
   res.json({
@@ -37,6 +39,7 @@ export const getLesson = catchAsync(async (req, res) => {
       content_md: lesson.content_md,
       key_points: lesson.key_points,
       source_refs: lesson.source_refs,
+      resources,
       completed: ordered[i]?.completed || false,
     },
     module: {

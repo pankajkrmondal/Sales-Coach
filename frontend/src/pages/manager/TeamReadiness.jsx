@@ -5,7 +5,7 @@ import {
 import { DownloadOutlined, ReadOutlined, RiseOutlined, SafetyCertificateOutlined, TeamOutlined } from '@ant-design/icons';
 import { PageHeader, StatTile } from '../../components/ui.jsx';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import dayjs from 'dayjs';
 import api, { errorMessage } from '../../services/api.js';
 import { BAND, DimensionRow, scoreColor } from '../../components/Scorecard.jsx';
@@ -54,7 +54,7 @@ function LearnerDrawer({ programId, learnerId, onClose }) {
             />
           )}
           <Card size="small" title="Readiness" style={{ marginBottom: 16 }}>
-            {r.overall === null ? <Empty description="No scored calls yet" /> : (
+            {r.overall === null ? <Empty description="No scored chats yet" /> : (
               <>
                 <Space style={{ marginBottom: 12 }}>
                   <Typography.Title level={3} style={{ margin: 0 }}>{r.overall}%</Typography.Title>
@@ -68,13 +68,13 @@ function LearnerDrawer({ programId, learnerId, onClose }) {
               </>
             )}
           </Card>
-          <Card size="small" title="Calls">
+          <Card size="small" title="Chats">
             <Table
               size="small"
               rowKey="id"
               dataSource={data.sessions}
               pagination={false}
-              locale={{ emptyText: 'No calls yet' }}
+              locale={{ emptyText: 'No chats yet' }}
               onRow={(s) => ({ onClick: () => navigate(`/learn/roleplay/${s.id}`), style: { cursor: 'pointer' } })}
               columns={[
                 { title: 'Date', dataIndex: 'started_at', render: (v) => dayjs(v).format('DD MMM HH:mm') },
@@ -83,7 +83,7 @@ function LearnerDrawer({ programId, learnerId, onClose }) {
                 { title: 'Score', dataIndex: 'score', render: (v, s) => (v !== null ? `${v}%` : s.scoring || '–') },
               ]}
             />
-            <Typography.Text type="secondary">Click a call to read the transcript and its scorecard.</Typography.Text>
+            <Typography.Text type="secondary">Click a chat to read the transcript and its scorecard.</Typography.Text>
           </Card>
         </>
       )}
@@ -94,9 +94,11 @@ function LearnerDrawer({ programId, learnerId, onClose }) {
 /** Team readiness (doc 09 step 6.4, doc 02 module 8): progress, six-skill scores, skill gaps, certification. */
 export default function TeamReadiness() {
   const { user } = useAuth();
-  const [programId, setProgramId] = useState(null);
+  // ?program=…&learner=… (from the Admin Panel home) opens that learner's progress
+  const [params] = useSearchParams();
+  const [programId, setProgramId] = useState(() => params.get('program'));
   const [teamId, setTeamId] = useState(null);
-  const [learnerId, setLearnerId] = useState(null);
+  const [learnerId, setLearnerId] = useState(() => params.get('learner'));
   const { data: programs } = useQuery({
     queryKey: ['manager-programs'],
     queryFn: () => api.get('/manager/programs').then((r) => r.data.programs),
@@ -121,7 +123,7 @@ export default function TeamReadiness() {
     { title: 'Learner', dataIndex: 'user', fixed: 'left', width: 200, render: (u) => <div style={{ maxWidth: 200 }}><b>{u.name}</b><br /><Typography.Text type="secondary" ellipsis={{ tooltip: u.email }} style={{ fontSize: 12, maxWidth: 190 }}>{u.email}</Typography.Text></div>, sorter: (a, b) => a.user.name.localeCompare(b.user.name) },
     { title: 'Modules', width: 150, render: (_, r) => <Tooltip title={`${r.modulesComplete} of ${r.modules}`}><Progress percent={r.modules ? Math.round((r.modulesComplete / r.modules) * 100) : 0} size="small" style={{ width: 90 }} /></Tooltip>, sorter: (a, b) => a.modulesComplete - b.modulesComplete },
     { title: 'Quiz avg', dataIndex: 'quizAverage', render: (v) => (v === null ? '–' : `${v}%`) },
-    { title: 'Calls', render: (_, r) => <Tooltip title="practice / certification">{r.practiceCalls} / {r.certificationCalls}</Tooltip> },
+    { title: 'Chats', render: (_, r) => <Tooltip title="practice / certification">{r.practiceCalls} / {r.certificationCalls}</Tooltip> },
     ...(data?.dimensions || []).map((d) => ({
       title: <Tooltip title={d.name}>{SHORT[d.key] || d.name}</Tooltip>,
       key: d.key,
@@ -155,7 +157,7 @@ export default function TeamReadiness() {
         eyebrow="Manager view"
         title="Team"
         accent="readiness"
-        subtitle="Progress, six-skill scores and certification for everyone on your team. Click a learner to see their calls."
+        subtitle="Progress, six-skill scores and certification for everyone on your team. Click a learner to see their chats."
         extra={(programs?.length > 1 || teams?.length > 0) && (
           <Space wrap>
             {teams?.length > 0 && (

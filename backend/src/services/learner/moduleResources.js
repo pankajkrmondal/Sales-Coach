@@ -1,5 +1,7 @@
+import prisma from '../../config/database.js';
+
 /**
- * Helpful links for a module (demo, video, download, pricing, guides). Taken from the pages the
+ * Helpful links for a lesson (demo, video, download, pricing, guides). Taken from the pages the
  * module's lessons were written from, plus the product's own demo and video pages, which help in
  * any module. Classified by address and title, so it costs no AI call and never invents a link.
  */
@@ -48,4 +50,15 @@ export function moduleResources(moduleUrls, productPages) {
     if (out.length > before) wide += 1;
   }
   return out.sort((a, b) => ORDER[a.type] - ORDER[b.type]).slice(0, MAX_LINKS);
+}
+
+/** Links for one lesson: the pages it was written from, then the product's demo and video pages. */
+export async function lessonResources(lesson, productId) {
+  const urls = [...(lesson.source_refs || []).map((r) => r?.url), ...(lesson.plan?.source_urls || [])];
+  const productPages = await prisma.kb_sources.findMany({
+    where: { product_id: productId, status: 'active', url: { startsWith: 'http' } },
+    select: { url: true, title: true },
+    orderBy: { url: 'asc' },
+  });
+  return moduleResources(urls, productPages);
 }

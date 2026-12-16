@@ -7,6 +7,9 @@ import AppError from '../utils/AppError.js';
 import catchAsync from '../utils/catchAsync.js';
 import { reviewContentUpdate as reviewUpdate } from '../services/sync/syncChanges.service.js';
 import { accessibleProductIds } from '../services/users/access.service.js';
+import { adminOverview } from '../services/scoring/overview.service.js';
+import { defaultProgramSettings } from '../config/programDefaults.js';
+import { QUIZ_PASS_MARK } from '../services/quiz/quiz.service.js';
 
 /** AI cost page data: spend today and this month, by route, plus daily spend for the last 14 days (doc 09 step 6.4). */
 export const aiUsage = catchAsync(async (req, res) => {
@@ -228,4 +231,28 @@ export const reviewContentUpdate = catchAsync(async (req, res) => {
     organizationId: req.user.organization_id,
   });
   res.json({ success: true, ...result });
+});
+
+/** Admin Panel home: actions, learners by stage, this week, who may need help. */
+export const overview = catchAsync(async (req, res) => {
+  res.json({ success: true, ...(await adminOverview(req.user, { orgId: req.user.role === 'super_admin' ? req.query.orgId : undefined })) });
+});
+
+/** Settings page (read only): AI limits, per-learner daily limits and the rules new products start with. */
+export const settingsOverview = catchAsync(async (req, res) => {
+  const signup = await prisma.app_settings.findUnique({ where: { key: 'signup_enabled' } });
+  const defaults = defaultProgramSettings('');
+  res.json({
+    success: true,
+    ai: { dailyUsd: config.ai.caps.dailyUsd, monthlyUsd: config.ai.caps.monthlyUsd },
+    limits: config.limits,
+    rules: {
+      quizPassMark: QUIZ_PASS_MARK,
+      strictOrder: defaults.strict_order,
+      overallPassMark: defaults.overall_pass_mark,
+      certRequired: defaults.cert_required_personas,
+      pilotCertificates: true,
+    },
+    signupEnabled: signup ? signup.value === true : config.signup.enabledDefault,
+  });
 });

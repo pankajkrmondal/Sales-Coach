@@ -1,30 +1,39 @@
 import { Tag } from 'antd';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { AppstoreOutlined, PhoneOutlined, ReadOutlined, TeamOutlined, TrophyOutlined } from '@ant-design/icons';
+import { useQuery } from '@tanstack/react-query';
+import {
+  BookOutlined, CheckCircleFilled, CodeSandboxOutlined, HomeOutlined, LockOutlined, MessageOutlined, SafetyCertificateOutlined, TeamOutlined,
+} from '@ant-design/icons';
 import { useAuth } from '../context/AuthContext.jsx';
 import { ProgramProvider, useCurrentProgram } from '../context/ProgramContext.jsx';
 import { ADMIN_ROLES, REVIEW_ROLES } from '../constants/roles.js';
+import api from '../services/api.js';
 import SidebarShell, { AdminPortalIcon, PortalSwitch } from './SidebarShell.jsx';
 
 /** Which sidebar entry an address belongs to. */
 function sectionFor(pathname) {
-  if (pathname === '/learn' || pathname === '/learn/') return 'dashboard';
-  if (/\/roleplay(\/|$)/.test(pathname)) return 'roleplay';
-  if (/\/readiness\/?$/.test(pathname)) return 'readiness';
-  if (pathname.startsWith('/learn')) return 'course';
+  if (pathname === '/learn' || pathname === '/learn/') return 'home';
+  if (/\/roleplay(\/|$)/.test(pathname)) return 'practise';
+  if (/\/readiness\/?$/.test(pathname)) return 'certification';
+  if (pathname.startsWith('/learn')) return 'learn';
   if (pathname.startsWith('/manager')) return 'team';
   return '';
 }
 
-const TITLES = {
-  dashboard: 'Dashboard',
-  course: 'My course',
-  roleplay: 'Roleplay practice',
-  readiness: 'Certificate',
-  team: 'Team readiness',
-};
+const TITLES = { home: 'Home', learn: 'Learn', practise: 'Practise', certification: 'Certification', team: 'Team readiness' };
 
-/** Learner portal: learning, roleplay, readiness and (for managers) the team view. */
+/** Menu label with a mark on the right: a lock while the stage is closed, a tick once it is done. */
+function navLabel(text, mark) {
+  return (
+    <span className="mw-nav-label">
+      <span>{text}</span>
+      {mark === 'locked' && <LockOutlined className="mw-nav-mark" aria-label="locked" />}
+      {mark === 'done' && <CheckCircleFilled className="mw-nav-mark done" aria-label="done" />}
+    </span>
+  );
+}
+
+/** Learner portal: Home, Learn, Practise, Certification and (for managers) the team view. */
 function LearnerShell() {
   const { user } = useAuth();
   const { programId } = useCurrentProgram();
@@ -32,25 +41,37 @@ function LearnerShell() {
   const location = useLocation();
   const section = sectionFor(location.pathname);
 
-  // Course links need a course; they are hidden until the learner has one
+  // Same query as the course pages, so the stage marks follow progress without an extra request
+  const { data: view } = useQuery({
+    queryKey: ['learn-program', programId],
+    queryFn: () => api.get(`/learn/programs/${programId}`).then((r) => r.data),
+    enabled: Boolean(programId),
+  });
+  const totals = view?.totals;
+  const courseDone = !!totals && totals.modules > 0 && totals.modulesComplete === totals.modules;
+  const admin = !!view?.isAdmin;
+
   const paths = {
-    dashboard: '/learn',
-    course: programId && `/learn/programs/${programId}`,
-    roleplay: programId && `/learn/programs/${programId}/roleplay`,
-    readiness: programId && `/learn/programs/${programId}/readiness`,
+    home: '/learn',
+    learn: programId && `/learn/programs/${programId}`,
+    practise: programId && `/learn/programs/${programId}/roleplay`,
+    certification: programId && `/learn/programs/${programId}/readiness`,
     team: '/manager',
   };
-  const items = [
-    { key: 'dashboard', icon: <AppstoreOutlined />, label: 'Dashboard' },
+  const training = [
+    { key: 'home', icon: <HomeOutlined />, label: navLabel('Home') },
     ...(programId
       ? [
-          { key: 'course', icon: <ReadOutlined />, label: 'My course' },
-          { key: 'roleplay', icon: <PhoneOutlined />, label: 'Roleplay practice' },
-          { key: 'readiness', icon: <TrophyOutlined />, label: 'Certificate' },
+          { key: 'learn', icon: <BookOutlined />, label: navLabel('Learn', view && courseDone ? 'done' : null) },
+          { key: 'practise', icon: <MessageOutlined />, label: navLabel('Practise') },
+          { key: 'certification', icon: <SafetyCertificateOutlined />, label: navLabel('Certification', view && !admin && !courseDone ? 'locked' : null) },
         ]
       : []),
+  ];
+  const items = [
+    { key: 'g-training', type: 'group', label: 'Your training', children: training },
     ...(REVIEW_ROLES.includes(user.role)
-      ? [{ type: 'divider' }, { key: 'team', icon: <TeamOutlined />, label: 'Team' }]
+      ? [{ key: 'g-team', type: 'group', label: 'Your team', children: [{ key: 'team', icon: <TeamOutlined />, label: 'Team readiness' }] }]
       : []),
   ];
 
@@ -60,12 +81,13 @@ function LearnerShell() {
       selectedKey={section}
       onSelect={(key) => paths[key] && navigate(paths[key])}
       title={TITLES[section] || ''}
-      topbarExtra={
+      context={view?.program?.name ? { icon: <CodeSandboxOutlined />, label: view.program.name } : null}
+      footer={(
         <>
-          {user.status === 'pending' && <Tag color="orange" style={{ borderRadius: 999 }}>Waiting for approval</Tag>}
+          {user.status === 'pending' && <Tag color="orange" style={{ borderRadius: 999, margin: 0 }}>Waiting for approval</Tag>}
           {ADMIN_ROLES.includes(user.role) && <PortalSwitch icon={<AdminPortalIcon />} label="Admin Panel" to="/admin" />}
         </>
-      }
+      )}
     >
       <Outlet />
     </SidebarShell>

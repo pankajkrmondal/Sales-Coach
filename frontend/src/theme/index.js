@@ -1,5 +1,5 @@
 /**
- * Sales Coach design tokens for Ant Design: light, dark and "Skyline" (the default).
+ * TrainIQ design tokens for Ant Design: light, dark and "Skyline" (the default).
  *
  * Taken from the aapna ATS (ATS-Migration-Local-NEW/frontend/src/theme/themeConfig.js)
  * so both products look like one family: olive primary, warm off-white canvas,

@@ -4,3 +4,12 @@
 # Bundled Windows Redis (redis/): binaries, never touch line endings.
 *.exe binary
 *.dll binary
+
+# Documents and images: binary, never touch line endings (a PDF breaks if its line endings change).
+*.pdf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary

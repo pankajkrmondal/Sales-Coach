@@ -23,7 +23,7 @@ export function DimensionRow({ d, passMark = 80, showRuns = false }) {
         <Typography.Text strong>{d.name}</Typography.Text>
         <Space size={4}>
           {showRuns && d.run_scores?.length > 1 && <Tooltip title="Score of each scoring run (median kept)"><Typography.Text type="secondary">runs {d.run_scores.join(' / ')}</Typography.Text></Tooltip>}
-          {d.roleplay_score !== undefined && <Tooltip title="Roleplay score, blended 50/50 with your quiz average"><Typography.Text type="secondary">call {d.roleplay_score}</Typography.Text></Tooltip>}
+          {d.roleplay_score !== undefined && <Tooltip title="Roleplay score, blended 50/50 with your quiz average"><Typography.Text type="secondary">chat {d.roleplay_score}</Typography.Text></Tooltip>}
           <Typography.Text strong>{d.score}</Typography.Text>
         </Space>
       </Space>
@@ -40,11 +40,11 @@ export function DimensionRow({ d, passMark = 80, showRuns = false }) {
  * correct, the buyer's concerns (practice only) and recommended modules.
  */
 export default function Scorecard({ evaluation, scorable = true, reason, onRetry, retrying = false }) {
-  if (!scorable) return <Alert type="info" showIcon message="No scorecard for this call" description={reason} />;
+  if (!scorable) return <Alert type="info" showIcon message="No scorecard for this chat" description={reason} />;
   if (!evaluation || evaluation.status === 'pending') {
     return (
       <Card>
-        <Space><Spin /> <Typography.Text>Scoring your call on the six skills… this takes up to a minute{evaluation?.mode === 'certification' ? ' (certification calls are scored three times)' : ''}.</Typography.Text></Space>
+        <Space><Spin /> <Typography.Text>Scoring your chat on the six skills… this takes up to a minute{evaluation?.mode === 'certification' ? ' (certification chats are scored three times)' : ''}.</Typography.Text></Space>
       </Card>
     );
   }

@@ -86,6 +86,28 @@ export function pickCandidateObjections(objections, tags, max = MAX_CANDIDATES) 
   return picked.map((o, i) => ({ ...o, ref: `O${i + 1}` }));
 }
 
+/**
+ * Objections a PRACTICE buyer may draw on: the approved library first; when it holds
+ * fewer than MIN_OBJECTIONS, unreviewed library drafts, then the objections written
+ * into the buyer's (approved) segment profiles. Certification buyers never use this.
+ * @param {{ approved: object[], drafts?: object[], profiles?: { id: string, dimension: string, name: string, profile: object }[] }} p
+ * @returns {object[]} items shaped like library rows
+ */
+export function practiceObjectionPool({ approved, drafts = [], profiles = [] }) {
+  if (approved.length >= MIN_OBJECTIONS) return approved;
+  const fromProfiles = profiles.flatMap((p) => (p.profile?.objections || [])
+    .filter((o) => o?.objection?.trim())
+    .map((o, i) => ({
+      id: `segment:${p.id}:${i}`,
+      category: `${p.dimension} ${p.name}`,
+      objection: o.objection,
+      response: o.supported_answer || '',
+      competitor: null,
+      segment_tags: [segmentTag(p.dimension, p.name)],
+    })));
+  return [...approved, ...drafts, ...fromProfiles];
+}
+
 /** Card as stored: hidden objections may carry the snapshot of their library item. */
 export const storedCardSchema = personaCardSchema.extend({
   hidden_objections: z.array(
@@ -207,13 +229,28 @@ export async function buildPersona({ programId, spec: rawSpec, kind, isCertifica
 
   const profiles = await segmentProfiles(product.id, spec);
   const tags = PERSONA_DIMENSIONS.filter((d) => spec[d]).map((d) => segmentTag(d, spec[d]));
-  const library = await prisma.objections.findMany({
+  const objectionSelect = { id: true, category: true, objection: true, response: true, competitor: true, segment_tags: true };
+  let library = await prisma.objections.findMany({
     where: { product_id: product.id, status: 'approved' },
     orderBy: { created_at: 'asc' },
-    select: { id: true, category: true, objection: true, response: true, competitor: true, segment_tags: true },
+    select: objectionSelect,
   });
+  // A learner's practice call should not be blocked on admin review: top up from drafts and segment profiles
+  if (kind === 'practice' && library.length < MIN_OBJECTIONS) {
+    const drafts = await prisma.objections.findMany({
+      where: { product_id: product.id, status: 'draft' },
+      orderBy: { created_at: 'asc' },
+      select: objectionSelect,
+    });
+    library = practiceObjectionPool({ approved: library, drafts, profiles });
+    logger.info('Practice buyer uses unreviewed objections', { productId: product.id, pool: library.length });
+  }
   const candidates = pickCandidateObjections(library, tags);
-  if (candidates.length < MIN_OBJECTIONS) throw new AppError('The objection library needs at least 3 approved items first.', 409);
+  if (candidates.length < MIN_OBJECTIONS) {
+    throw new AppError(kind === 'practice'
+      ? 'This buyer cannot be built yet: the product has no objections to draw on. Ask an admin to build the objection library.'
+      : 'The objection library needs at least 3 approved items first.', 409);
+  }
   const byRef = new Map(candidates.map((c) => [c.ref, c]));
 
   // Separate builds otherwise tend to reuse the same names; learners meet several buyers

@@ -1,28 +1,38 @@
 import { Link } from 'react-router-dom';
-import AapnaLogo from './AapnaLogo.jsx';
 
-/** The official aapna lockup (with the CMMI and Great Place To Work marks), as the ATS uses it. */
+/** Product name, shown in the sidebar, the sign-in pages and the browser tab. */
+export const APP_NAME = 'TrainIQ';
+export const APP_MAKER = 'AAPNA AI';
+
+/** The aapna lockup (with the CMMI and Great Place To Work marks), kept for pages that credit aapna. */
 export const AAPNA_LOGO_URL = 'https://www.aapnainfotech.com/wp-content/uploads/2021/09/aapna-gptw-black.png';
 
-/** The aapna rotor symbol on its own, for the collapsed sidebar rail. */
-export function BrandMark({ size = 30 }) {
-  return <AapnaLogo title="aapna Sales Coach" style={{ width: size, height: size, color: 'var(--mw-ink)', flexShrink: 0 }} />;
+/** TrainIQ app mark: a violet tile with "I" and a speech-bubble "Q" (learning by conversation). */
+export function BrandMark({ size = 36 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 40 40" role="img" aria-label="TrainIQ" style={{ flexShrink: 0, display: 'block' }}>
+      <defs>
+        <linearGradient id="mw-mark-grad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#7d5cf0" />
+          <stop offset="1" stopColor="#4a22c4" />
+        </linearGradient>
+      </defs>
+      <rect width="40" height="40" rx="11" fill="url(#mw-mark-grad)" />
+      <rect x="8" y="11" width="4.2" height="18" rx="2.1" fill="#fff" />
+      <path d="M24.5 10.5c5.2 0 9 3.9 9 9s-3.8 9-9 9c-1.3 0-2.5-.2-3.6-.7l-4.4 1.9 1.3-4.1c-1.4-1.6-2.3-3.7-2.3-6.1 0-5.1 3.8-9 9-9z" fill="none" stroke="#fff" strokeWidth="3" strokeLinejoin="round" />
+      <path d="M21 17.6h7M21 21.4h4.6" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" />
+    </svg>
+  );
 }
 
-/**
- * Site heading, laid out like the ATS sidebar: the aapna logo, a thin divider,
- * then the product label ("SALES COACH"). `sub` adds a second, muted label line
- * (e.g. "Admin Panel"). In dark mode the logo sits on a light chip, as in the ATS,
- * because its certification badges are in colour and cannot be inverted.
- */
-export function Brand({ to = '/', sub }) {
+/** TrainIQ lockup: the mark, "AAPNA AI" above "TrainIQ". `sub` adds a muted line (e.g. "Certificate verification"). */
+export function Brand({ to = '/', sub, size = 36 }) {
   return (
-    <Link to={to} className="mw-brand" aria-label="aapna Sales Coach home">
-      <span className="mw-brand-logo">
-        <img src={AAPNA_LOGO_URL} alt="aapna" />
-      </span>
+    <Link to={to} className="mw-brand" aria-label={`${APP_MAKER} ${APP_NAME} home`}>
+      <BrandMark size={size} />
       <span className="mw-brand-label">
-        <span>Sales Coach</span>
+        <span className="mw-brand-maker">{APP_MAKER}</span>
+        <span className="mw-brand-name">Train<b>IQ</b></span>
         {sub && <span className="mw-brand-sub">{sub}</span>}
       </span>
     </Link>
@@ -93,7 +103,7 @@ export function AuthShell({ children, title, accent, lead, features = [] }) {
             </div>
           )}
         </div>
-        <div className="mw-auth-foot">© {new Date().getFullYear()} Sales Coach</div>
+        <div className="mw-auth-foot">© {new Date().getFullYear()} AAPNA AI TrainIQ</div>
       </aside>
       <main className="mw-auth-main">
         <div className="mw-auth-card">{children}</div>

@@ -31,6 +31,7 @@ import PersonaReview from './PersonaReview.jsx';
 import ContentReview from './ContentReview.jsx';
 import WebsiteUpdates, { CertificatesPanel } from './WebsiteUpdates.jsx';
 import { sectionCounts } from '../../constants/courseSections.js';
+import { productSteps, StepTracker, TrackStrip, usePendingUpdates } from './ProductSteps.jsx';
 
 const usd = (n) => `$${Number(n || 0).toFixed(2)}`;
 const sum = (o) => Object.values(o || {}).reduce((n, v) => n + v, 0);
@@ -148,7 +149,7 @@ function useCourseBuild(setup) {
   } else if (noCredit && canStart) {
     busy = (
       <Typography.Text type="warning">
-        Not enough AI credit to build ({usd(academy.credit.left)} left, {usd(academy.credit.floor)} kept for the ATS). Add OpenRouter credit first.
+        Not enough AI credit to build ({usd(academy.credit.left)} left, {usd(academy.credit.floor)} kept for the Sales Coach). Add OpenRouter credit first.
       </Typography.Text>
     );
   }
@@ -461,6 +462,13 @@ export default function ProductPage() {
 
   const product = setup?.product;
   const course = setup ? COURSE_STATE[courseState(setup.counts.modules)] : null;
+  const { data: updateCounts } = usePendingUpdates(productId);
+  const onStep = (key) => {
+    if (key === 'review') setReviewSub('learning');
+    else if (key === 'keep') setReviewSub('updates');
+    else if (key === 'add') go('sources');
+    else if (tab !== 'overview') go('overview');
+  };
   return (
     <>
       <PageHeader
@@ -482,6 +490,9 @@ export default function ProductPage() {
       ) : isLoading || !setup ? (
         <Card loading />
       ) : (
+        <>
+        <StepTracker steps={productSteps(setup, updateCounts?.pending || 0)} onStep={onStep} />
+        <TrackStrip setup={setup} active={['learning', 'skills'].includes(reviewOpen) ? reviewOpen : null} onOpen={(k) => { if (tab !== 'overview') go('overview'); setReviewSub(k); }} />
         <Tabs
           className="mw-product-tabs"
           activeKey={tab}
@@ -493,6 +504,7 @@ export default function ProductPage() {
             { key: 'settings', label: 'Settings', children: <SettingsTab setup={setup} open={sub} /> },
           ]}
         />
+        </>
       )}
     </>
   );

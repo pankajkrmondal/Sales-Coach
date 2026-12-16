@@ -7,7 +7,6 @@
  * module opens only when the one before it is complete. Admins see every
  * published module unlocked, so they can preview the course.
  */
-import { moduleResources } from './moduleResources.js';
 import prisma from '../../config/database.js';
 import { ROLES } from '../../config/roles.js';
 import AppError from '../../utils/AppError.js';
@@ -88,20 +87,25 @@ export async function programView(user, programId) {
     orderBy: { sort_order: 'asc' },
     select: {
       id: true, sort_order: true, title: true, kind: true, outline: true,
-      lessons: { orderBy: { sort_order: 'asc' }, select: { id: true, sort_order: true, title: true, plan: true } },
+      lessons: { orderBy: { sort_order: 'asc' }, select: { id: true, sort_order: true, title: true } },
     },
-  });
-  const productPages = await prisma.kb_sources.findMany({
-    where: { product_id: program.product_id, status: 'active', url: { startsWith: 'http' } },
-    select: { url: true, title: true },
   });
   const lessonIds = modules.flatMap((m) => m.lessons.map((l) => l.id));
   const moduleIds = modules.map((m) => m.id);
-  const [done, quizRows, passedRows] = await Promise.all([
-    prisma.lesson_progress.findMany({ where: { user_id: user.id, lesson_id: { in: lessonIds } }, select: { lesson_id: true } }),
+  const [done, quizRows, passedRows, quizStats] = await Promise.all([
+    prisma.lesson_progress.findMany({ where: { user_id: user.id, lesson_id: { in: lessonIds } }, select: { lesson_id: true, completed_at: true } }),
     prisma.questions.groupBy({ by: ['module_id'], where: { module_id: { in: moduleIds }, status: 'verified' } }),
     prisma.quiz_attempts.findMany({ where: { user_id: user.id, module_id: { in: moduleIds }, passed: true }, select: { module_id: true }, distinct: ['module_id'] }),
+    // Best score, tries and latest try per module quiz (for the learner's Home)
+    prisma.quiz_attempts.groupBy({
+      by: ['module_id'],
+      where: { user_id: user.id, module_id: { in: moduleIds }, submitted_at: { not: null } },
+      _max: { score: true, submitted_at: true },
+      _count: { _all: true },
+    }),
   ]);
+  const quizBy = new Map(quizStats.map((q) => [q.module_id, q]));
+  const weekAgo = Date.now() - 7 * 24 * 3600 * 1000;
   const completedLessonIds = new Set(done.map((d) => d.lesson_id));
   const states = computeModuleStates(modules, {
     completedLessonIds,
@@ -122,15 +126,20 @@ export async function programView(user, programId) {
       kind: m.kind,
       summary: m.outline?.summary || '',
       objectives: m.outline?.objectives || [],
-      resources: moduleResources(m.lessons.flatMap((l) => l.plan?.source_urls || []), productPages),
       ...states[i],
-      lessons: m.lessons.map(({ plan, ...l }) => ({ ...l, completed: completedLessonIds.has(l.id) })),
+      lessons: m.lessons.map((l) => ({ ...l, completed: completedLessonIds.has(l.id) })),
+      quiz: quizBy.has(m.id) ? {
+        best: quizBy.get(m.id)._max.score === null ? null : Number(quizBy.get(m.id)._max.score),
+        tries: quizBy.get(m.id)._count._all,
+        last: quizBy.get(m.id)._max.submitted_at,
+      } : null,
     })),
     totals: {
       modules: modules.length,
       modulesComplete: states.filter((s) => s.complete).length,
       lessons: lessonIds.length,
       lessonsComplete: completedLessonIds.size,
+      lessonsThisWeek: done.filter((d) => d.completed_at && d.completed_at.getTime() >= weekAgo).length,
     },
   };
 }

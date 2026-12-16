@@ -1,65 +1,79 @@
 import { useState } from 'react';
-import {
-  Alert, App, Breadcrumb, Button, Card, Divider, Empty, List, Progress, Radio, Result, Space, Spin, Table, Tag, Typography,
-} from 'antd';
-import { CheckCircleTwoTone, CloseCircleTwoTone } from '@ant-design/icons';
+import { App, Button, Card, Empty, Progress, Radio, Result, Space, Spin, Tag, Typography } from 'antd';
+import { ArrowRightOutlined, CheckOutlined, CloseOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import dayjs from 'dayjs';
 import api, { errorMessage } from '../../services/api.js';
 import { useRememberProgram } from '../../context/ProgramContext.jsx';
 import { coursePath } from './courseNav.js';
+import CourseTree from './CourseTree.jsx';
 
-function Overview({ data, onStart, starting }) {
-  const navigate = useNavigate();
+function Crumb({ data }) {
   return (
-    <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-      <Typography.Paragraph>
-        {data.quizSize} questions drawn from this module. You need <b>{data.passMark}%</b> to pass and open the next module.
-        Each try gets different questions where possible, and the answer order changes every time.
-      </Typography.Paragraph>
-      {data.passed && <Alert type="success" showIcon message="You have passed this quiz. You can take it again for practice." />}
-      {data.blockedReason && <Alert type="warning" showIcon message={data.blockedReason} />}
-      {data.relearn.length > 0 && (
-        <Card size="small" title="Before your next try, it helps to go through these lessons again">
-          {data.lastWeakConcepts.length > 0 && (
-            <Typography.Paragraph type="secondary">Topics to strengthen: {data.lastWeakConcepts.join(', ')}</Typography.Paragraph>
-          )}
-          <List
-            size="small"
-            dataSource={data.relearn}
-            renderItem={(l) => (
-              <List.Item
-                actions={[<Button key="open" size="small" onClick={() => navigate(`/learn/lessons/${l.id}`)}>Open</Button>]}
-              >
-                {l.reviewed ? <CheckCircleTwoTone twoToneColor="#52c41a" /> : <CloseCircleTwoTone twoToneColor="#faad14" />} {l.title}
-                {l.reviewed && <Tag color="green" style={{ marginLeft: 8 }}>done</Tag>}
-              </List.Item>
-            )}
-          />
-        </Card>
-      )}
-      <Button type="primary" size="large" disabled={!data.canStart} loading={starting} onClick={onStart}>
-        {data.attempts.length ? 'Start a new try' : 'Start the quiz'}
-      </Button>
-      {data.attempts.length > 0 && (
-        <Table
-          size="small"
-          rowKey="id"
-          pagination={false}
-          dataSource={data.attempts}
-          columns={[
-            { title: 'Date', dataIndex: 'submitted_at', render: (v) => dayjs(v).format('DD MMM YYYY HH:mm') },
-            { title: 'Score', dataIndex: 'score', render: (v) => `${v}%` },
-            { title: 'Result', dataIndex: 'passed', render: (p) => <Tag color={p ? 'green' : 'red'}>{p ? 'passed' : 'not yet'}</Tag> },
-          ]}
-        />
-      )}
-    </Space>
+    <div className="mw-learn-crumb">
+      <Link to={coursePath(data.program.id)}>Learn</Link> / Module {data.module.sort_order}: {data.module.title}
+    </div>
   );
 }
 
-function Attempt({ attempt, onSubmit, submitting }) {
+/** Before a try: the rules, the best score so far, lessons to read again, and Start. */
+function Overview({ data, onStart, starting }) {
+  const navigate = useNavigate();
+  const best = data.attempts.length ? Math.max(...data.attempts.map((a) => Number(a.score) || 0)) : null;
+  return (
+    <>
+      <Crumb data={data} />
+      <div className="mw-learn-meta"><span>Module quiz · {data.quizSize} questions</span></div>
+      <h1 className="mw-learn-title">Module {data.module.sort_order} quiz</h1>
+      <p className="mw-learn-lead">
+        {data.quizSize} questions drawn from this module. You need {data.passMark}% to pass and open the next module.
+        Each try gets different questions where possible.
+      </p>
+      <dl className="mw-quiz-facts">
+        <div><dt>Pass mark</dt><dd>{data.passMark}%</dd></div>
+        <div><dt>Questions</dt><dd>{data.quizSize}</dd></div>
+        <div><dt>Your best so far</dt><dd>{best === null ? '–' : `${Math.round(best)}% · ${data.attempts.length} ${data.attempts.length === 1 ? 'try' : 'tries'}`}</dd></div>
+      </dl>
+      {data.passed && <p className="mw-quiz-note">You have passed this quiz. Taking it again does not change your progress.</p>}
+      {data.blockedReason && <p className="mw-quiz-note warn">{data.blockedReason}</p>}
+      {data.relearn.length > 0 && (
+        <div className="mw-quiz-box">
+          <h3>Before your next try</h3>
+          <p>Read these lessons again{data.lastWeakConcepts.length ? ` (topics to strengthen: ${data.lastWeakConcepts.join(', ')})` : ''}:</p>
+          <ul>
+            {data.relearn.map((l) => (
+              <li key={l.id}>
+                <Link to={`/learn/lessons/${l.id}`}>{l.title}</Link>
+                {l.reviewed && <Tag color="green" style={{ marginLeft: 8 }}>read again</Tag>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {data.attempts.length > 0 && (
+        <div className="mw-quiz-tries">
+          <span>Your tries:</span>
+          {data.attempts.map((a) => (
+            <Tag key={a.id} color={a.passed ? 'green' : 'default'}>{dayjs(a.submitted_at).format('D MMM')} · {Math.round(a.score)}%</Tag>
+          ))}
+        </div>
+      )}
+      <div className="mw-learn-foot">
+        <span className="mw-learn-foot-note">Unanswered questions count as wrong.</span>
+        <Space>
+          {!data.canStart && data.relearn[0] && <Button onClick={() => navigate(`/learn/lessons/${data.relearn[0].id}`)}>Read the lessons</Button>}
+          <Button type="primary" size="large" disabled={!data.canStart} loading={starting} onClick={onStart}>
+            {data.attempts.length ? 'Start a new try' : 'Start the quiz'} <ArrowRightOutlined />
+          </Button>
+        </Space>
+      </div>
+    </>
+  );
+}
+
+/** One question at a time. */
+function Attempt({ data, attempt, onSubmit, submitting }) {
   const [answers, setAnswers] = useState({});
   const [step, setStep] = useState(0);
   const total = attempt.questions.length;
@@ -68,96 +82,106 @@ function Attempt({ attempt, onSubmit, submitting }) {
   const chosen = answers[q.id];
   const picked = Number.isInteger(chosen);
   return (
-    <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <Progress percent={Math.round((step / total) * 100)} format={() => `Question ${step + 1} of ${total}`} />
-      <Card key={q.id} title={<Typography.Text strong style={{ whiteSpace: 'normal', fontSize: 16 }}>{step + 1}. {q.stem}</Typography.Text>}>
-        <Radio.Group value={chosen} onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))} style={{ width: '100%' }}>
-          <Space direction="vertical" style={{ width: '100%' }}>
-            {q.options.map((o, k) => (
-              <Radio key={k} value={k} style={{ padding: '8px 12px', border: '1px solid var(--mw-border, #e5e7eb)', borderRadius: 8, width: '100%', whiteSpace: 'normal' }}>{o}</Radio>
-            ))}
-          </Space>
-        </Radio.Group>
-      </Card>
-      <Space>
-        {last ? (
-          <Button
-            type="primary"
-            size="large"
-            disabled={!picked}
-            loading={submitting}
-            onClick={() => onSubmit(Object.fromEntries(attempt.questions.map((x) => [x.id, answers[x.id] ?? null])))}
-          >
-            Finish and see my score
-          </Button>
-        ) : (
-          <Button type="primary" size="large" disabled={!picked} onClick={() => setStep(step + 1)}>Next question</Button>
-        )}
-        {!picked && <Typography.Text type="secondary">Choose an answer to continue.</Typography.Text>}
-      </Space>
-    </Space>
+    <>
+      <Crumb data={data} />
+      <div className="mw-learn-meta"><span>Module {data.module.sort_order} quiz · question {step + 1} of {total}</span></div>
+      <Progress percent={Math.round((step / total) * 100)} showInfo={false} strokeColor="var(--mw-primary)" />
+      <h2 className="mw-quiz-q">{q.stem}</h2>
+      <Radio.Group value={chosen} onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))} style={{ width: '100%' }}>
+        <div className="mw-quiz-options">
+          {q.options.map((o, k) => (
+            <Radio key={k} value={k} className={`mw-quiz-option${chosen === k ? ' on' : ''}`}>{o}</Radio>
+          ))}
+        </div>
+      </Radio.Group>
+      <div className="mw-learn-foot">
+        <span className="mw-learn-foot-note">{picked ? ' ' : 'Choose an answer to continue.'}</span>
+        <Space>
+          {step > 0 && <Button onClick={() => setStep(step - 1)}>Back</Button>}
+          {last ? (
+            <Button
+              type="primary"
+              size="large"
+              disabled={!picked}
+              loading={submitting}
+              onClick={() => onSubmit(Object.fromEntries(attempt.questions.map((x) => [x.id, answers[x.id] ?? null])))}
+            >
+              Finish and see my score <ArrowRightOutlined />
+            </Button>
+          ) : (
+            <Button type="primary" size="large" disabled={!picked} onClick={() => setStep(step + 1)}>Next question <ArrowRightOutlined /></Button>
+          )}
+        </Space>
+      </div>
+    </>
   );
 }
 
-function ResultView({ result, onBack, programId }) {
+/** The result: passed or not yet, what to read again, and every answer reviewed. */
+function ResultView({ data, result, onBack }) {
   const navigate = useNavigate();
+  const n = data.module.sort_order;
   return (
-    <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-      <Result
-        status={result.passed ? 'success' : 'warning'}
-        title={result.passed ? `Passed: ${result.score}%` : `${result.score}%: not yet. You need ${result.passMark}%.`}
-        subTitle={`${result.correct} of ${result.total} correct.${result.passed ? ' The next module is open.' : ''}`}
-        extra={[
-          <Button key="back" onClick={onBack}>Back to the quiz page</Button>,
-          <Button key="course" type="primary" onClick={() => navigate(coursePath(programId))}>Go to the course</Button>,
-        ]}
-      />
+    <>
+      <Crumb data={data} />
+      <div className="mw-learn-meta"><span>Module {n} quiz · your result</span></div>
+      <h1 className="mw-learn-title">{result.passed ? `Passed: ${result.score}%` : `${result.score}%: not yet`}</h1>
+      <div className="mw-quiz-score">
+        <Tag color={result.passed ? 'green' : 'gold'}>{result.passed ? 'Passed' : 'Not passed yet'}</Tag>
+        <span>{result.correct} of {result.total} right · pass mark {result.passMark}%</span>
+      </div>
+      <p className="mw-learn-lead">
+        {result.passed ? `Module ${n} is done. The next module is open.` : `You need ${result.passMark}%. Read the module's lessons again, then take the quiz again.`}
+      </p>
       {!result.passed && result.relearnLessons.length > 0 && (
-        <Alert
-          type="info"
-          showIcon
-          message="Before your next try"
-          description={
-            <>
-              Go through these lessons again and mark each one complete:{' '}
-              {result.relearnLessons.map((l, i) => <span key={l.id}>{i > 0 && ', '}<Link to={`/learn/lessons/${l.id}`}>{l.title}</Link></span>)}.
-              {result.weakConcepts.length > 0 && <> Topics to strengthen: {result.weakConcepts.join(', ')}.</>}
-            </>
-          }
-        />
+        <div className="mw-quiz-box">
+          <h3>Before your next try</h3>
+          <p>Read these lessons again{result.weakConcepts.length ? ` (topics to strengthen: ${result.weakConcepts.join(', ')})` : ''}:</p>
+          <ul>{result.relearnLessons.map((l) => <li key={l.id}><Link to={`/learn/lessons/${l.id}`}>{l.title}</Link></li>)}</ul>
+        </div>
       )}
-      <Divider orientation="left">Review your answers</Divider>
-      {result.results.map((r, i) => (
-        <Card key={r.question_id} size="small" style={{ borderColor: r.correct ? 'var(--mw-good-border)' : 'var(--mw-bad-border)', background: r.correct ? 'var(--mw-good-bg)' : 'var(--mw-bad-bg)' }}>
-          <Typography.Paragraph strong>
-            {r.correct ? <CheckCircleTwoTone twoToneColor="#52c41a" /> : <CloseCircleTwoTone twoToneColor="#ff4d4f" />} {i + 1}. {r.stem}
-          </Typography.Paragraph>
-          <List
-            size="small"
-            split={false}
-            dataSource={r.options}
-            renderItem={(o, k) => (
-              <List.Item style={{ padding: '2px 0' }}>
-                <Typography.Text
-                  type={k === r.correct_index ? 'success' : k === r.chosen_index ? 'danger' : undefined}
-                  strong={k === r.correct_index}
-                >
-                  {k === r.correct_index ? '✓ ' : k === r.chosen_index ? '✗ ' : '   '}{o}
-                </Typography.Text>
-              </List.Item>
+      <h3 className="mw-quiz-review-title">Review your answers</h3>
+      <div className="mw-quiz-review">
+        {result.results.map((r) => (
+          <div key={r.question_id} className={`mw-quiz-answer ${r.correct ? 'right' : 'wrong'}`}>
+            <div className="mw-quiz-answer-q">{r.correct ? <CheckOutlined /> : <CloseOutlined />} {r.stem}</div>
+            <div>Your answer: {r.chosen_index === null ? 'not answered' : r.options[r.chosen_index]}</div>
+            {!r.correct && <div className="mw-quiz-right">Right answer: {r.options[r.correct_index]}</div>}
+            {r.explanation && (
+              <div className="mw-quiz-why">
+                {r.explanation} {r.lesson && <Link to={`/learn/lessons/${r.lesson.id}`}>({r.lesson.title})</Link>}
+              </div>
             )}
-          />
-          {r.chosen_index === null && <Typography.Text type="secondary">Not answered. </Typography.Text>}
-          <Typography.Paragraph type="secondary" style={{ marginTop: 6, marginBottom: 0 }}>
-            {r.explanation} {r.lesson && <Link to={`/learn/lessons/${r.lesson.id}`}>({r.lesson.title})</Link>}
-          </Typography.Paragraph>
-        </Card>
-      ))}
-    </Space>
+          </div>
+        ))}
+      </div>
+      <div className="mw-learn-foot">
+        <span className="mw-learn-foot-note">{result.passed ? 'Your progress is saved.' : 'You can take the quiz again after reading the lessons.'}</span>
+        <Space>
+          <Button onClick={onBack}>Quiz page</Button>
+          {result.passed ? (
+            <Button type="primary" size="large" onClick={() => navigate(coursePath(data.program.id))}>Continue <ArrowRightOutlined /></Button>
+          ) : (
+            <Button type="primary" size="large" onClick={() => navigate(result.relearnLessons[0] ? `/learn/lessons/${result.relearnLessons[0].id}` : coursePath(data.program.id))}>
+              Read module {n} again <ArrowRightOutlined />
+            </Button>
+          )}
+        </Space>
+      </div>
+    </>
   );
 }
 
-/** Module quiz (doc 09 step 4.3): overview → 5 questions → result and relearn. */
+function TreeFor({ programId, moduleId }) {
+  const { data: view } = useQuery({
+    queryKey: ['learn-program', programId],
+    queryFn: () => api.get(`/learn/programs/${programId}`).then((r) => r.data),
+  });
+  if (!view) return <Card loading className="mw-tree" />;
+  return <CourseTree view={view} focusId={moduleId} quizActive />;
+}
+
+/** Module quiz (doc 09 step 4.3): overview, then the questions, then the result and what to relearn. */
 export default function QuizPage() {
   const { moduleId } = useParams();
   const { message } = App.useApp();
@@ -183,34 +207,30 @@ export default function QuizPage() {
       window.scrollTo(0, 0);
       queryClient.invalidateQueries({ queryKey: ['quiz', moduleId] });
       queryClient.invalidateQueries({ queryKey: ['learn-program'] });
+      queryClient.invalidateQueries({ queryKey: ['readiness'] });
     },
     onError: (err) => message.error(errorMessage(err)),
   });
 
   if (isLoading) return <Spin />;
-  if (error) return <Result status="warning" title={errorMessage(error)} extra={<Link to="/learn">Back to the dashboard</Link>} />;
+  if (error) return <Result status="warning" title={errorMessage(error)} extra={<Link to="/learn">Back to Home</Link>} />;
   if (!data) return <Empty />;
 
   return (
-    <>
-      <Breadcrumb
-        style={{ marginBottom: 12 }}
-        items={[
-          { title: <Link to="/learn">Dashboard</Link> },
-          { title: <Link to={coursePath(data.program.id)}>{data.program.name}</Link> },
-          { title: `${data.module.sort_order}. ${data.module.title}` },
-          { title: 'Quiz' },
-        ]}
-      />
-      <Card title={`Quiz: ${data.module.title}`}>
+    <div className="mw-learn">
+      <aside className="mw-learn-side"><TreeFor programId={data.program.id} moduleId={data.module.id} /></aside>
+      <Card className="mw-learn-main" styles={{ body: { padding: '24px 32px 28px' } }}>
         {result ? (
-          <ResultView result={result} onBack={() => setResult(null)} programId={data.program.id} />
+          <ResultView data={data} result={result} onBack={() => setResult(null)} />
         ) : attempt ? (
-          <Attempt attempt={attempt} onSubmit={(a) => submit.mutate(a)} submitting={submit.isPending} />
+          <Attempt data={data} attempt={attempt} onSubmit={(a) => submit.mutate(a)} submitting={submit.isPending} />
         ) : (
           <Overview data={data} onStart={() => start.mutate()} starting={start.isPending} />
         )}
+        {!result && !attempt && !data.canStart && !data.blockedReason && (
+          <Typography.Text type="secondary">Read every lesson of this module to open the quiz.</Typography.Text>
+        )}
       </Card>
-    </>
+    </div>
   );
 }
