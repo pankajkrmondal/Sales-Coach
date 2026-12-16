@@ -107,10 +107,13 @@ test('normaliseSpec and combinationHash: defaults by size, same combination → 
   assert.notEqual(a, combinationHash('p1', { role: 'CEO', industry: 'Insurance', size: 'SMBs' }));
 });
 
-test('roleplayGates: practice is always open; certification opens when every module is complete; admins always', () => {
+test('roleplayGates: practice and certification open when every module is complete; admins always', () => {
   const partial = { modules: 15, modulesComplete: 14 };
   const full = { modules: 15, modulesComplete: 15 };
-  assert.deepEqual(roleplayGates({ totals: partial }), { courseComplete: false, practiceOpen: true, certificationOpen: false, certRequired: 1 });
+  assert.deepEqual(roleplayGates({ totals: partial }), { courseComplete: false, practiceOpen: false, certificationOpen: false, certRequired: 1 });
+  assert.equal(roleplayGates({ totals: full }).practiceOpen, true);
+  assert.equal(roleplayGates({ totals: partial, admin: true }).practiceOpen, true);
+  assert.equal(roleplayGates({ totals: partial, settings: { practice_requires_course: false } }).practiceOpen, true);
   assert.equal(roleplayGates({ totals: full }).certificationOpen, true);
   assert.equal(roleplayGates({ totals: partial, admin: true }).certificationOpen, true);
   assert.equal(roleplayGates({ totals: { modules: 0, modulesComplete: 0 } }).courseComplete, false);

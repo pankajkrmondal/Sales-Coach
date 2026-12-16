@@ -74,6 +74,7 @@ export default function SettingsPage() {
           <Row label="Quiz pass mark" text="A module is finished when its quiz is passed at this mark." value={`${rules.quizPassMark}%`} />
           <Row label="Modules open in order" text="Each module opens when the one before it is finished." value={onOff(rules.strictOrder)} />
           <div className="mw-set-group">Stage 2 · Practise</div>
+          <Row label="Practise needs Learning finished" text="Practise opens once every module is finished." value={onOff(rules.practiceNeedsCourse)} />
           <Row label="Readiness needed" text="The overall score that opens the certification conversation." value={`${rules.overallPassMark}%`} />
           <div className="mw-set-group">Stage 3 · Certification</div>
           <Row label="Certification conversations to pass" value={rules.certRequired} />

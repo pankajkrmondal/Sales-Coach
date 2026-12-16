@@ -207,9 +207,8 @@ function CourseHome({ programId, firstName }) {
               n={2}
               stage={stage}
               icon={<MessageOutlined />}
-              open
               title="Practise"
-              text="Practise with AI buyers until you are ready. You can start any time, even while you learn."
+              text="Practise with AI buyers until you are ready."
               finishes={`Your readiness reaches ${r?.passMark ?? 80}% in practice conversations.`}
               link={{ to: `/learn/programs/${programId}/roleplay`, label: 'Practise' }}
             >
@@ -284,7 +283,7 @@ function CourseHome({ programId, firstName }) {
                 <div className="mw-week-stat">
                   <span className="mw-eyebrow">Modules done</span>
                   <b>{totals.modulesComplete} of {totals.modules}</b>
-                  <span>{courseDone ? 'Learning finished: Certification is open' : `${totals.modules - totals.modulesComplete} to go before Certification opens`}</span>
+                  <span>{courseDone ? 'Learning finished: Practise is open' : `${totals.modules - totals.modulesComplete} to go before Practise opens`}</span>
                 </div>
               </div>
             </Card>

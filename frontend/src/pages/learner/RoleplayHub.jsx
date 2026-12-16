@@ -305,7 +305,7 @@ export default function RoleplayHub() {
 
   const practiceBuyers = [...data.practicePersonas, ...data.myPracticePersonas.filter((p) => !data.practicePersonas.some((x) => x.id === p.id))];
   const practiceLeft = Math.max(0, data.usage.practice.limit - data.usage.practice.used);
-  const practiceBlocked = practiceLeft === 0;
+  const practiceBlocked = !data.practiceOpen || practiceLeft === 0;
   const certFull = data.usage.certification.used >= data.usage.certification.limit;
   const rec = data.recommended;
   const others = practiceBuyers.filter((p) => p.id !== rec?.persona.id);
@@ -317,6 +317,18 @@ export default function RoleplayHub() {
     setBriefRole({ role, index: Math.max(0, index), buyer: found, mode });
   };
   const practise = (p) => openBrief({ roleName: p.role, buyer: p });
+
+  if (!data.practiceOpen && !data.preview) {
+    return (
+      <StageLocked
+        stage="Stage 2 of 3 · Practise"
+        title="Practise opens when Learning is finished"
+        text={`You have finished ${data.totals.modulesComplete} of ${data.totals.modules} modules. Pass the rest of the module quizzes and Practise opens by itself.`}
+        cta="Continue learning"
+        to={`/learn/programs/${programId}`}
+      />
+    );
+  }
 
   return (
     <>
@@ -341,7 +353,7 @@ export default function RoleplayHub() {
           </div>
         )}
       />
-      {practiceLeft === 0 && (
+      {data.practiceOpen && practiceLeft === 0 && (
         <Alert type="warning" showIcon style={{ marginBottom: 16 }} message={`You have used all ${data.usage.practice.limit} practice conversations for today`} description="More open at midnight (IST)." />
       )}
       {data.preview && (

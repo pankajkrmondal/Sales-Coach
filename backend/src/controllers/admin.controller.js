@@ -257,6 +257,7 @@ export const settingsOverview = catchAsync(async (req, res) => {
       strictOrder: defaults.strict_order,
       overallPassMark: defaults.overall_pass_mark,
       certRequired: defaults.cert_required_personas,
+      practiceNeedsCourse: true,
       pilotCertificates: true,
     },
     signupEnabled: signup ? signup.value === true : config.signup.enabledDefault,

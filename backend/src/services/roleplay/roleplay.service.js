@@ -2,8 +2,8 @@
  * Roleplay sessions (doc 09 steps 5.2–5.3, doc 08 section 2).
  *
  * Gates (decided in the plan's learner journey, doc 09 section 10):
- *  - practice is open from the start (no need to finish the course first);
- *    limit per learner per day
+ *  - practice opens when every module is complete (program setting
+ *    practice_requires_course, default true); limit per learner per day
  *  - certification opens when every module is complete; only approved
  *    certification personas; Tier 2; limit per learner per day
  *  - admins can try any persona that is not retired, in either mode; their
@@ -65,10 +65,11 @@ export async function scoreInBackground(sessionId, { force = false } = {}) {
 /** Pure gate rules, unit-tested. */
 export function roleplayGates({ totals, settings = {}, admin = false }) {
   const courseComplete = totals.modules > 0 && totals.modulesComplete === totals.modules;
+  const practiceNeedsCourse = settings.practice_requires_course !== false;
   return {
     courseComplete,
-    // Practice is open from day one, so learners can try a buyer while they learn
-    practiceOpen: true,
+    // Practice opens once every module is complete (admins always; a product can switch the rule off)
+    practiceOpen: admin || !practiceNeedsCourse || courseComplete,
     certificationOpen: admin || courseComplete,
     certRequired: Number(settings.cert_required_personas) || 1,
   };

@@ -50,6 +50,7 @@ function LearnerShell() {
   const totals = view?.totals;
   const courseDone = !!totals && totals.modules > 0 && totals.modulesComplete === totals.modules;
   const admin = !!view?.isAdmin;
+  const practiceOpen = admin || view?.program?.settings?.practice_requires_course === false || courseDone;
 
   const paths = {
     home: '/learn',
@@ -63,7 +64,7 @@ function LearnerShell() {
     ...(programId
       ? [
           { key: 'learn', icon: <BookOutlined />, label: navLabel('Learn', view && courseDone ? 'done' : null) },
-          { key: 'practise', icon: <MessageOutlined />, label: navLabel('Practise') },
+          { key: 'practise', icon: <MessageOutlined />, label: navLabel('Practise', view && !practiceOpen ? 'locked' : null) },
           { key: 'certification', icon: <SafetyCertificateOutlined />, label: navLabel('Certification', view && !admin && !courseDone ? 'locked' : null) },
         ]
       : []),
