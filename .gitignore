@@ -32,3 +32,9 @@ Thumbs.db
 tmp/
 temp/
 scratch/
+
+# Playwright (frontend/e2e): reports, traces and saved sign-ins
+frontend/test-results/
+frontend/playwright-report/
+frontend/e2e/.auth/
+frontend/.env.e2e

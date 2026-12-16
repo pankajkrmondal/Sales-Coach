@@ -2,6 +2,7 @@
  * Background worker process: `npm run worker`.
  * Runs separately from the API so long AI jobs never slow down learners.
  */
+import { draftModule } from '../services/course/tracks.service.js';
 import { Worker } from 'bullmq';
 import config from '../config/index.js';
 import logger from '../config/logger.js';
@@ -9,6 +10,8 @@ import { connectDatabase, disconnectDatabase } from '../config/database.js';
 import { createRedisConnection, disconnectRedis, logRedisStatus } from '../config/redis.js';
 import { QUEUES } from '../queues/index.js';
 import { syncWebsiteSources } from '../services/sync/websiteSync.service.js';
+import prisma from '../config/database.js';
+import { queuePageChange } from '../services/sync/syncChanges.service.js';
 import { indexSource } from '../services/ingestion/indexSource.service.js';
 import { generateCourseOutline } from '../services/course/outline.service.js';
 import { writeLesson, writeModuleLessons } from '../services/course/lesson.service.js';
@@ -17,6 +20,14 @@ import { rewriteRevisionWithAI } from '../services/course/lessonRevision.service
 import { buildModulePool } from '../services/quiz/questionPool.service.js';
 import { runAcademyJob } from '../services/course/academy.service.js';
 import { runOnboardingJob } from '../services/products/onboarding.service.js';
+
+/** A replaced document: propose the change for review (diff, classification, flagged lessons). */
+async function runDocumentChange({ sourceId, oldText }) {
+  const source = await prisma.kb_sources.findUniqueOrThrow({ where: { id: sourceId }, include: { product: true } });
+  const program = await prisma.programs.findFirst({ where: { product_id: source.product_id, type: 'sales' } });
+  const update = await queuePageChange({ product: source.product, program, source, oldText, isNew: false });
+  return { updateId: update.id };
+}
 
 await connectDatabase();
 // BullMQ keeps reconnecting, so the worker picks up jobs as soon as Redis is back.
@@ -39,6 +50,8 @@ async function runGenerateJob(job) {
       return writeLesson({ lessonId: job.data.lessonId, note: job.data.note || '', regenerate: true, force: Boolean(job.data.force), userId });
     case 'lesson-revision':
       return rewriteRevisionWithAI({ revisionId: job.data.revisionId, userId });
+    case 'module-draft':
+      return draftModule({ moduleId: job.data.moduleId, userId });
     case 'academy':
       return runAcademyJob(job);
     default:
@@ -54,7 +67,7 @@ const workers = [
   ),
   new Worker(
     QUEUES.INGEST,
-    async (job) => indexSource(job.data.sourceId),
+    async (job) => (job.name === 'document-change' ? runDocumentChange(job.data) : indexSource(job.data.sourceId)),
     // Low concurrency: embeddings share the Gemini quota with the ATS
     { connection: createRedisConnection('worker:ingest'), prefix: config.redis.prefix, concurrency: 2 },
   ),

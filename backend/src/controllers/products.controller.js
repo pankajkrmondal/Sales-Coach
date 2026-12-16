@@ -9,6 +9,7 @@ import prisma from '../config/database.js';
 import { QUEUES } from '../queues/index.js';
 import { enqueue } from '../queues/enqueue.js';
 import * as admin from '../services/products/productAdmin.service.js';
+import * as goLiveSvc from '../services/products/goLive.service.js';
 import * as docs from '../services/products/documents.service.js';
 import { accessibleProductIds } from '../services/users/access.service.js';
 
@@ -60,7 +61,7 @@ export const getSetup = catchAsync(async (req, res) => {
 });
 
 export const updateProduct = catchAsync(async (req, res) => {
-  await admin.updateProduct(req.params.productId, req.body);
+  await admin.updateProduct(req.params.productId, req.body, req.user);
   res.json({ success: true, ...(await admin.productSetup(req.params.productId)) });
 });
 
@@ -82,7 +83,7 @@ export const listDocuments = catchAsync(async (req, res) => {
 export const uploadDocument = catchAsync(async (req, res) => {
   if (!req.file) throw new AppError('Choose a file to upload.', 400);
   const product = await prisma.products.findUniqueOrThrow({ where: { id: req.params.productId } });
-  const { document, unchanged } = await docs.saveDocument({
+  const { document, unchanged, oldText } = await docs.saveDocument({
     product,
     file: req.file,
     title: typeof req.body?.title === 'string' ? req.body.title.slice(0, 200) : null,
@@ -90,10 +91,26 @@ export const uploadDocument = catchAsync(async (req, res) => {
   });
   let jobId = null;
   // deferIndex=1: the add-product form runs "Read website and documents" next, which indexes it
-  if (!unchanged && req.body?.deferIndex !== '1') jobId = await enqueue(QUEUES.INGEST, 'index-document', { sourceId: document.id }, { attempts: 2 });
+  // A replaced document goes to review as a proposed change; chunks and lessons change only on approval (F-16)
+  if (!unchanged && oldText !== undefined) jobId = await enqueue(QUEUES.INGEST, 'document-change', { sourceId: document.id, oldText }, { attempts: 2 });
+  else if (!unchanged && req.body?.deferIndex !== '1') jobId = await enqueue(QUEUES.INGEST, 'index-document', { sourceId: document.id }, { attempts: 2 });
   res.status(unchanged ? 200 : 201).json({ success: true, document, unchanged, jobId });
 });
 
 export const removeDocument = catchAsync(async (req, res) => {
   res.json({ success: true, ...(await docs.removeDocument(req.params.sourceId)) });
+});
+
+/** F-15: certification rules. Super Admin, or a Company Admin of an assigned company (read only). */
+export const getProgramSettings = catchAsync(async (req, res) => {
+  res.json({ success: true, ...(await goLiveSvc.getProgramSettings(req.user, req.params.productId)) });
+});
+
+export const updateProgramSettings = catchAsync(async (req, res) => {
+  res.json({ success: true, ...(await goLiveSvc.updateProgramSettings(req.user, req.params.productId, req.body)) });
+});
+
+/** F-15: publish, assign companies, enrol their learners, tell the chosen team. Safe to repeat. */
+export const goLiveNow = catchAsync(async (req, res) => {
+  res.json({ success: true, ...(await goLiveSvc.goLive(req.user, req.params.productId, req.body)) });
 });

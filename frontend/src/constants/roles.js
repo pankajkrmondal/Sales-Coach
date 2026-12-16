@@ -35,6 +35,7 @@ export const roleLabel = (role) => ROLE_LABELS[role] || String(role || '').repla
 
 /** Where each role lands after login. */
 export function homePathFor(role) {
+  if (role === ROLES.PRODUCT_MANAGER) return '/admin/classic';
   if (ADMIN_ROLES.includes(role)) return '/admin';
   if (role === ROLES.SALES_MANAGER) return '/manager';
   return '/learn';

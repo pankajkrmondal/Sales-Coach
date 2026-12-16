@@ -1,0 +1,110 @@
+import { defineConfig, devices } from '@playwright/test';
+
+/**
+ * End-to-end checks (docs/super-admin/README.md: every feature closes with its Playwright spec
+ * and a run of the whole suite).
+ *
+ * - Specs live in e2e/. Shared helpers (fonts blocked, console errors collected) are in e2e/fixtures.js.
+ * - Playwright starts Vite on 5174 if it is not running. If `npm run dev` from the repo root is already
+ *   running (Redis + API + worker + web), that server is reused, so specs that need the API work too.
+ * - The local API uses the database shared with staging: specs that write data must stay inside the
+ *   E2E test company (see FEATURES.md, F-01). The smoke specs never call the API.
+ */
+const PORT = 5174;
+
+export default defineConfig({
+  testDir: 'e2e',
+  globalSetup: './e2e/global-setup.js',
+  expect: { timeout: 10_000 },
+  fullyParallel: true,
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 1 : 0,
+  reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
+  outputDir: 'test-results',
+  use: {
+    baseURL: process.env.E2E_BASE_URL || `http://localhost:${PORT}`,
+    viewport: { width: 1440, height: 900 },
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+  },
+  projects: [
+    // smoke: no API, no auth required (prototype and static pages)
+    {
+      name: 'smoke',
+      testMatch: 'e2e/smoke.spec.js',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    // app: authenticated tests with API (super_admin)
+    {
+      name: 'app:super-admin',
+      testMatch: ['e2e/F-01-*.spec.js', 'e2e/F-02-*.spec.js'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        storageState: 'e2e/.auth/super-admin.json',
+      },
+    },
+    // F-15: stubbed API, no backend needed
+    {
+      name: 'f15-stubbed',
+      testMatch: 'e2e/F-15-*.spec.js',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    // F-16: stubbed API, no backend needed
+    {
+      name: 'f16-stubbed',
+      testMatch: 'e2e/F-16-*.spec.js',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    // F-14: stubbed API, no backend needed
+    {
+      name: 'f14-stubbed',
+      testMatch: 'e2e/F-14-*.spec.js',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    // F-17: stubbed API, no backend needed
+    {
+      name: 'f17-stubbed',
+      testMatch: 'e2e/F-17-*.spec.js',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    // app: authenticated tests with API (company_admin)
+    {
+      name: 'app:company-admin',
+      testMatch: 'e2e/F-01-*.spec.js',
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        storageState: 'e2e/.auth/company-admin.json',
+      },
+    },
+    // app: authenticated tests with API (learner1)
+    {
+      name: 'app:learner1',
+      testMatch: 'e2e/F-01-*.spec.js',
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        storageState: 'e2e/.auth/learner1.json',
+      },
+    },
+    // app: authenticated tests with API (learner2)
+    {
+      name: 'app:learner2',
+      testMatch: 'e2e/F-01-*.spec.js',
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        storageState: 'e2e/.auth/learner2.json',
+      },
+    },
+  ],
+  webServer: process.env.E2E_BASE_URL
+    ? undefined
+    : {
+        command: 'npm run dev',
+        url: `http://localhost:${PORT}`,
+        reuseExistingServer: true,
+        timeout: 120_000,
+      },
+});

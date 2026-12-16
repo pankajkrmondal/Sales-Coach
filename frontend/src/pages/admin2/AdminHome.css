@@ -1,0 +1,129 @@
+.admin-home-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  align-items: stretch;
+  margin-bottom: 24px;
+}
+
+.admin-home-card {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 300px;
+  min-width: 280px;
+  border: 1px solid #ECE8FA;
+  border-radius: 8px;
+  background: #FEFDFB;
+  overflow: hidden;
+}
+
+.admin-home-card > h2 {
+  padding: 16px 20px;
+  border-bottom: 1px solid #ECE8FA;
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.admin-home-actions,
+.admin-home-ai {
+  padding: 16px 20px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.admin-home-ai-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 14px;
+  gap: 12px;
+}
+
+.admin-home-progress {
+  height: 4px;
+  background: #E8E3F3;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.admin-home-progress-bar {
+  height: 100%;
+  background: #7C3AED;
+  border-radius: 2px;
+  transition: width 0.3s ease;
+}
+
+.admin-home-table {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #ECE8FA;
+  border-radius: 6px;
+  overflow: hidden;
+  margin: 16px 20px;
+}
+
+.admin-home-table-head {
+  background: #F9F7FB;
+  font-weight: 600;
+  font-size: 12px;
+  color: #666;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.admin-home-table-row {
+  display: grid;
+  grid-template-columns: 1fr 150px 80px;
+  gap: 16px;
+  padding: 12px 16px;
+  border-bottom: 1px solid #ECE8FA;
+  align-items: center;
+  font-size: 14px;
+}
+
+.admin-home-table-row:last-child {
+  border-bottom: none;
+}
+
+.admin-home-table-row.admin-home-table-head {
+  padding: 12px 16px;
+  border-bottom: 2px solid #E8E3F3;
+}
+
+.admin-home-table-row a {
+  color: #120E35;
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.admin-home-table-row a:hover {
+  text-decoration: underline;
+}
+
+.admin-home-table-row .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.tq-select {
+  padding: 8px 12px;
+  border: 1px solid #DCE0E5;
+  border-radius: 6px;
+  font-size: 14px;
+  background: white;
+  color: #120E35;
+  cursor: pointer;
+}
+
+.tq-select:hover {
+  border-color: #C0C4CC;
+}
+
+.tq-select:focus {
+  outline: none;
+  border-color: #7C3AED;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.1);
+}

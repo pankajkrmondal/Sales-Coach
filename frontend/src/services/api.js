@@ -18,7 +18,9 @@ api.interceptors.response.use(
   (error) => {
     if (error.response?.status === 401 && localStorage.getItem(TOKEN_KEY)) {
       localStorage.removeItem(TOKEN_KEY);
-      if (!window.location.pathname.startsWith('/login')) window.location.assign('/login');
+      // The /prototype pages need no sign-in: an old token is cleared but the page stays
+      const path = window.location.pathname;
+      if (!path.startsWith('/login') && !path.startsWith('/prototype')) window.location.assign('/login');
     }
     return Promise.reject(error);
   },

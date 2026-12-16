@@ -1,0 +1,67 @@
+/**
+ * Menu structure per role for the new admin shell.
+ * Ported from prototype ProtoShell.jsx structure, using real role names.
+ */
+
+export function menuFor(role) {
+  if (role === 'super_admin') {
+    return [
+      {
+        label: 'Overview',
+        items: [{ to: '/admin', icon: 'home', label: 'Home', match: (p) => p === '/admin' }],
+      },
+      {
+        label: 'Manage',
+        items: [
+          { to: '/admin/products', icon: 'products', label: 'Products', match: (p) => p.startsWith('/admin/products') },
+          { to: '/admin/people', icon: 'people', label: 'People', match: (p) => p.startsWith('/admin/people') },
+          { to: '/admin/companies', icon: 'companies', label: 'Companies', match: (p) => p.startsWith('/admin/companies') },
+        ],
+      },
+      {
+        label: 'System',
+        items: [
+          { to: '/admin/settings', icon: 'settings', label: 'Settings', match: (p) => p.startsWith('/admin/settings') },
+          { to: '/admin/activity-log', icon: 'activity', label: 'Activity log', match: (p) => p.startsWith('/admin/activity-log') },
+        ],
+      },
+    ];
+  }
+
+  if (role === 'company_admin') {
+    return [
+      {
+        label: 'Overview',
+        items: [{ to: '/admin', icon: 'home', label: 'Home', match: (p) => p === '/admin' }],
+      },
+      {
+        label: 'Manage',
+        items: [
+          { to: '/admin/people', icon: 'people', label: 'People', match: (p) => p.startsWith('/admin/people') },
+          { to: '/learn', icon: 'preview', label: 'Course preview', match: (p) => p.startsWith('/learn') },
+        ],
+      },
+      {
+        label: 'System',
+        items: [
+          { to: '/admin/settings', icon: 'settings', label: 'Settings', match: (p) => p.startsWith('/admin/settings') },
+          { to: '/admin/activity-log', icon: 'activity', label: 'Activity log', match: (p) => p.startsWith('/admin/activity-log') },
+        ],
+      },
+    ];
+  }
+
+  return [];
+}
+
+export function getActiveMenuItem(pathname, role) {
+  const menu = menuFor(role);
+  for (const group of menu) {
+    for (const item of group.items) {
+      if (item.match(pathname)) {
+        return item;
+      }
+    }
+  }
+  return null;
+}

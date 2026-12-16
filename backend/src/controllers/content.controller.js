@@ -7,9 +7,10 @@ import prisma from '../config/database.js';
 import AppError from '../utils/AppError.js';
 import catchAsync from '../utils/catchAsync.js';
 import { objectionHash } from '../services/objections/objectionLibrary.service.js';
+import { orgWhere } from '../services/users/policy.js';
 
-async function productInOrg(productId, orgId) {
-  const product = await prisma.products.findFirst({ where: { id: productId, organization_id: orgId } });
+async function productInOrg(productId, user) {
+  const product = await prisma.products.findFirst({ where: { id: productId, ...orgWhere(user) } });
   if (!product) throw new AppError('Product not found.', 404);
   return product;
 }
@@ -17,7 +18,7 @@ async function productInOrg(productId, orgId) {
 // ── Segment profiles ──────────────────────────────────────────────────
 
 export const listSegments = catchAsync(async (req, res) => {
-  await productInOrg(req.params.productId, req.user.organization_id);
+  await productInOrg(req.params.productId, req.user);
   const segments = await prisma.product_segments.findMany({
     where: { product_id: req.params.productId },
     orderBy: [{ dimension: 'asc' }, { name: 'asc' }],
@@ -27,7 +28,7 @@ export const listSegments = catchAsync(async (req, res) => {
 
 export const approveSegment = catchAsync(async (req, res) => {
   const segment = await prisma.product_segments.findFirst({
-    where: { id: req.params.id, organization_id: req.user.organization_id },
+    where: { id: req.params.id, ...orgWhere(req.user) },
   });
   if (!segment) throw new AppError('Segment not found.', 404);
   if (!segment.profile?.summary) throw new AppError('This segment has no generated profile yet.', 409);
@@ -41,7 +42,7 @@ export const approveSegment = catchAsync(async (req, res) => {
 // ── Objection library ─────────────────────────────────────────────────
 
 export const listObjections = catchAsync(async (req, res) => {
-  await productInOrg(req.params.productId, req.user.organization_id);
+  await productInOrg(req.params.productId, req.user);
   const { status, category, group } = req.validated || {};
   const objections = await prisma.objections.findMany({
     where: {
@@ -58,7 +59,7 @@ export const listObjections = catchAsync(async (req, res) => {
 /** Edits the text or tags of an item. An edited approved item goes back to draft for a fresh approval. */
 export const updateObjection = catchAsync(async (req, res) => {
   const item = await prisma.objections.findFirst({
-    where: { id: req.params.id, organization_id: req.user.organization_id },
+    where: { id: req.params.id, ...orgWhere(req.user) },
   });
   if (!item) throw new AppError('Item not found.', 404);
   const next = { ...item, ...req.body };
@@ -87,7 +88,7 @@ export const updateObjection = catchAsync(async (req, res) => {
 export const reviewObjections = catchAsync(async (req, res) => {
   const { ids, decision } = req.body;
   const result = await prisma.objections.updateMany({
-    where: { id: { in: ids }, organization_id: req.user.organization_id },
+    where: { id: { in: ids }, ...orgWhere(req.user) },
     data: { status: decision, approved_by: req.user.id, approved_at: new Date() },
   });
   res.json({ success: true, updated: result.count });

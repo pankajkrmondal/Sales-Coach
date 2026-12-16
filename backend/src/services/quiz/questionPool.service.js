@@ -72,12 +72,23 @@ export function validateQuestions(questions, { conceptIds, allowedTags }) {
   return { kept, dropped };
 }
 
+/** F-13: new products write and check the quiz before the module is published. */
+export const isQuestionsBeforeLive = (settings) => settings?.questions_before_live === true;
+
+export async function programAllowsEarlyQuestions(programId) {
+  const program = await prisma.programs.findUnique({ where: { id: programId }, select: { settings: true } });
+  return isQuestionsBeforeLive(program?.settings);
+}
+
 async function lessonContext(lessonId) {
   const lesson = await prisma.lessons.findUniqueOrThrow({
     where: { id: lessonId },
     include: { module: { include: { program: { include: { product: true } }, lessons: { select: { id: true } } } } },
   });
-  if (lesson.status !== 'approved') throw new AppError('Questions are written only from approved lessons.', 409);
+  const early = isQuestionsBeforeLive(lesson.module.program.settings) && lesson.module.status !== 'published';
+  if (early ? !lesson.content_md?.trim() : lesson.status !== 'approved') {
+    throw new AppError(early ? 'Questions are written only from lessons that have been written.' : 'Questions are written only from approved lessons.', 409);
+  }
   return lesson;
 }
 
@@ -261,10 +272,13 @@ export function lessonPoolStep(counts = {}, { force = false, perLesson = TARGET_
 export async function buildModulePool({ moduleId, userId = null, force = false, onLesson } = {}) {
   const module = await prisma.modules.findUniqueOrThrow({
     where: { id: moduleId },
-    include: { lessons: { where: { status: 'approved' }, orderBy: { sort_order: 'asc' } } },
+    include: { program: { select: { settings: true } }, lessons: { orderBy: { sort_order: 'asc' } } },
   });
-  if (!module.lessons.length) throw new AppError('This module has no approved lessons.', 409);
-  const perLesson = questionsPerLesson(module.lessons.length);
+  const early = isQuestionsBeforeLive(module.program.settings) && module.status !== 'published';
+  const total = module.lessons.length;
+  module.lessons = module.lessons.filter((l) => (early ? Boolean(l.content_md?.trim()) : l.status === 'approved'));
+  if (!module.lessons.length) throw new AppError(early ? 'This module has no written lessons.' : 'This module has no approved lessons.', 409);
+  const perLesson = questionsPerLesson(early ? total : module.lessons.length);
   let costUsd = 0;
   let failedLessons = 0;
   for (const l of module.lessons) {
@@ -299,7 +313,9 @@ export async function buildModulePool({ moduleId, userId = null, force = false, 
 /** SuperAdmin approves a module's pool: every checked question goes live. */
 export async function approvePool({ moduleId, userId }) {
   const module = await prisma.modules.findUniqueOrThrow({ where: { id: moduleId } });
-  if (module.status !== 'published') throw new AppError('Publish the module before approving its quiz questions.', 409);
+  if (module.status !== 'published' && !(await programAllowsEarlyQuestions(module.program_id))) {
+    throw new AppError('Publish the module before approving its quiz questions.', 409);
+  }
   const r = await prisma.questions.updateMany({
     where: { module_id: moduleId, status: 'checked' },
     data: { status: 'verified', approved_by: userId, approved_at: new Date() },

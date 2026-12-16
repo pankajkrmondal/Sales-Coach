@@ -1,0 +1,10 @@
+import fs from 'node:fs';
+import prisma from '../src/config/database.js';
+import { notifyPlanReady, notifyReviewReady } from '../src/services/course/buildNotify.service.js';
+const org = await prisma.organizations.findUnique({ where: { slug: 'e2e-test-co' } });
+const p = await prisma.programs.findFirst({ where: { organization_id: org.id }, select: { id: true } });
+const u = await prisma.users.findFirst({ where: { organization_id: org.id, role: 'super_admin' }, select: { id: true } });
+console.log('plan ready  ', await notifyPlanReady({ programId: p.id, userId: u.id }));
+console.log('review ready', await notifyReviewReady({ programId: p.id, userId: u.id }));
+console.log('no user     ', await notifyPlanReady({ programId: p.id, userId: null }));
+await prisma.$disconnect();

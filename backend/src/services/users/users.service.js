@@ -5,6 +5,8 @@
  */
 import bcrypt from 'bcryptjs';
 import prisma from '../../config/database.js';
+import config from '../../config/index.js';
+import logger from '../../config/logger.js';
 import {
   ROLE_LABELS, ROLES, TEAM_MANAGER_ROLES, TEAM_MEMBER_ROLES, USER_STATUS,
 } from '../../config/roles.js';
@@ -12,6 +14,8 @@ import AppError from '../../utils/AppError.js';
 import {
   assignableRoles, canManageUser, generatePassword, passwordProblem, programsAvailableTo, rankOf, slugify, userChangeProblem,
 } from './policy.js';
+import { sendEmail } from '../email/email.service.js';
+import { inviteTemplate, resendInviteTemplate } from '../email/templates.js';
 
 const BCRYPT_ROUNDS = 12;
 
@@ -70,14 +74,19 @@ export async function accessOptions(actor, orgId) {
 }
 
 export async function listUsers(actor, { orgId, q, role, status } = {}) {
-  const org = await targetOrganization(actor, orgId);
+  // Super Admin can request 'all' to get users from all organizations
+  const allOrgs = actor.role === ROLES.SUPER_ADMIN && orgId === 'all';
+  const org = allOrgs ? { id: null, name: 'All companies', status: 'active' } : await targetOrganization(actor, orgId);
+
+  const where = {
+    ...(allOrgs ? {} : { organization_id: org.id }),
+    ...(role ? { role } : {}),
+    ...(status === 'invited' ? { last_login_at: null } : status ? { status } : {}),
+    ...(q ? { OR: [{ name: { contains: q, mode: 'insensitive' } }, { email: { contains: q, mode: 'insensitive' } }] } : {}),
+  };
+
   const users = await prisma.users.findMany({
-    where: {
-      organization_id: org.id,
-      ...(role ? { role } : {}),
-      ...(status ? { status } : {}),
-      ...(q ? { OR: [{ name: { contains: q, mode: 'insensitive' } }, { email: { contains: q, mode: 'insensitive' } }] } : {}),
-    },
+    where,
     include: USER_INCLUDE,
     orderBy: [{ name: 'asc' }],
     take: 1000,
@@ -150,6 +159,7 @@ async function validateLinks(orgId, { programIds, productIds, teamIds }) {
 /**
  * Creates an active account. Without a password, one is generated. Returns the
  * starting password once (it is never stored in plain text or shown again).
+ * If sendInvite is true, sends an invitation email after the transaction commits.
  */
 export async function createUser(actor, input) {
   const org = await targetOrganization(actor, input.organizationId);
@@ -182,7 +192,26 @@ export async function createUser(actor, input) {
     return created;
   });
   const full = await prisma.users.findUnique({ where: { id: user.id }, include: USER_INCLUDE });
-  return { user: userView(full), temporaryPassword: password };
+
+  let inviteSent = false;
+  if (input.sendInvite) {
+    try {
+      const template = inviteTemplate({
+        name: input.name.trim(),
+        company: org.name,
+        appName: 'Sales Coach',
+        appUrl: config.cors.frontendUrl,
+        temporaryPassword: password,
+      });
+      await sendEmail({ to: email, subject: template.subject, text: template.text });
+      inviteSent = true;
+    } catch (err) {
+      logger.error('Failed to send invite email', { email, error: err.message });
+      inviteSent = false;
+    }
+  }
+
+  return { user: userView(full), temporaryPassword: password, inviteSent };
 }
 
 async function managedUser(actor, userId) {
@@ -239,6 +268,38 @@ export async function resetPassword(actor, userId) {
   return { temporaryPassword: password };
 }
 
+/** Resend an invitation email to an invited user and generate a new temporary password. */
+export async function resendInvite(actor, userId) {
+  const target = await managedUser(actor, userId);
+  if (!canManageUser(actor, target)) throw new AppError('You cannot change this user.', 403);
+  const org = await prisma.organizations.findUnique({ where: { id: target.organization_id }, select: { id: true, name: true } });
+
+  // Generate and store new password
+  const password = generatePassword();
+  await prisma.users.update({
+    where: { id: target.id },
+    data: { password_hash: await bcrypt.hash(password, BCRYPT_ROUNDS), must_change_password: true },
+  });
+
+  let inviteSent = false;
+  try {
+    const template = resendInviteTemplate({
+      name: target.name,
+      company: org.name,
+      appName: 'Sales Coach',
+      appUrl: config.cors.frontendUrl,
+      temporaryPassword: password,
+    });
+    await sendEmail({ to: target.email, subject: template.subject, text: template.text });
+    inviteSent = true;
+  } catch (err) {
+    logger.error('Failed to send resend-invite email', { email: target.email, error: err.message });
+    inviteSent = false;
+  }
+
+  return { temporaryPassword: password, inviteSent };
+}
+
 /** The signed-in user changes their own password (also ends "must change password"). */
 export async function changeOwnPassword(user, { currentPassword, newPassword }) {
   const stored = await prisma.users.findUnique({ where: { id: user.id } });
@@ -258,14 +319,34 @@ export async function changeOwnPassword(user, { currentPassword, newPassword }) 
 
 function teamView(t) {
   const people = (role) => t.members.filter((m) => m.role === role).map((m) => ({ id: m.user.id, name: m.user.name, email: m.user.email, role: m.user.role, status: m.user.status }));
-  return { id: t.id, name: t.name, description: t.description, created_at: t.created_at, managers: people('manager'), members: people('member') };
+  return {
+    id: t.id,
+    name: t.name,
+    description: t.description,
+    organization_id: t.organization_id,
+    product_id: t.product_id,
+    course_name: t.product?.name,
+    created_at: t.created_at,
+    managers: people('manager'),
+    members: people('member'),
+  };
 }
 
-const TEAM_INCLUDE = { members: { include: { user: { select: { id: true, name: true, email: true, role: true, status: true } } } } };
+const TEAM_INCLUDE = {
+  product: { select: { id: true, name: true } },
+  members: { include: { user: { select: { id: true, name: true, email: true, role: true, status: true } } } },
+};
 
 export async function listTeams(actor, { orgId } = {}) {
-  const org = await targetOrganization(actor, orgId);
-  const teams = await prisma.teams.findMany({ where: { organization_id: org.id }, include: TEAM_INCLUDE, orderBy: { name: 'asc' } });
+  // Super Admin can request 'all' to get teams from all organizations
+  const allOrgs = actor.role === ROLES.SUPER_ADMIN && orgId === 'all';
+  const org = allOrgs ? { id: null, name: 'All companies', status: 'active' } : await targetOrganization(actor, orgId);
+
+  const teams = await prisma.teams.findMany({
+    where: allOrgs ? {} : { organization_id: org.id },
+    include: TEAM_INCLUDE,
+    orderBy: { name: 'asc' }
+  });
   return { organization: org, teams: teams.map(teamView) };
 }
 
@@ -306,8 +387,23 @@ export async function createTeam(actor, input) {
   const name = input.name.trim();
   await teamNameFree(org.id, name);
   await validateTeamPeople(org.id, input);
+
+  // Validate product if provided
+  if (input.productId) {
+    const product = await prisma.products.findFirst({ where: { id: input.productId, organization_id: org.id } });
+    if (!product) throw new AppError('Product not found in this organization.', 404);
+  }
+
   const team = await prisma.$transaction(async (tx) => {
-    const created = await tx.teams.create({ data: { organization_id: org.id, name, description: input.description || null, created_by: actor.id } });
+    const created = await tx.teams.create({
+      data: {
+        organization_id: org.id,
+        product_id: input.productId || null,
+        name,
+        description: input.description || null,
+        created_by: actor.id,
+      },
+    });
     await setTeamPeople(tx, created.id, input);
     return created;
   });

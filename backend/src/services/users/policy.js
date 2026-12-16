@@ -59,9 +59,10 @@ export function userChangeProblem({ actor, target, next, activeSuperAdmins = 0 }
   return null;
 }
 
-/** Product managers act only on products assigned to them; organisation admins on all of their organisation's. */
+/** Product managers act only on products assigned to them; organisation admins on all of their organisation's; super admins on any product. */
 export function canAccessProduct(user, product) {
   if (!user || !product) return false;
+  if (user.role === ROLES.SUPER_ADMIN) return true;
   if (product.organization_id !== user.organization_id) return false;
   if (isOrgAdmin(user)) return true;
   if (user.role === ROLES.PRODUCT_MANAGER) return (user.productIds || []).includes(product.id);
@@ -127,4 +128,23 @@ export function generatePassword(length = 12) {
 /** URL-safe company slug from its name. */
 export function slugify(name) {
   return String(name).toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_-]+/g, '-').slice(0, 100) || 'company';
+}
+
+/**
+ * Prisma where-clause for a user's organization scope. Super Admin gets no filter (all orgs).
+ * Usage: `where: { ...orgWhere(user), other_filter: value }`
+ */
+export function orgWhere(user) {
+  if (!user || user.role === ROLES.SUPER_ADMIN) return {};
+  return { organization_id: user.organization_id };
+}
+
+/**
+ * Prisma where-clause for products a user can access via their organization.
+ * Super Admin gets no filter (all products/orgs). Used for nested product queries.
+ * Usage: `where: { product: { ...productOrgWhere(user), other_filter: value } }`
+ */
+export function productOrgWhere(user) {
+  if (!user || user.role === ROLES.SUPER_ADMIN) return {};
+  return { organization_id: user.organization_id };
 }

@@ -19,14 +19,17 @@ export function isProductAdmin(user, product) {
 }
 
 /**
- * Throws 404 unless every product exists in the user's organisation, and 403 when a
- * product manager is not assigned to one of them.
+ * Throws 404 unless every product exists, and 403 when a product manager is not assigned to
+ * one of them. Super admins may access products in any organisation.
  */
 export async function assertProductAccess(user, productIds) {
   const ids = [...new Set(productIds.filter(Boolean))];
   if (!ids.length) throw new AppError('Not found.', 404);
   const products = await prisma.products.findMany({ where: { id: { in: ids } }, select: { id: true, organization_id: true } });
-  if (products.length !== ids.length || products.some((p) => p.organization_id !== user.organization_id)) {
+  if (products.length !== ids.length) {
+    throw new AppError('Not found.', 404);
+  }
+  if (user.role !== ROLES.SUPER_ADMIN && products.some((p) => p.organization_id !== user.organization_id)) {
     throw new AppError('Not found.', 404);
   }
   if (!products.every((p) => canAccessProduct(user, p))) {
@@ -37,6 +40,10 @@ export async function assertProductAccess(user, productIds) {
 
 /** Products the user may administer, for lists and filters. */
 export async function accessibleProductIds(user) {
+  if (user.role === ROLES.SUPER_ADMIN) {
+    const rows = await prisma.products.findMany({ select: { id: true } });
+    return rows.map((r) => r.id);
+  }
   if (isOrgAdmin(user)) {
     const rows = await prisma.products.findMany({ where: { organization_id: user.organization_id }, select: { id: true } });
     return rows.map((r) => r.id);

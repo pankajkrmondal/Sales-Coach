@@ -1,0 +1,93 @@
+.tq-products-search {
+  margin-bottom: 20px;
+}
+
+.tq-table-link {
+  display: block;
+  text-align: left;
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: inherit;
+  font-size: inherit;
+  color: #120E35;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.tq-table-link:hover .tq-table-link-main {
+  text-decoration: underline;
+}
+
+.tq-table-link-main {
+  display: block;
+  font-weight: 500;
+}
+
+.tq-table-link-detail {
+  display: block;
+  font-size: 0.875rem;
+  color: #5B5773;
+  font-weight: 400;
+  margin-top: 2px;
+}
+
+.tq-table-cell-flex {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tq-tags {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tq-tag {
+  display: inline-block;
+  padding: 4px 8px;
+  background: #F5F5F5;
+  border: 1px solid #DEDEDE;
+  border-radius: 4px;
+  font-size: 0.875rem;
+  color: #120E35;
+}
+
+.tq-muted {
+  color: #5B5773;
+}
+
+.tq-table-action {
+  text-align: right;
+}
+
+.tq-table-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: #120E35;
+  transition: background-color 0.2s;
+}
+
+.tq-table-action-btn:hover {
+  background-color: #F5F5F5;
+}
+
+.tq-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}

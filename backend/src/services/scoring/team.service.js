@@ -10,17 +10,18 @@ import prisma from '../../config/database.js';
 import { ADMIN_ROLES, ROLES } from '../../config/roles.js';
 import AppError from '../../utils/AppError.js';
 import { assertCanReviewLearner, teamMemberIds, visibleTeams } from '../users/access.service.js';
-import { programsAvailableTo } from '../users/policy.js';
+import { programsAvailableTo, orgWhere } from '../users/policy.js';
 import { learnerReadiness, validCertificate } from './certificate.service.js';
 
 /**
  * Programs open to the user's company: owned, or the product assigned to it (doc 15,
- * Phase 3). The learners listed are always the user's own company's.
+ * Phase 3). Super Admin can access any program. The learners listed are always the user's own company's.
  */
 function programScope(user) {
-  return user.role === ROLES.PRODUCT_MANAGER
-    ? { organization_id: user.organization_id, product_id: { in: user.productIds || [] } }
-    : programsAvailableTo(user.organization_id);
+  if (user.role === ROLES.PRODUCT_MANAGER) {
+    return { ...orgWhere(user), product_id: { in: user.productIds || [] } };
+  }
+  return user.role === ROLES.SUPER_ADMIN ? {} : programsAvailableTo(user.organization_id);
 }
 
 export async function managerPrograms(user) {
@@ -64,7 +65,7 @@ export async function teamReadiness(user, programId, { teamId } = {}) {
   const onlyIds = await learnerFilter(user, teamId);
   const learners = await prisma.users.findMany({
     where: {
-      organization_id: user.organization_id,
+      ...orgWhere(user),
       role: { notIn: ADMIN_ROLES },
       enrollments: { some: { program_id: programId } },
       ...(onlyIds ? { id: { in: onlyIds } } : {}),
@@ -123,7 +124,7 @@ export async function teamReadiness(user, programId, { teamId } = {}) {
 export async function learnerDetail(user, programId, learnerId) {
   const program = await programInOrg(user, programId);
   const learner = await prisma.users.findFirst({
-    where: { id: learnerId, organization_id: user.organization_id },
+    where: { id: learnerId, ...orgWhere(user) },
     select: { id: true, name: true, email: true, role: true, organization_id: true },
   });
   if (!learner) throw new AppError('Learner not found.', 404);

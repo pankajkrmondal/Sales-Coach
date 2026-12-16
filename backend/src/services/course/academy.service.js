@@ -24,7 +24,8 @@ import { QUEUES } from '../../queues/index.js';
 import { generateCourseOutline } from './outline.service.js';
 import { writeLesson } from './lesson.service.js';
 import { mapModuleChunks } from './courseState.service.js';
-import { buildModulePool, lessonPoolStep, questionsPerLesson } from '../quiz/questionPool.service.js';
+import { buildModulePool, isQuestionsBeforeLive, lessonPoolStep, questionsPerLesson } from '../quiz/questionPool.service.js';
+import { notifyPlanReady, notifyReviewReady } from './buildNotify.service.js';
 import { isStepBusy, setStepState } from '../products/onboarding.service.js';
 
 export const ACADEMY_STEP = 'academy';
@@ -40,8 +41,10 @@ const MAX_ERRORS_IN_A_ROW = 5;
  * @param {{ id: string, title: string, sort_order: number, status: string,
  *           lessons: { id: string, title: string, status: string, has_text: boolean }[] }[]} p.modules
  * @param {Record<string, Record<string, number>>} [p.questionCounts] lessonId → { status: count }
+ * @param {boolean} [p.questionsBeforeLive] F-13: questions are written from lessons that have text,
+ *   before the module is published, so the module reaches review with its quiz
  */
-export function planAcademy({ modules, questionCounts = {} }) {
+export function planAcademy({ modules, questionCounts = {}, questionsBeforeLive = false }) {
   const todo = { outline: false, lessons: [], pools: [] };
   const waiting = { outline: 0, lessons: 0, publish: [], questions: 0, flagged: 0 };
 
@@ -57,6 +60,19 @@ export function planAcademy({ modules, questionCounts = {} }) {
       for (const l of lessons) {
         if (l.status !== 'approved' && !l.has_text) todo.lessons.push({ moduleId: m.id, lessonId: l.id, module: m.sort_order, title: l.title });
         else if (l.status === 'draft') waiting.lessons += 1;
+      }
+      if (questionsBeforeLive) {
+        // Questions come from written lessons, so they are planned only for lessons that have text now.
+        // A run that writes lessons plans again afterwards for the pools.
+        const written = lessons.filter((l) => l.has_text);
+        const perLesson = questionsPerLesson(lessons.length);
+        for (const l of written) {
+          const counts = questionCounts[l.id] || {};
+          const step = lessonPoolStep(counts, { perLesson });
+          if (step !== 'skip') todo.pools.push({ moduleId: m.id, lessonId: l.id, module: m.sort_order, title: l.title, step });
+          waiting.questions += counts.checked || 0;
+          waiting.flagged += counts.flagged || 0;
+        }
       }
       if (lessons.length && lessons.every((l) => l.status === 'approved')) waiting.publish.push({ moduleId: m.id, module: m.sort_order, title: m.title });
       continue;
@@ -97,6 +113,8 @@ export function planAcademy({ modules, questionCounts = {} }) {
 
 /** Modules, lessons and question counts of a program, in the shape planAcademy reads. */
 async function snapshot(programId) {
+  const program = await prisma.programs.findUnique({ where: { id: programId }, select: { settings: true } });
+  const questionsBeforeLive = isQuestionsBeforeLive(program?.settings);
   const modules = await prisma.modules.findMany({
     where: { program_id: programId },
     orderBy: { sort_order: 'asc' },
@@ -124,6 +142,7 @@ async function snapshot(programId) {
       lessons: m.lessons.map(({ content_md: text, ...l }) => ({ ...l, has_text: Boolean(text?.trim()) })),
     })),
     questionCounts,
+    questionsBeforeLive,
   };
 }
 
@@ -250,6 +269,7 @@ export async function runAcademyJob(job) {
       result.outline = { modules: r.modules, lessons: r.lessons, warnings: r.warnings.length };
       result.costUsd += r.costUsd || 0;
       progress = { ...progress, done: 1 };
+      await notifyPlanReady({ programId, userId });
       return finish('done', { stop_reason: 'Outline written: approve it in the course below, then build again.' }).then(() => result);
     }
 
@@ -278,8 +298,11 @@ export async function runAcademyJob(job) {
     progress = { ...progress, done: lessons.length };
 
     // 3. Question pools of published modules (written and checked; approval stays with a person).
-    const moduleIds = [...new Set(plan.todo.pools.map((p) => p.moduleId))];
-    const pools = plan.todo.pools;
+    // Plan again: lessons written above are now eligible (quiz before live), and a module may have
+    // been left out of the first plan because its lessons had no text yet.
+    const poolPlan = lessons.length ? planAcademy(await snapshot(programId)) : plan;
+    const moduleIds = [...new Set(poolPlan.todo.pools.map((p) => p.moduleId))];
+    const pools = poolPlan.todo.pools;
     progress = { phase: 'questions', done: 0, total: pools.length, current: null };
     for (const moduleId of moduleIds) {
       if (await stopRequested(productId)) return finish('stopped', { stop_reason: 'Stopped on request.' }).then(() => result);
@@ -312,6 +335,8 @@ export async function runAcademyJob(job) {
     progress = { ...progress, done: pools.length };
 
     const failed = result.lessons.failed.length + result.questions.failed.length;
+    // Nothing left for the AI and a person has to approve: tell them (F-13)
+    if (!failed && planAcademy(await snapshot(programId)).stage === 'review') await notifyReviewReady({ programId, userId });
     return finish('done', { stop_reason: failed ? `${failed} item(s) failed; build again to retry them.` : null }).then(() => result);
   } catch (err) {
     logger.error('Build academy failed', { programId, error: err.message });

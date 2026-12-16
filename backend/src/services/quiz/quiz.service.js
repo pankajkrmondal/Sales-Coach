@@ -17,6 +17,15 @@ import { programView } from '../learner/progress.service.js';
 
 export const QUIZ_SIZE = 5;
 export const QUIZ_PASS_MARK = 80;
+
+/**
+ * The quiz pass mark of a program (F-15): `settings.pass_mark` when it is 60, 80 or 100 (quiz size 5, so
+ * other values would behave like the next step up), otherwise QUIZ_PASS_MARK. Programs that never set it stay at 80.
+ */
+export function programPassMark(settings) {
+  const n = Number(settings?.pass_mark);
+  return [60, 80, 100].includes(n) ? n : QUIZ_PASS_MARK;
+}
 const OPEN_ATTEMPT_MS = 2 * 60 * 60 * 1000; // an unsubmitted attempt can be resumed for 2 hours
 const LOW_POOL = 15; // fewer unseen questions than this: the pool needs topping up (doc 09 step 4.4)
 
@@ -132,7 +141,7 @@ export async function quizOverview(user, moduleId) {
   });
   const relearn = await relearnStatus(user.id, attempts[0]);
   const concepts = new Map((module.outline?.concepts || []).map((c) => [c.id, c.name]));
-  const passMark = QUIZ_PASS_MARK;
+  const passMark = programPassMark(view.program?.settings);
   let blockedReason = null;
   if (!state.hasQuiz) blockedReason = 'The quiz for this module is not ready yet.';
   else if (state.lessonsDone < state.lessonsTotal) blockedReason = 'Read every lesson of this module first.';
@@ -200,11 +209,11 @@ export async function submitAttempt(user, attemptId, answers) {
   const attempt = await prisma.quiz_attempts.findFirst({ where: { id: attemptId, user_id: user.id } });
   if (!attempt) throw new AppError('Attempt not found.', 404);
   if (attempt.submitted_at) throw new AppError('This attempt was already submitted.', 409);
-  await moduleForQuiz(user, attempt.module_id);
+  const { view } = await moduleForQuiz(user, attempt.module_id);
 
   const ids = attempt.questions.map((q) => q.question_id);
   const questions = await prisma.questions.findMany({ where: { id: { in: ids } } });
-  const passMark = QUIZ_PASS_MARK;
+  const passMark = programPassMark(view.program?.settings);
   const graded = gradeAttempt(attempt.questions, answers || {}, new Map(questions.map((q) => [q.id, q])), passMark);
 
   await prisma.quiz_attempts.update({

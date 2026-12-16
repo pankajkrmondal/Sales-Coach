@@ -1,0 +1,87 @@
+import prisma from '../../config/database.js';
+import { AccessDenied } from '../../utils/errors.js';
+
+export async function list(user, filters) {
+  const { from, to, resourceType, action, userId, organizationId, limit = 50, offset = 0 } = filters;
+
+  // Access control: Company Admin sees only their company; Super Admin sees all (or filtered by orgId)
+  let scopeOrgId = user.organization_id;
+  if (user.role === 'super_admin' && organizationId) {
+    scopeOrgId = organizationId;
+  } else if (user.role !== 'super_admin' && organizationId && organizationId !== user.organization_id) {
+    throw new AccessDenied('You can only view activity logs for your organization');
+  }
+
+  const where = { organization_id: scopeOrgId };
+
+  // Date range filter (default: last 7 days)
+  const toDate = to ? new Date(to) : new Date();
+  const fromDate = from ? new Date(from) : new Date(toDate.getTime() - 7 * 24 * 60 * 60 * 1000);
+
+  where.created_at = { gte: fromDate, lte: toDate };
+
+  if (resourceType) where.resource_type = resourceType;
+  if (action) where.action = action;
+  if (userId) where.user_id = userId;
+
+  const [activities, total] = await Promise.all([
+    prisma.activity_log.findMany({
+      where,
+      include: { user: { select: { id: true, name: true, email: true } } },
+      orderBy: { created_at: 'desc' },
+      take: parseInt(limit),
+      skip: parseInt(offset),
+    }),
+    prisma.activity_log.count({ where }),
+  ]);
+
+  return { activities, total, limit: parseInt(limit), offset: parseInt(offset) };
+}
+
+export async function getDetail(user, id) {
+  const activity = await prisma.activity_log.findUnique({
+    where: { id },
+    include: { user: { select: { id: true, name: true, email: true } } },
+  });
+
+  if (!activity) return { activity: null };
+
+  // Access control: User can only view activities from their organization (unless Super Admin)
+  if (user.role !== 'super_admin' && activity.organization_id !== user.organization_id) {
+    throw new AccessDenied('You can only view activity logs for your organization');
+  }
+
+  return { activity };
+}
+
+export async function capture(organizationId, userId, action, resourceType, resourceId, resourceName, beforeState, afterState) {
+  const changesSummary = beforeState && afterState ? summarizeChanges(beforeState, afterState) : null;
+
+  return prisma.activity_log.create({
+    data: {
+      organization_id: organizationId,
+      user_id: userId,
+      action,
+      resource_type: resourceType,
+      resource_id: resourceId,
+      resource_name: resourceName,
+      before_state: beforeState,
+      after_state: afterState,
+      changes_summary: changesSummary,
+    },
+  });
+}
+
+function summarizeChanges(before, after) {
+  const changes = [];
+  const beforeObj = typeof before === 'string' ? JSON.parse(before) : before;
+  const afterObj = typeof after === 'string' ? JSON.parse(after) : after;
+
+  for (const key of Object.keys(afterObj)) {
+    if (JSON.stringify(beforeObj[key]) !== JSON.stringify(afterObj[key])) {
+      changes.push(key);
+    }
+  }
+
+  return changes.length > 0 ? changes.join(', ') : null;
+}
