@@ -154,7 +154,9 @@ export async function listDocuments(productId) {
 
 /**
  * Stores a new document, or new text for an existing one (replaceId).
- * @returns {Promise<{ document, unchanged: boolean }>} index it unless unchanged
+ * A replaced document keeps its url, so lessons built from it stay linked; the caller queues a
+ * document-change job (oldText) that proposes the change for review instead of indexing it.
+ * @returns {Promise<{ document, unchanged: boolean, oldText?: string }>} index it unless unchanged
  */
 export async function saveDocument({ product, file, title = null, replaceId = null }) {
   const fileName = path.basename(file.originalname || 'document').slice(0, 200);
@@ -171,9 +173,9 @@ export async function saveDocument({ product, file, title = null, replaceId = nu
     }
     const updated = await prisma.kb_sources.update({
       where: { id: current.id },
-      data: { title: cleanTitle, text, content_hash: hash, fetched_at: new Date(), url: documentRef(current.id, fileName) },
+      data: { title: cleanTitle, text, content_hash: hash, fetched_at: new Date() }, // the url stays: lessons cite it (F-16)
     });
-    return { document: documentView(updated), unchanged: false };
+    return { document: documentView(updated), unchanged: false, oldText: current.text || '' };
   }
 
   return { document: await createDocumentSource({ product, fileName, title: cleanTitle, text, hash }), unchanged: false };

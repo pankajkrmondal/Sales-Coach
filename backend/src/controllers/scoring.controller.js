@@ -9,6 +9,7 @@ import catchAsync from '../utils/catchAsync.js';
 import { certificatePdf, issueCertificateIfEligible, learnerReadiness, validCertificate } from '../services/scoring/certificate.service.js';
 import { learnerDetail, managerPrograms, teamReadiness } from '../services/scoring/team.service.js';
 import { assertCanReviewLearner } from '../services/users/access.service.js';
+import { productOrgWhere } from '../services/users/policy.js';
 
 const certView = (c) => (c ? { id: c.id, code: c.code, title: c.title, issued_at: c.issued_at, is_pilot: c.is_pilot, overall: Number(c.overall), status: c.status } : null);
 
@@ -77,7 +78,7 @@ export const learner = catchAsync(async (req, res) => {
 
 export const listCertificates = catchAsync(async (req, res) => {
   const certs = await prisma.certificates.findMany({
-    where: { program: { product_id: req.params.productId, organization_id: req.user.organization_id } },
+    where: { program: { product_id: req.params.productId, ...productOrgWhere(req.user) } },
     include: { user: { select: { name: true, email: true } } },
     orderBy: { issued_at: 'desc' },
     take: 500,
@@ -90,7 +91,7 @@ export const listCertificates = catchAsync(async (req, res) => {
 
 export const revokeCertificate = catchAsync(async (req, res) => {
   const cert = await prisma.certificates.findFirst({
-    where: { id: req.params.certificateId, program: { organization_id: req.user.organization_id } },
+    where: { id: req.params.certificateId, program: productOrgWhere(req.user) },
   });
   if (!cert) throw new AppError('Certificate not found.', 404);
   if (cert.status === 'revoked') throw new AppError('This certificate is already revoked.', 409);

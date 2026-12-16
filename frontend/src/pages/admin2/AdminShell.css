@@ -1,0 +1,18 @@
+/* Additional shell styles if needed beyond tq.css */
+/* Most styling comes from tq.css via the tq- class names */
+
+.tq-frame {
+  display: flex;
+  min-height: 100vh;
+}
+
+.tq-nav {
+  background: #ffffff;
+  border-right: 1px solid var(--tq-border);
+  overflow-y: auto;
+}
+
+.tq-main {
+  flex: 1;
+  overflow-y: auto;
+}

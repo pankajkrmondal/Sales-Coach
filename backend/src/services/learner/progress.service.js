@@ -10,7 +10,7 @@
 import prisma from '../../config/database.js';
 import { ROLES } from '../../config/roles.js';
 import AppError from '../../utils/AppError.js';
-import { canPreviewProgram, isOrgAdmin, programsAvailableTo } from '../users/policy.js';
+import { canPreviewProgram, isOrgAdmin, programsAvailableTo, orgWhere } from '../users/policy.js';
 
 /**
  * Pure lock and completion rules.
@@ -53,11 +53,11 @@ export function isProgramAdmin(user, program) {
  */
 export async function learnerPrograms(user) {
   const enrolled = { enrollments: { some: { user_id: user.id } } };
-  const available = programsAvailableTo(user.organization_id);
+  const available = user.role === ROLES.SUPER_ADMIN ? {} : programsAvailableTo(user.organization_id);
   let where;
   if (isOrgAdmin(user)) where = available;
   else if (user.role === ROLES.PRODUCT_MANAGER) {
-    where = { AND: [available, { OR: [enrolled, { organization_id: user.organization_id, product_id: { in: user.productIds || [] } }] }] };
+    where = { AND: [available, { OR: [enrolled, { ...orgWhere(user), product_id: { in: user.productIds || [] } }] }] };
   } else where = { AND: [available, enrolled] };
   return prisma.programs.findMany({
     where,
@@ -67,8 +67,9 @@ export async function learnerPrograms(user) {
 }
 
 async function assertProgramAccess(user, programId) {
+  const available = user.role === ROLES.SUPER_ADMIN ? {} : programsAvailableTo(user.organization_id);
   const program = await prisma.programs.findFirst({
-    where: { AND: [{ id: programId }, programsAvailableTo(user.organization_id)] },
+    where: { AND: [{ id: programId }, available] },
     include: { product: { select: { id: true, name: true } } },
   });
   if (!program) throw new AppError('Course not found.', 404);

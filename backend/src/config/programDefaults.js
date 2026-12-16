@@ -85,5 +85,6 @@ export function defaultProgramSettings(productName) {
     cert_required_personas: 1, // 1 for the pilot, 2 for full rollout (B12)
     certificate_title: `Certified ${productName} Sales Professional`, // B15
     hinglish_accepted: true, // B13
+    questions_before_live: true, // F-13: quiz questions are written and checked before the module goes to review. Absent on older products (MeraWork), which keep publish-then-questions.
   };
 }

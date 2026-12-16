@@ -103,3 +103,29 @@ test('lesson revision: warnings, running rewrite and approval blockers', async (
   assert.match(approvalBlocker({ ...draft, content_md: long }, lesson), /same as the live lesson/);
   assert.equal(approvalBlocker({ ...draft, content_md: long, key_points: ['B'] }, lesson), null, 'a key-point change alone is a change');
 });
+
+test('planModuleApproval (F-14): names every blocking lesson, needs QUIZ_SIZE usable questions, skips flagged', async () => {
+  const { planModuleApproval } = await import('../../services/course/courseState.service.js');
+  const q = (id, status) => ({ id, status });
+  const good = (id) => ({ id, title: `Lesson ${id}`, content_md: 'Plain text.', key_points: [] });
+  const module = { status: 'outline_approved' };
+  const five = ['a', 'b', 'c', 'd', 'e'].map((x) => q(x, 'checked'));
+
+  const ok = planModuleApproval({ module, lessons: [good(1), good(2)], questions: [...five, q('f', 'flagged')] });
+  assert.deepEqual(ok.problems, []);
+  assert.deepEqual(ok.toVerify, ['a', 'b', 'c', 'd', 'e']);
+
+  const bad = planModuleApproval({
+    module,
+    lessons: [good(1), { id: 2, title: 'Empty', content_md: ' ' }, { id: 3, title: 'Cheap', content_md: 'Get 20% off.' }],
+    questions: five,
+  });
+  assert.equal(bad.problems.length, 2);
+  assert.match(bad.problems[0], /"Empty"/);
+  assert.match(bad.problems[1], /"Cheap"/);
+
+  const few = planModuleApproval({ module, lessons: [good(1)], questions: five.slice(0, 4) });
+  assert.match(few.problems[0], /at least 5 .* has 4/);
+  assert.ok(planModuleApproval({ module: { status: 'published' }, lessons: [good(1)], questions: five }).problems[0].includes('already live'));
+  assert.ok(planModuleApproval({ module, lessons: [], questions: five }).problems.length);
+});

@@ -243,7 +243,7 @@ export async function sendSyncSummary({ product, stats, updates }) {
  */
 export async function reviewContentUpdate({ id, decision, userId, organizationId }) {
   const update = await prisma.content_updates.findFirst({
-    where: { id, product: { organization_id: organizationId } },
+    where: { id, product: organizationId ? { organization_id: organizationId } : {} }, // null: Super Admin, any company
   });
   if (!update) throw new AppError('Update not found.', 404);
   if (update.status !== 'pending') throw new AppError('This update has already been reviewed.', 409);

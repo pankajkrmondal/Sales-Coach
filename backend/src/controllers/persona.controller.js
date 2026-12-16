@@ -9,24 +9,25 @@ import AppError from '../utils/AppError.js';
 import { InvalidOutputError, ProviderError } from '../ai/errors.js';
 import catchAsync from '../utils/catchAsync.js';
 import { buildPersona, checkPersonaCard, PERSONA_DIMENSIONS, storedCardSchema } from '../services/roleplay/persona.service.js';
+import { orgWhere } from '../services/users/policy.js';
 
-async function salesProgram(productId, orgId) {
+async function salesProgram(productId, user) {
   const program = await prisma.programs.findFirst({
-    where: { product_id: productId, organization_id: orgId, type: 'sales' },
+    where: { product_id: productId, ...orgWhere(user), type: 'sales' },
     select: { id: true, name: true, settings: true, counterpart: true, product_id: true },
   });
   if (!program) throw new AppError('This product has no sales program.', 404);
   return program;
 }
 
-async function personaInOrg(id, orgId) {
-  const persona = await prisma.personas.findFirst({ where: { id, organization_id: orgId } });
+async function personaInOrg(id, user) {
+  const persona = await prisma.personas.findFirst({ where: { id, ...orgWhere(user) } });
   if (!persona) throw new AppError('Persona not found.', 404);
   return persona;
 }
 
 export const listPersonas = catchAsync(async (req, res) => {
-  const program = await salesProgram(req.params.productId, req.user.organization_id);
+  const program = await salesProgram(req.params.productId, req.user);
   const [personas, segments, sessions] = await Promise.all([
     prisma.personas.findMany({ where: { program_id: program.id }, orderBy: [{ is_certification: 'desc' }, { created_at: 'asc' }] }),
     prisma.product_segments.findMany({
@@ -48,7 +49,7 @@ export const listPersonas = catchAsync(async (req, res) => {
 });
 
 export const buildPersonaNow = catchAsync(async (req, res) => {
-  const program = await salesProgram(req.params.productId, req.user.organization_id);
+  const program = await salesProgram(req.params.productId, req.user);
   const { is_certification, note, ...spec } = req.body;
   try {
     const { persona, costUsd } = await buildPersona({
@@ -65,7 +66,7 @@ export const buildPersonaNow = catchAsync(async (req, res) => {
 
 /** Edits the card or the certification flag. Any edit needs a fresh approval. */
 export const updatePersona = catchAsync(async (req, res) => {
-  const persona = await personaInOrg(req.params.id, req.user.organization_id);
+  const persona = await personaInOrg(req.params.id, req.user);
   if (persona.status === 'auto') throw new AppError('Learner practice buyers cannot be edited.', 409);
   const data = {};
   if (req.body.card) {
@@ -88,7 +89,7 @@ export const updatePersona = catchAsync(async (req, res) => {
 
 /** approved | retired. Learner practice buyers ("auto") can be approved to list them for everyone. */
 export const setPersonaStatus = catchAsync(async (req, res) => {
-  const persona = await personaInOrg(req.params.id, req.user.organization_id);
+  const persona = await personaInOrg(req.params.id, req.user);
   const { status } = req.body;
   if (status === 'approved' && (persona.card?.hidden_objections?.length || 0) < 3) {
     throw new AppError('This persona has fewer than 3 hidden objections.', 409);
@@ -102,7 +103,7 @@ export const setPersonaStatus = catchAsync(async (req, res) => {
 
 /** Roleplay rules stored in the program settings: required certification buyers, practice gate. */
 export const updateRoleplaySettings = catchAsync(async (req, res) => {
-  const program = await salesProgram(req.params.productId, req.user.organization_id);
+  const program = await salesProgram(req.params.productId, req.user);
   const settings = { ...(program.settings || {}), ...req.body };
   const updated = await prisma.programs.update({ where: { id: program.id }, data: { settings }, select: { id: true, settings: true } });
   res.json({ success: true, program: updated });
@@ -110,7 +111,7 @@ export const updateRoleplaySettings = catchAsync(async (req, res) => {
 
 /** Recent roleplays of everyone in the program, for the realism review. */
 export const listSessions = catchAsync(async (req, res) => {
-  const program = await salesProgram(req.params.productId, req.user.organization_id);
+  const program = await salesProgram(req.params.productId, req.user);
   const sessions = await prisma.roleplay_sessions.findMany({
     where: { persona: { program_id: program.id } },
     include: {

@@ -20,6 +20,11 @@ import VerifyCertificate from './pages/verify/VerifyCertificate.jsx';
 
 // The Admin Panel is a separate bundle: learners never download it
 const AdminApp = lazy(() => import('./pages/admin/AdminApp.jsx'));
+const AdminGate = lazy(() => import('./pages/admin2/AdminGate.jsx'));
+
+// Phase 1 clickable prototype (example data only, no API calls). Development and staging builds
+// only: in a production build this is null and the prototype is not bundled at all.
+const PrototypeApp = import.meta.env.MODE !== 'production' ? lazy(() => import('./prototype/PrototypeApp.jsx')) : null;
 
 function RequireAuth({ roles, children }) {
   const { user, loading } = useAuth();
@@ -73,9 +78,21 @@ export default function App() {
         />
       </Route>
 
-      {/* Admin Panel: its own shell and routes, loaded on demand (doc 15, Phase 2) */}
+      {/* Admin Panel: gate to new TrainIQ shell or old screens by role */}
       <Route
         path="/admin/*"
+        element={
+          <RequireAuth roles={ADMIN_ROLES}>
+            <Suspense fallback={<Spin fullscreen />}>
+              <AdminGate />
+            </Suspense>
+          </RequireAuth>
+        }
+      />
+
+      {/* Old admin screens at /admin/classic for Product Managers and legacy access */}
+      <Route
+        path="/admin/classic/*"
         element={
           <RequireAuth roles={ADMIN_ROLES}>
             <Suspense fallback={<Spin fullscreen />}>
@@ -84,6 +101,17 @@ export default function App() {
           </RequireAuth>
         }
       />
+
+      {PrototypeApp && (
+        <Route
+          path="/prototype/*"
+          element={
+            <Suspense fallback={<Spin fullscreen />}>
+              <PrototypeApp />
+            </Suspense>
+          }
+        />
+      )}
 
       <Route path="*" element={<NotFound />} />
     </Routes>
