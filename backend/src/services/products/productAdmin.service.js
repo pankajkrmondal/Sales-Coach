@@ -8,9 +8,11 @@ import { defaultProgramSettings, RUBRIC } from '../../config/programDefaults.js'
 import { QUEUES } from '../../queues/index.js';
 import { enqueue } from '../../queues/enqueue.js';
 import AppError from '../../utils/AppError.js';
-import { isOrgAdmin, slugify } from '../users/policy.js';
+import { isOrgAdmin, slugify, orgWhere } from '../users/policy.js';
 import { targetOrganization } from '../users/users.service.js';
 import { effectiveSettings, loadProductData, SETTINGS_KEYS } from './productData.js';
+import { capture } from '../activity-log/activity-log.service.js';
+import * as productStatus from '../admin/productStatus.service.js';
 import {
   courseReadiness, isStepBusy, objectionGroupsFor, ONBOARDING_STEPS, setStepState, STEP_COST_PER_ITEM, stepsBeforeCourse,
 } from './onboarding.service.js';
@@ -50,7 +52,7 @@ async function uniqueSlug(orgId, name) {
  * Companies a product is assigned to, besides its owner (doc 15, Phase 3). Only a super
  * admin assigns a product to other companies; anyone else gets their own company only.
  */
-async function companiesToAssign(actor, ownerId, organizationIds = []) {
+export async function companiesToAssign(actor, ownerId, organizationIds = []) {
   if (actor.role !== ROLES.SUPER_ADMIN) return [ownerId];
   const ids = [...new Set([ownerId, ...organizationIds])];
   const found = await prisma.organizations.count({ where: { id: { in: ids } } });
@@ -64,27 +66,26 @@ async function companiesToAssign(actor, ownerId, organizationIds = []) {
  * products assigned to their company by another (read only: the owner keeps the content).
  */
 export async function listProducts(user, editableIds) {
-  const assigned = isOrgAdmin(user) ? { companies: { some: { organization_id: user.organization_id } } } : null;
+  const assigned = isOrgAdmin(user) ? { companies: { some: orgWhere(user) } } : null;
   const products = await prisma.products.findMany({
     where: { OR: [{ id: { in: editableIds } }, ...(assigned ? [assigned] : [])] },
     select: {
       id: true, organization_id: true, name: true, slug: true, description: true, website_url: true, sitemap_url: true, status: true, created_at: true,
+      step: true, stage: true, planReadyAt: true,
       organization: { select: { id: true, name: true } },
       companies: { select: { assigned_at: true, organization: { select: { id: true, name: true } } }, orderBy: { assigned_at: 'asc' } },
       programs: { where: { type: 'sales' }, select: { id: true, name: true }, take: 1 },
+      modules: { select: { id: true, status: true, n: true, readyAt: true } },
+      updates: { select: { id: true, status: true } },
     },
     orderBy: { name: 'asc' },
   });
-  const programIds = products.flatMap((p) => p.programs.map((g) => g.id));
-  const modules = programIds.length
-    ? await prisma.modules.groupBy({ by: ['program_id', 'status'], where: { program_id: { in: programIds } }, _count: { _all: true } })
-    : [];
   const editable = new Set(editableIds);
   return products.map((p) => {
     const program = p.programs[0] || null;
-    const rows = modules.filter((m) => m.program_id === program?.id);
-    const total = rows.reduce((n, r) => n + r._count._all, 0);
-    const published = rows.filter((r) => r.status === 'published').reduce((n, r) => n + r._count._all, 0);
+    const total = p.modules?.length || 0;
+    const published = p.modules?.filter((m) => m.status === 'published').length || 0;
+    const stepInfo = productStatus.productStepInfo(p);
     return {
       id: p.id,
       name: p.name,
@@ -101,6 +102,7 @@ export async function listProducts(user, editableIds) {
         .map((c) => ({ id: c.organization.id, name: c.organization.name, assigned_at: c.assigned_at, owner: c.organization.id === p.organization_id })),
       program,
       course: { modules: total, published, state: courseState(total, published) },
+      step: stepInfo,
       canEdit: editable.has(p.id),
     };
   });
@@ -113,6 +115,15 @@ export function courseState(total, published) {
   return published < total ? 'partly_live' : 'live';
 }
 
+/** Replaces the product's company list inside a transaction (also used by go live). */
+export async function assignCompanies(tx, productId, ids, actorId) {
+  await tx.product_companies.deleteMany({ where: { product_id: productId, organization_id: { notIn: ids } } });
+  await tx.product_companies.createMany({
+    data: ids.map((orgId) => ({ product_id: productId, organization_id: orgId, assigned_by: actorId })),
+    skipDuplicates: true,
+  });
+}
+
 /**
  * Sets the companies a product is assigned to (super admin). The owner always stays.
  * Learners of a company taken off keep their progress, but the course closes for them.
@@ -120,13 +131,7 @@ export function courseState(total, published) {
 export async function setProductCompanies(actor, productId, organizationIds) {
   const product = await prisma.products.findUniqueOrThrow({ where: { id: productId }, select: { id: true, organization_id: true } });
   const ids = await companiesToAssign(actor, product.organization_id, organizationIds);
-  await prisma.$transaction(async (tx) => {
-    await tx.product_companies.deleteMany({ where: { product_id: product.id, organization_id: { notIn: ids } } });
-    await tx.product_companies.createMany({
-      data: ids.map((orgId) => ({ product_id: product.id, organization_id: orgId, assigned_by: actor.id })),
-      skipDuplicates: true,
-    });
-  });
+  await prisma.$transaction((tx) => assignCompanies(tx, product.id, ids, actor.id));
   return prisma.product_companies.findMany({
     where: { product_id: product.id },
     select: { assigned_at: true, organization: { select: { id: true, name: true } } },
@@ -145,7 +150,7 @@ export async function createProduct(actor, body) {
 
   const slug = await uniqueSlug(org.id, name);
   const websiteUrl = body.website_url || null;
-  return prisma.$transaction(async (tx) => {
+  const { product, program } = await prisma.$transaction(async (tx) => {
     const product = await tx.products.create({
       data: {
         organization_id: org.id,
@@ -182,11 +187,17 @@ export async function createProduct(actor, body) {
     }
     return { product, program };
   });
+
+  // Capture activity
+  await capture(org.id, actor.id, 'CREATE', 'PRODUCT', product.id, product.name, null, product);
+
+  return { product, program };
 }
 
 /** Name, website, sitemap and excluded paths. */
-export async function updateProduct(productId, body) {
+export async function updateProduct(productId, body, actor) {
   const product = await prisma.products.findUniqueOrThrow({ where: { id: productId } });
+  const before = { ...product };
   const data = {};
   if (body.name !== undefined) {
     const name = body.name.trim();
@@ -201,7 +212,14 @@ export async function updateProduct(productId, body) {
   if (body.website_url !== undefined) data.website_url = body.website_url || null;
   if (body.sitemap_url !== undefined) data.sitemap_url = body.sitemap_url || null;
   if (body.exclude_paths !== undefined) data.exclude_paths = normalizePaths(body.exclude_paths);
-  return prisma.products.update({ where: { id: product.id }, data });
+  const updated = await prisma.products.update({ where: { id: product.id }, data });
+
+  // Capture activity if any fields changed
+  if (Object.keys(data).length > 0 && actor) {
+    await capture(product.organization_id, actor.id, 'UPDATE', 'PRODUCT', product.id, updated.name, before, updated);
+  }
+
+  return updated;
 }
 
 /**

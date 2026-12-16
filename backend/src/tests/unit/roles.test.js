@@ -69,6 +69,13 @@ test('roles: product managers reach only their assigned products', () => {
   assert.ok(!canAccessProduct(learner, { id: 'p1', organization_id: ORG }));
 });
 
+test('roles: super admins reach products in any organisation', () => {
+  assert.ok(canAccessProduct(sa, { id: 'p1', organization_id: ORG }), 'own org');
+  assert.ok(canAccessProduct(sa, { id: 'p3', organization_id: OTHER }), 'other org');
+  assert.ok(!canAccessProduct(ca, { id: 'p3', organization_id: OTHER }), 'company admin still scoped');
+  assert.ok(!canAccessProduct(pm, { id: 'p3', organization_id: OTHER }), 'product manager still scoped');
+});
+
 test('roles: sales managers review only the learners of their teams', () => {
   assert.ok(canReviewLearner(sm, { learnerId: 'l1', productId: 'p1', managedUserIds: ['l1'] }));
   assert.ok(!canReviewLearner(sm, { learnerId: 'l2', productId: 'p1', managedUserIds: ['l1'] }));

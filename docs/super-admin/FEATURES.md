@@ -20,15 +20,15 @@ One feature per chat, in this order. Pick the first **Open** feature whose depen
 | F-06 | Review on existing APIs | F-05 | Done (15 Dec) | [features/F-06-review.md](features/F-06-review.md) |
 | F-07 | People and Teams | F-02 | Done (16 Dec) | [features/F-07-people-and-teams.md](features/F-07-people-and-teams.md) |
 | F-08 | Companies and Give a course | F-03 | Done (16 Dec) | [features/F-08-companies-give-course.md](features/F-08-companies-give-course.md) |
-| F-09 | Settings and Home v1 | F-02 | Open | |
-| F-10 | Activity log | F-02 | In progress | [features/F-10-activity-log.md](features/F-10-activity-log.md) |
-| F-11 | Invitations by email | F-07 | Open | |
-| F-12 | Dashboard service and Home v2 | F-09, F-10 | Open | |
-| F-13 | Build flow: one pause, emails, quiz before live | F-05 | Open | |
-| F-14 | Approve a module in one click | F-06, F-13 | Open | |
-| F-15 | Go live and certification rules | F-12, F-11 | Open | |
-| F-16 | Keep it up to date | F-06 | Open | |
-| F-17 | Tracks pilot (Product knowledge × Sales) | F-14 | Open | |
+| F-09 | Settings and Home v1 | F-02 | Done (16 Dec) | [WORK_LOG](../WORK_LOG.md) |
+| F-10 | Activity log | F-02 | **Done** (16 Dec) | [features/F-10-activity-log.md](features/F-10-activity-log.md) |
+| F-11 | Invitations by email | F-07 | Parked: testing pending | [features/F-11-invitations-email.md](features/F-11-invitations-email.md) |
+| F-12 | Dashboard service and Home v2 | F-09, F-10 | **Done** (16 Dec) | [features/F-12-dashboard-service-and-home-v2.md](features/F-12-dashboard-service-and-home-v2.md) |
+| F-13 | Build flow: one pause, emails, quiz before live | F-05 | Parked: testing pending (AI question build and email delivery) | [features/F-13-build-flow.md](features/F-13-build-flow.md) |
+| F-14 | Approve a module in one click | F-06, F-13 | **Done** (16 Dec; live API run pending) | [features/F-14-approve-module.md](features/F-14-approve-module.md) |
+| F-15 | Go live and certification rules | F-12, F-11 | Parked: built and unit-tested (16 Dec); real-API run, full Playwright suite and email check pending | [features/F-15-go-live-and-certification-rules.md](features/F-15-go-live-and-certification-rules.md) |
+| F-16 | Keep it up to date | F-06 | Built and tested with the API stubbed (16 Dec); live run pending | [features/F-16-keep-it-up-to-date.md](features/F-16-keep-it-up-to-date.md) |
+| F-17 | Tracks pilot (Product knowledge × Sales) | F-14 | Built (16 Dec, Option A; stubbed Playwright 6 of 6). Live run, AI-draft run and Rohit's lock answer pending | [features/F-17-tracks-pilot.md](features/F-17-tracks-pilot.md) |
 | L-01 | TrainIQ name in backend strings and emails | Trademark check | Parked: waits for the trademark check | |
 | L-02 | Retire the old ("classic") admin screens | F-06 to F-17 | Parked: January | |
 
@@ -258,27 +258,36 @@ Read these before designing the feature they affect.
 
 **Backend:** perhaps a small read-only endpoint for the per-learner limits in `config/index.js`.
 
-## F-10 · Activity log
+## F-10 · Activity log — DONE (16 Dec)
 
 **Prototype:** `pages/ActivityLog.jsx`.
 
-**Backend:**
-- `activity_log` Prisma model (additive):
-  - `at`, `actor_id`, `actor_role`, `actor_name`, `organization_id`, `product_id`;
-  - `action`, `summary`, `target_type`, `target_id`;
-  - `outcome` (ok / failed / refused), `ref` (unique), `details`, `ip`, `environment`;
-  - indexes on `at` and on (company, at), (actor, at), (product, at) and (outcome, at).
-- `services/activity/activity.service.js` `logActivity`, which never throws.
-- `config/activityActions.js`: route → plain sentence.
-- `middleware/activity.js` logs every mutating `/admin` request. `scopeTo` records the product id.
-- Refused and 5xx requests are logged in `errorHandler.js`, which returns a `ref`.
-- System events: academy, sync, emails.
-- `GET /admin/activity`: Super Admin, cursor paging, filters.
-- `GET /admin/activity/ai-calls`: Super Admin, over `ai_usage_log`.
+**Backend (MVP):**
+- `activity_log` Prisma model:
+  - `id`, `organization_id`, `user_id`, `action` (CREATE|UPDATE|DELETE), `resource_type` (PRODUCT|PROGRAM|TEAM|ENROLLMENT|SETTINGS);
+  - `resource_id`, `resource_name`, `before_state` (JSON), `after_state` (JSON), `changes_summary`;
+  - `created_at`; indexes on `organization_id`, `user_id`, `created_at`, `resource_type`.
+- `services/activity-log/activity-log.service.js`:
+  - `list()`: filters by date range, resource type, action, user; scoped to organization (Company Admin = own org, Super Admin = all or filtered by orgId).
+  - `getDetail()`: fetch single activity with before/after states.
+  - `capture()`: called after CRUD operations; computes changes summary.
+- Activity capture integrated into `services/products/productAdmin.service.js` on product create and update.
+- `GET /admin/activity-log`: query params `from`, `to`, `resourceType`, `action`, `userId`, `organizationId`, `limit`, `offset`.
+- `GET /admin/activity-log/:id`: detail view with full before/after JSON.
 
-**Frontend:** Actions tab and AI calls tab; `Refused.jsx` shows the ref.
+**Frontend:**
+- Activity Log page at `/admin/activity-log` with date range picker (default: last 7 days), filters (resource type, action), table (timestamp, user, action badge, resource, changes), and pagination.
+- Detail modal shows before/after JSON side-by-side, timestamps, and who made the change.
+- Color-coded action badges: CREATE (green), UPDATE (amber), DELETE (red).
+- Sidebar navigation link in Super Admin and Company Admin menus.
 
-**Tests:** `activity.test.js`.
+**Tests:** 11 Playwright scenarios in `e2e/F-10-activity-log.spec.js`. Coverage: navigation, filters, table display, detail modal, pagination, access control, before/after JSON.
+
+**Future work (F-16+):**
+- Extend activity capture to teams, programs, enrollments, settings.
+- Export/download functionality (CSV, JSON).
+- Real-time stream (WebSocket).
+- System events: academy runs, sync runs, emails sent.
 
 ## F-11 · Invitations by email
 

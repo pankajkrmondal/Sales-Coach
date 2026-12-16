@@ -3,6 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ACADEMY_COST, planAcademy } from '../../services/course/academy.service.js';
 import { isStepBusy, STALE_AFTER_MS } from '../../services/products/onboarding.service.js';
+import { isQuestionsBeforeLive } from '../../services/quiz/questionPool.service.js';
+import { defaultProgramSettings } from '../../config/programDefaults.js';
+import { planReadyTemplate, reviewReadyTemplate } from '../../services/email/templates.js';
 
 const lesson = (id, status, hasText = status !== 'planned') => ({ id, title: `Lesson ${id}`, status, has_text: hasText });
 const mod = (id, n, status, lessons) => ({ id, title: `Module ${n}`, sort_order: n, status, lessons });
@@ -79,4 +82,58 @@ test('a long run with a fresh heartbeat is never taken as dead', () => {
   const old = new Date(now - STALE_AFTER_MS - 60_000).toISOString();
   assert.equal(isStepBusy({ state: 'running', started_at: old }, now), false);
   assert.equal(isStepBusy({ state: 'running', started_at: old, heartbeat_at: new Date(now - 5_000).toISOString() }, now), true);
+});
+
+// ── F-13: quiz before live ───────────────────────────────────────────
+
+const earlyModule = () => mod('m1', 1, 'outline_approved', [lesson('a', 'draft'), lesson('b', 'draft'), lesson('c', 'planned', false)]);
+
+test('F-13 flag off (MeraWork): written lessons wait for approval, no questions before the module is published', () => {
+  const p = planAcademy({ modules: [earlyModule()], questionCounts: {} });
+  assert.deepEqual(p.todo.pools, []);
+  assert.deepEqual(p.todo.lessons.map((l) => l.lessonId), ['c']);
+});
+
+test('F-13 flag on: questions are planned for lessons that have text, before the module is published', () => {
+  const p = planAcademy({ modules: [earlyModule()], questionCounts: { a: { checked: 14 } }, questionsBeforeLive: true });
+  assert.deepEqual(p.todo.lessons.map((l) => l.lessonId), ['c']); // lessons still come first
+  assert.deepEqual(p.todo.pools.map((x) => [x.lessonId, x.step]), [['b', 'write']]); // a is already written, c has no text
+  assert.equal(p.waiting.questions, 14);
+  assert.equal(p.stage, 'lessons');
+});
+
+test('F-13 flag on: once lessons are written the stage moves to questions, then review', () => {
+  const m = [mod('m1', 1, 'outline_approved', [lesson('a', 'draft'), lesson('b', 'draft')])];
+  assert.equal(planAcademy({ modules: m, questionsBeforeLive: true }).stage, 'questions');
+  const done = planAcademy({ modules: m, questionCounts: { a: { checked: 20 }, b: { checked: 20 } }, questionsBeforeLive: true });
+  assert.equal(done.stage, 'review');
+  assert.equal(done.canRun, false);
+  assert.equal(done.waiting.questions, 40);
+});
+
+test('F-13 flag on: a draft outline still waits for the one approval and the AI does nothing', () => {
+  const p = planAcademy({ modules: [mod('m1', 1, 'draft', [lesson('a', 'planned')])], questionsBeforeLive: true });
+  assert.equal(p.stage, 'approve_outline');
+  assert.equal(p.canRun, false);
+});
+
+test('F-13 flag on: published modules behave as before', () => {
+  const p = planAcademy({ modules: [mod('m1', 1, 'published', [lesson('a', 'approved')])], questionCounts: {}, questionsBeforeLive: true });
+  assert.deepEqual(p.todo.pools.map((x) => x.step), ['write']);
+});
+
+test('F-13 the flag is on for new products only', () => {
+  assert.equal(defaultProgramSettings('Acme').questions_before_live, true);
+  assert.equal(isQuestionsBeforeLive(defaultProgramSettings('Acme')), true);
+  assert.equal(isQuestionsBeforeLive({ pass_mark: 80 }), false); // MeraWork: flag absent
+  assert.equal(isQuestionsBeforeLive(null), false);
+});
+
+test('F-13 emails carry the product, company and link', () => {
+  const args = { productName: 'Acme CRM', company: 'E2E Test Co', appUrl: 'https://x.test/admin/products/1' };
+  for (const t of [planReadyTemplate(args), reviewReadyTemplate(args)]) {
+    assert.match(t.subject, /Acme CRM/);
+    assert.match(t.text, /E2E Test Co/);
+    assert.match(t.text, /https:\/\/x\.test\/admin\/products\/1/);
+  }
 });

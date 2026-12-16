@@ -26,6 +26,7 @@ model organizations {
   users             users[]
   teams             teams[]
   product_companies product_companies[]
+  activity_log      activity_log[]
 }
 
 model products {
@@ -54,6 +55,7 @@ model products {
   content_updates     content_updates[]
   product_assignments product_assignments[]
   companies           product_companies[]
+  teams               teams[]
 
   @@unique([organization_id, slug])
 }
@@ -143,6 +145,7 @@ model users {
   certificates        certificates[]
   product_assignments product_assignments[]
   team_members        team_members[]
+  activity_log        activity_log[]
 }
 
 /// Products a Product Manager works on (G1). Company and Super Admins need none.
@@ -164,12 +167,14 @@ model product_assignments {
 model teams {
   id              String   @id @default(uuid()) @db.Uuid
   organization_id String   @db.Uuid
+  product_id      String?  @db.Uuid
   name            String   @db.VarChar(100)
   description     String?  @db.VarChar(500)
   created_by      String?  @db.Uuid
   created_at      DateTime @default(now()) @db.Timestamptz(6)
 
   organization organizations  @relation(fields: [organization_id], references: [id])
+  product      products?         @relation(fields: [product_id], references: [id])
   members      team_members[]
 
   @@unique([organization_id, name])
@@ -730,6 +735,35 @@ model ai_budget {
   updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
   @@unique([scope, scope_key, period])
+}
+
+// ── Activity Log (F-10) ─────────────────────────────────────────────
+
+model activity_log {
+  id              String   @id @default(uuid()) @db.Uuid
+  organization_id String   @db.Uuid
+  user_id         String   @db.Uuid
+  /// CREATE | UPDATE | DELETE
+  action          String   @db.VarChar(20)
+  /// PRODUCT | PROGRAM | TEAM | ENROLLMENT | SETTINGS
+  resource_type   String   @db.VarChar(20)
+  resource_id     String   @db.Uuid
+  resource_name   String   @db.VarChar(255)
+  /// JSON before the change (nullable for CREATE)
+  before_state    Json?
+  /// JSON after the change
+  after_state     Json
+  /// Brief summary of what changed (e.g. "name, description")
+  changes_summary String?
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+
+  organization organizations @relation(fields: [organization_id], references: [id])
+  user         users        @relation(fields: [user_id], references: [id])
+
+  @@index([organization_id])
+  @@index([user_id])
+  @@index([created_at])
+  @@index([resource_type])
 }
 
 model feedback {

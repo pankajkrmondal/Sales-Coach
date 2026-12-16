@@ -20,6 +20,8 @@ import * as course from '../controllers/course.controller.js';
 import * as personas from '../controllers/persona.controller.js';
 import * as roleplay from '../controllers/roleplay.controller.js';
 import * as scoring from '../controllers/scoring.controller.js';
+import * as activityLog from '../controllers/activity-log.controller.js';
+import { goLiveSchema, rulesPatchSchema } from '../services/products/goLive.service.js';
 import { OBJECTION_CATEGORIES } from '../ai/schemas/objectionLibrary.js';
 import { verifyCertificate } from '../controllers/verify.controller.js';
 
@@ -88,6 +90,15 @@ router.post('/admin/products/:productId/sync', ...inProduct, admin.runSyncNow);
 router.get('/admin/users/pending', ...orgAdmins, admin.pendingUsers);
 router.post('/admin/users/:userId/approve', ...orgAdmins, admin.approveUser);
 router.get('/admin/content-updates', ...contentAdmins, validate(z.object({ status: z.enum(['pending', 'approved', 'rejected', 'superseded']).optional(), productId: z.string().uuid().optional() }), 'query'), admin.contentUpdates);
+const updateDraft = z.object({
+  preset: z.enum(['shorter', 'simpler', 'sales_example', 'match_website']).optional(),
+  note: z.string().trim().max(2000).optional(),
+  lessonIds: z.array(z.string().uuid()).max(100).optional(),
+});
+router.get('/admin/products/:productId/updates', ...inProduct, admin.productUpdates);
+router.post('/admin/content-updates/:id/revisions', ...contentAdmins, scopeTo('contentUpdate'), validate(updateDraft), admin.draftUpdateRevisions);
+router.post('/admin/content-updates/:id/approve', ...contentAdmins, scopeTo('contentUpdate'), validate(z.object({ revisionIds: z.array(z.string().uuid()).max(100).default([]) })), admin.approveUpdate);
+router.post('/admin/content-updates/:id/reject', ...contentAdmins, scopeTo('contentUpdate'), admin.rejectUpdate);
 router.post('/admin/content-updates/:id/review', ...contentAdmins, scopeTo('contentUpdate'), validate(z.object({ decision: z.enum(['approved', 'rejected']) })), admin.reviewContentUpdate);
 router.get('/admin/settings/signup', ...superAdmin, admin.signupSettings);
 router.put('/admin/settings/signup', ...superAdmin, validate(z.object({ enabled: z.boolean() })), admin.updateSignupSetting);
@@ -106,6 +117,7 @@ const userCreate = z.object({
   programIds: idList.optional(),
   productIds: idList.optional(),
   teamIds: idList.optional(),
+  sendInvite: z.boolean().default(false),
 });
 const userUpdate = z
   .object({
@@ -121,6 +133,7 @@ const userUpdate = z
 const teamBody = {
   name: z.string().trim().min(2).max(100),
   description: z.string().trim().max(500).nullish(),
+  productId: z.string().uuid().optional(),
   managerIds: idList,
   memberIds: idList,
 };
@@ -128,11 +141,12 @@ router.get('/admin/access-options', ...orgAdmins, validate(orgQuery, 'query'), u
 router.get('/admin/users', ...orgAdmins, validate(orgQuery.extend({
   q: z.string().trim().max(100).optional(),
   role: roleEnum.optional(),
-  status: z.enum(['pending', 'active', 'disabled']).optional(),
+  status: z.enum(['pending', 'active', 'disabled', 'invited']).optional(),
 }), 'query'), users.listUsers);
 router.post('/admin/users', ...orgAdmins, validate(userCreate), users.createUser);
 router.patch('/admin/users/:userId', ...orgAdmins, validate(userUpdate), users.updateUser);
 router.post('/admin/users/:userId/reset-password', ...orgAdmins, users.resetPassword);
+router.post('/admin/users/:userId/resend-invite', ...orgAdmins, users.resendInvite);
 router.get('/admin/teams', ...orgAdmins, validate(orgQuery, 'query'), users.listTeams);
 router.post('/admin/teams', ...orgAdmins, validate(z.object({
   organizationId: z.string().uuid().optional(),
@@ -230,6 +244,10 @@ router.post('/admin/products/:productId/text-sources', ...inProduct, validate(z.
   deferIndex: z.boolean().optional(),
 })), products.addTextSource);
 router.get('/admin/products/:productId/setup', ...inProduct, products.getSetup);
+// F-15: certification rules and go live (a Company Admin reads the rules of a product assigned to their company)
+router.get('/admin/products/:productId/program-settings', ...orgAdmins, products.getProgramSettings);
+router.patch('/admin/products/:productId/program-settings', ...superAdmin, scopeTo('product', 'productId'), validate(rulesPatchSchema), products.updateProgramSettings);
+router.post('/admin/products/:productId/go-live', ...superAdmin, scopeTo('product', 'productId'), validate(goLiveSchema), products.goLiveNow);
 router.patch('/admin/products/:productId', ...inProduct, validate(z.object(productBody).partial().refine((v) => Object.keys(v).length > 0, 'Nothing to update')), products.updateProduct);
 router.put('/admin/products/:productId/settings', ...inProduct, validate(settingsBody), products.saveSettings);
 router.post('/admin/products/:productId/learning', ...inProduct, products.createLearning);
@@ -308,6 +326,18 @@ router.post('/admin/modules/:id/outline/review', ...inModule, validate(reviewBod
 router.delete('/admin/modules/:id', ...inModule, course.deleteModule);
 router.post('/admin/modules/:id/write-lessons', ...inModule, course.writeModuleLessons);
 router.post('/admin/modules/:id/publish', ...inModule, course.publishModule);
+router.post('/admin/modules/:id/approve', ...inModule, course.approveModule);
+// F-17 tracks pilot: Super Admin only (a Company Admin cannot add or move modules)
+const inProgramSuper = [...superAdmin, scopeTo('program', 'programId')];
+const inModuleSuper = [...superAdmin, scopeTo('module')];
+router.get('/admin/programs/:programId/tracks', ...inProgram, course.listTracks);
+router.post('/admin/programs/:programId/modules', ...inProgramSuper, validate(z.object({
+  title: z.string().trim().min(3).max(200),
+  kind: z.literal('skills').default('skills'),
+  how: z.enum(['ai', 'hand']),
+  brief: z.string().trim().max(2000).default(''),
+})), course.addTrackModule);
+router.post('/admin/modules/:id/move', ...inModuleSuper, validate(z.object({ direction: z.enum(['up', 'down']) })), course.moveTrackModule);
 router.patch('/admin/lessons/:id', ...inLesson, validate(lessonEdit), course.updateLesson);
 router.post('/admin/lessons/:id/regenerate', ...inLesson, validate(regenerateBody), course.regenerateLesson);
 router.post('/admin/lessons/:id/approve', ...inLesson, course.approveLesson);
@@ -465,5 +495,26 @@ router.get('/learn/roleplay/sessions/:sessionId/evaluation', ...learnerAuth, rol
 router.post('/learn/roleplay/sessions/:sessionId/evaluation', ...learnerAuth, roleplayLimiter, roleplay.rescore);
 router.get('/learn/programs/:programId/readiness', ...learnerAuth, scoring.myReadiness);
 router.get('/learn/certificates/:certificateId/pdf', ...learnerAuth, scoring.certificateFile);
+
+// Activity Log (F-10)
+const activityLogQuery = z.object({
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').optional(),
+  resourceType: z.enum(['PRODUCT', 'PROGRAM', 'TEAM', 'ENROLLMENT', 'SETTINGS']).optional(),
+  action: z.enum(['CREATE', 'UPDATE', 'DELETE']).optional(),
+  userId: z.string().uuid().optional(),
+  organizationId: z.string().uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
+});
+router.get('/admin/activity-log', ...orgAdmins, validate(activityLogQuery, 'query'), activityLog.list);
+router.get('/admin/activity-log/:id', ...orgAdmins, activityLog.getDetail);
+
+// F-12: Dashboard and product overview
+const dashboardQuery = z.object({
+  companyId: z.string().uuid().optional(),
+});
+router.get('/admin/dashboard', ...orgAdmins, validate(dashboardQuery, 'query'), admin.getDashboard);
+router.get('/admin/products/:id/overview', ...inProduct, admin.getProductOverview);
 
 export default router;

@@ -3,22 +3,24 @@
  *  - approveOutline: draft modules → outline_approved; maps chunks to modules
  *  - mapModuleChunks: module_chunks = current chunks of the module's lesson pages
  *  - publishModule: all lessons approved → module published, its chunks published
+ *  - approveModule (F-14): lessons + questions + publish in one transaction
  * The approver and time are stored at each step.
  */
 import prisma from '../../config/database.js';
 import AppError from '../../utils/AppError.js';
 import { mentionsDiscountAmount } from '../../utils/contentGuards.js';
+import { QUIZ_SIZE } from '../quiz/quiz.service.js';
 
 /** Replaces the module's chunk mapping with the live chunks of its lessons' pages. */
-export async function mapModuleChunks(moduleId) {
-  const module = await prisma.modules.findUniqueOrThrow({
+export async function mapModuleChunks(moduleId, db = prisma) {
+  const module = await db.modules.findUniqueOrThrow({
     where: { id: moduleId },
     include: { lessons: true, program: true },
   });
   const urls = [...new Set(module.lessons.flatMap((l) => l.plan?.source_urls || []))];
-  await prisma.module_chunks.deleteMany({ where: { module_id: moduleId } });
+  await db.module_chunks.deleteMany({ where: { module_id: moduleId } });
   if (!urls.length) return { chunks: 0 };
-  const inserted = await prisma.$executeRawUnsafe(
+  const inserted = await db.$executeRawUnsafe(
     `INSERT INTO module_chunks (module_id, chunk_id)
      SELECT $1::uuid, c.id
        FROM kb_chunks c JOIN kb_sources s ON s.id = c.source_id
@@ -82,11 +84,59 @@ export async function publishModule({ moduleId, userId }) {
 }
 
 /** Re-maps the module's chunks and publishes any still in draft (the Assistant searches published chunks only). */
-export async function publishModuleChunks(moduleId) {
-  await mapModuleChunks(moduleId);
-  return prisma.$executeRawUnsafe(
+export async function publishModuleChunks(moduleId, db = prisma) {
+  await mapModuleChunks(moduleId, db);
+  return db.$executeRawUnsafe(
     `UPDATE kb_chunks SET status = 'published'
       WHERE status = 'draft' AND id IN (SELECT chunk_id FROM module_chunks WHERE module_id = $1::uuid)`,
     moduleId,
   );
+}
+
+/**
+ * What approving a module would do, from plain data (no database): the problems that
+ * block it, each naming its lesson, and the question ids that go live.
+ * Flagged, unverified and retired questions stay out; the module needs QUIZ_SIZE usable ones.
+ */
+export function planModuleApproval({ module, lessons, questions }) {
+  const problems = [];
+  if (module.status === 'published') problems.push('This module is already live.');
+  else if (module.status !== 'outline_approved') problems.push(`A module in status "${module.status}" cannot be approved.`);
+  if (!lessons.length) problems.push('This module has no lessons.');
+  for (const l of lessons) {
+    if (!l.content_md?.trim()) {
+      problems.push(`Lesson "${l.title}" has not been written yet.`);
+    } else if (mentionsDiscountAmount(`${l.content_md}\n${(l.key_points || []).join('\n')}`)) {
+      problems.push(`Lesson "${l.title}" states a discount amount. Remove it before approving.`);
+    }
+  }
+  const toVerify = questions.filter((q) => q.status === 'checked').map((q) => q.id);
+  const usable = toVerify.length + questions.filter((q) => q.status === 'verified').length;
+  if (usable < QUIZ_SIZE) {
+    problems.push(`The quiz needs at least ${QUIZ_SIZE} checked questions; this module has ${usable}.`);
+  }
+  return { problems, toVerify, lessonIds: lessons.map((l) => l.id) };
+}
+
+/**
+ * Approves a module in one click: every lesson, the checked questions, and publishing
+ * the module with its chunks. All or nothing; the error names whatever blocks it.
+ */
+export async function approveModule({ moduleId, userId }) {
+  return prisma.$transaction(async (tx) => {
+    const module = await tx.modules.findUniqueOrThrow({ where: { id: moduleId }, include: { lessons: { orderBy: { sort_order: 'asc' } } } });
+    const questions = await tx.questions.findMany({
+      where: { module_id: moduleId, status: { in: ['checked', 'verified'] } },
+      select: { id: true, status: true },
+    });
+    const plan = planModuleApproval({ module, lessons: module.lessons, questions });
+    if (plan.problems.length) throw new AppError(plan.problems.join(' '), 409);
+
+    const now = new Date();
+    await tx.lessons.updateMany({ where: { id: { in: plan.lessonIds } }, data: { status: 'approved', approved_by: userId, approved_at: now } });
+    await tx.questions.updateMany({ where: { id: { in: plan.toVerify } }, data: { status: 'verified', approved_by: userId, approved_at: now } });
+    const chunksPublished = await publishModuleChunks(moduleId, tx);
+    await tx.modules.update({ where: { id: moduleId }, data: { status: 'published', published_by: userId, published_at: now } });
+    return { lessons: plan.lessonIds.length, questionsApproved: plan.toVerify.length, chunksPublished };
+  });
 }

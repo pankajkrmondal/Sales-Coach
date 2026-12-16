@@ -23,6 +23,10 @@ export const resetPassword = catchAsync(async (req, res) => {
   res.json({ success: true, ...(await users.resetPassword(req.user, req.params.userId)) });
 });
 
+export const resendInvite = catchAsync(async (req, res) => {
+  res.json({ success: true, ...(await users.resendInvite(req.user, req.params.userId)) });
+});
+
 export const listTeams = catchAsync(async (req, res) => {
   res.json({ success: true, ...(await users.listTeams(req.user, req.validated || {})) });
 });

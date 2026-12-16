@@ -6,7 +6,13 @@ import { getQueue, QUEUES } from '../queues/index.js';
 import AppError from '../utils/AppError.js';
 import catchAsync from '../utils/catchAsync.js';
 import { reviewContentUpdate as reviewUpdate } from '../services/sync/syncChanges.service.js';
+import * as keepUpToDate from '../services/sync/updateRevisions.service.js';
+import { enqueue } from '../queues/enqueue.js';
+import { capture } from '../services/activity-log/activity-log.service.js';
 import { accessibleProductIds } from '../services/users/access.service.js';
+import { orgWhere, productOrgWhere } from '../services/users/policy.js';
+import * as productStatus from '../services/admin/productStatus.service.js';
+import * as dashboard from '../services/admin/dashboard.service.js';
 
 /** AI cost page data: spend today and this month, by route, plus daily spend for the last 14 days (doc 09 step 6.4). */
 export const aiUsage = catchAsync(async (req, res) => {
@@ -130,7 +136,7 @@ async function usageInRange({ from, to }) {
 
 /** "Re-sync now" button (doc 10 E2 fallback): queues a website sync for one product. */
 export const runSyncNow = catchAsync(async (req, res) => {
-  const product = await prisma.products.findFirst({ where: { id: req.params.productId, organization_id: req.user.organization_id } });
+  const product = await prisma.products.findFirst({ where: { id: req.params.productId, ...orgWhere(req.user) } });
   if (!product) throw new AppError('Product not found.', 404);
   const job = await getQueue(QUEUES.WEBSITE_SYNC).add(
     'website-sync',
@@ -143,7 +149,7 @@ export const runSyncNow = catchAsync(async (req, res) => {
 /** Self-registered users waiting for approval. */
 export const pendingUsers = catchAsync(async (req, res) => {
   const users = await prisma.users.findMany({
-    where: { organization_id: req.user.organization_id, status: USER_STATUS.PENDING },
+    where: { ...orgWhere(req.user), status: USER_STATUS.PENDING },
     select: { id: true, name: true, email: true, source: true, email_verified_at: true, created_at: true },
     orderBy: { created_at: 'asc' },
   });
@@ -152,7 +158,7 @@ export const pendingUsers = catchAsync(async (req, res) => {
 
 export const approveUser = catchAsync(async (req, res) => {
   const user = await prisma.users.findFirst({
-    where: { id: req.params.userId, organization_id: req.user.organization_id },
+    where: { id: req.params.userId, ...orgWhere(req.user) },
   });
   if (!user) throw new AppError('User not found.', 404);
   if (user.status !== USER_STATUS.PENDING) throw new AppError('This user is not waiting for approval.', 409);
@@ -170,7 +176,7 @@ export const approveUser = catchAsync(async (req, res) => {
 export const signupSettings = catchAsync(async (req, res) => {
   const setting = await prisma.app_settings.findUnique({ where: { key: 'signup_enabled' } });
   const products = await prisma.products.findMany({
-    where: { organization_id: req.user.organization_id },
+    where: orgWhere(req.user),
     select: { id: true, name: true, status: true },
     orderBy: { name: 'asc' },
   });
@@ -188,7 +194,7 @@ export const updateSignupSetting = catchAsync(async (req, res) => {
 
 /** Publishes or unpublishes a product: published products appear in the sign-up list. */
 export const updateProductStatus = catchAsync(async (req, res) => {
-  const product = await prisma.products.findFirst({ where: { id: req.params.productId, organization_id: req.user.organization_id } });
+  const product = await prisma.products.findFirst({ where: { id: req.params.productId, ...orgWhere(req.user) } });
   if (!product) throw new AppError('Product not found.', 404);
   const updated = await prisma.products.update({ where: { id: product.id }, data: { status: req.body.status } });
   res.json({ success: true, product: { id: updated.id, name: updated.name, status: updated.status } });
@@ -200,7 +206,7 @@ export const contentUpdates = catchAsync(async (req, res) => {
   // ?productId= narrows it to one product (the product page, doc 15 Phase 4)
   const accessible = await accessibleProductIds(req.user);
   const productIds = req.validated?.productId ? accessible.filter((id) => id === req.validated.productId) : accessible;
-  const scope = { product_id: { in: productIds }, product: { organization_id: req.user.organization_id } };
+  const scope = { product_id: { in: productIds }, product: productOrgWhere(req.user) };
   const [updates, runs, counts] = await Promise.all([
     prisma.content_updates.findMany({
       where: { ...scope, status: req.validated?.status || 'pending' },
@@ -228,4 +234,87 @@ export const reviewContentUpdate = catchAsync(async (req, res) => {
     organizationId: req.user.organization_id,
   });
   res.json({ success: true, ...result });
+});
+
+/** Org filter for update decisions: a Super Admin works across companies. */
+const updateOrg = (user) => (user.role === 'super_admin' ? null : user.organization_id);
+
+/** One list for the product page: sources, then every change, newest first (F-16). */
+export const productUpdates = catchAsync(async (req, res) => {
+  res.json({ success: true, ...(await keepUpToDate.listProductUpdates(req.params.productId)) });
+});
+
+/** Starts AI revisions of the lessons a change touches (F-16). Only an admin action starts them. */
+export const draftUpdateRevisions = catchAsync(async (req, res) => {
+  const out = await keepUpToDate.draftRevisionsForUpdate({
+    id: req.params.id,
+    organizationId: updateOrg(req.user),
+    userId: req.user.id,
+    preset: req.body.preset,
+    note: req.body.note,
+    lessonIds: req.body.lessonIds,
+    enqueueRewrite: (data) => enqueue(QUEUES.GENERATE, 'lesson-revision', data, { attempts: 1 }),
+  });
+  res.status(202).json({ success: true, ...out });
+});
+
+/** Approves a change and the revisions picked, then rechecks the questions (F-16). */
+export const approveUpdate = catchAsync(async (req, res) => {
+  const out = await keepUpToDate.approveUpdateWithRevisions({
+    id: req.params.id, organizationId: updateOrg(req.user), userId: req.user.id, revisionIds: req.body.revisionIds,
+  });
+  await capture(req.user.organization_id, req.user.id, 'approve', 'content_update', out.update.id, out.update.summary || out.update.url, { status: 'pending' }, { status: 'approved', revisions: out.approvedRevisions }).catch(() => {});
+  res.json({ success: true, ...out });
+});
+
+/** Rejects a change and its draft revisions (F-16). */
+export const rejectUpdate = catchAsync(async (req, res) => {
+  const out = await keepUpToDate.rejectUpdate({ id: req.params.id, organizationId: updateOrg(req.user), userId: req.user.id });
+  res.json({ success: true, ...out });
+});
+
+/** Dashboard data: learners by stage, action items, who needs help (F-12). */
+export const getDashboard = catchAsync(async (req, res) => {
+  let organizationId = req.user.organization_id;
+
+  // Super Admin can filter by companyId; Company Admin cannot
+  if (req.validated?.companyId) {
+    if (req.user.role !== 'super_admin') {
+      return res.status(403).json({
+        success: false,
+        error: 'You can only view dashboard for your organization',
+      });
+    }
+    organizationId = req.validated.companyId;
+  }
+
+  const data = await dashboard.getDashboardData(organizationId);
+  res.json({ success: true, ...data });
+});
+
+/** Product overview: step and review parts (F-12). */
+export const getProductOverview = catchAsync(async (req, res) => {
+  const product = await prisma.products.findUnique({
+    where: { id: req.params.id },
+    include: { modules: true, updates: true, objections: true, buyers: true },
+  });
+
+  if (!product) {
+    return res.status(404).json({ success: false, error: 'Product not found' });
+  }
+
+  // Access control
+  if (req.user.role !== 'super_admin' && product.organization_id !== req.user.organization_id) {
+    return res.status(403).json({ success: false, error: 'You do not have access to this product' });
+  }
+
+  const step = productStatus.productStepInfo(product);
+  const reviewParts = productStatus.reviewParts(product);
+
+  res.json({
+    success: true,
+    product,
+    step,
+    reviewParts,
+  });
 });

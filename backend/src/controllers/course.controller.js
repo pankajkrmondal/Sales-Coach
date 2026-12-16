@@ -13,22 +13,24 @@ import * as pool from '../services/quiz/questionPool.service.js';
 import * as revisions from '../services/course/lessonRevision.service.js';
 import * as academy from '../services/course/academy.service.js';
 import { reviewModuleOutline } from '../services/course/outline.service.js';
-import { approveLesson as approveLessonService, approveOutline as approveOutlineService, publishModule as publishModuleService } from '../services/course/courseState.service.js';
+import { approveLesson as approveLessonService, approveOutline as approveOutlineService, publishModule as publishModuleService, approveModule as approveModuleService } from '../services/course/courseState.service.js';
+import * as tracks from '../services/course/tracks.service.js';
+import { orgWhere, productOrgWhere } from '../services/users/policy.js';
 
 const GENERATE_JOB = { attempts: 1 }; // the gateway already retries provider errors
 
-async function programInOrg(programId, orgId) {
-  const program = await prisma.programs.findFirst({ where: { id: programId, organization_id: orgId } });
+async function programInOrg(programId, user) {
+  const program = await prisma.programs.findFirst({ where: { id: programId, ...orgWhere(user) } });
   if (!program) throw new AppError('Program not found.', 404);
   return program;
 }
-async function moduleInOrg(moduleId, orgId) {
-  const module = await prisma.modules.findFirst({ where: { id: moduleId, organization_id: orgId } });
+async function moduleInOrg(moduleId, user) {
+  const module = await prisma.modules.findFirst({ where: { id: moduleId, ...orgWhere(user) } });
   if (!module) throw new AppError('Module not found.', 404);
   return module;
 }
-async function lessonInOrg(lessonId, orgId) {
-  const lesson = await prisma.lessons.findFirst({ where: { id: lessonId, module: { organization_id: orgId } }, include: { module: true } });
+async function lessonInOrg(lessonId, user) {
+  const lesson = await prisma.lessons.findFirst({ where: { id: lessonId, module: { ...orgWhere(user) } }, include: { module: true } });
   if (!lesson) throw new AppError('Lesson not found.', 404);
   return lesson;
 }
@@ -36,7 +38,7 @@ async function lessonInOrg(lessonId, orgId) {
 /** The product's sales program with every module and lesson. */
 export const getCourse = catchAsync(async (req, res) => {
   const program = await prisma.programs.findFirst({
-    where: { product_id: req.params.productId, organization_id: req.user.organization_id, type: 'sales' },
+    where: { product_id: req.params.productId, ...orgWhere(req.user), type: 'sales' },
     include: {
       modules: {
         orderBy: { sort_order: 'asc' },
@@ -55,7 +57,7 @@ export const getCourse = catchAsync(async (req, res) => {
 });
 
 export const generateOutline = catchAsync(async (req, res) => {
-  const program = await programInOrg(req.params.programId, req.user.organization_id);
+  const program = await programInOrg(req.params.programId, req.user);
   const advanced = await prisma.modules.count({ where: { program_id: program.id, status: { not: 'draft' } } });
   if (advanced) throw new AppError('Some modules are already approved, so the outline cannot be regenerated.', 409);
   const jobId = await enqueue(QUEUES.GENERATE, 'course-outline', { programId: program.id, userId: req.user.id }, GENERATE_JOB);
@@ -63,14 +65,26 @@ export const generateOutline = catchAsync(async (req, res) => {
 });
 
 export const approveOutline = catchAsync(async (req, res) => {
-  const program = await programInOrg(req.params.programId, req.user.organization_id);
+  const program = await programInOrg(req.params.programId, req.user);
   const result = await approveOutlineService({ programId: program.id, userId: req.user.id });
-  res.json({ success: true, ...result });
+  // F-13: approving the plan is the one pause; the academy carries on by itself.
+  // A failed start (budget, credit, queue) does not undo the approval: the build button still works.
+  // Only for products on the new flow: MeraWork and other older products keep pressing "Build academy" themselves.
+  let started = { started: false };
+  if (pool.isQuestionsBeforeLive(program.settings)) {
+    try {
+      const run = await academy.startAcademy({ program, user: req.user });
+      started = { started: true, jobId: run.jobId, estimate: run.estimate };
+    } catch (err) {
+      started = { started: false, reason: err.message };
+    }
+  }
+  res.json({ success: true, ...result, academy: started });
 });
 
 /** The agent re-checks the outline text against the module's lessons; returns a proposal, saves nothing. */
 export const reviewOutline = catchAsync(async (req, res) => {
-  const module = await moduleInOrg(req.params.id, req.user.organization_id);
+  const module = await moduleInOrg(req.params.id, req.user);
   const proposal = await reviewModuleOutline({ moduleId: module.id, note: req.body?.note || '', userId: req.user.id });
   res.json({ success: true, proposal });
 });
@@ -80,7 +94,7 @@ export const reviewOutline = catchAsync(async (req, res) => {
  * a concept that has questions cannot be removed (its questions would lose their topic).
  */
 export const updateModule = catchAsync(async (req, res) => {
-  const module = await moduleInOrg(req.params.id, req.user.organization_id);
+  const module = await moduleInOrg(req.params.id, req.user);
   const { title, summary, objectives, concepts } = req.body;
   if (concepts !== undefined && module.status === 'published') {
     const kept = new Set(concepts.map((c) => c.id).filter(Boolean));
@@ -107,14 +121,14 @@ export const updateModule = catchAsync(async (req, res) => {
 });
 
 export const deleteModule = catchAsync(async (req, res) => {
-  const module = await moduleInOrg(req.params.id, req.user.organization_id);
+  const module = await moduleInOrg(req.params.id, req.user);
   if (module.status !== 'draft') throw new AppError('Only modules of a draft outline can be deleted.', 409);
   await prisma.modules.delete({ where: { id: module.id } });
   res.json({ success: true });
 });
 
 export const writeModuleLessons = catchAsync(async (req, res) => {
-  const module = await moduleInOrg(req.params.id, req.user.organization_id);
+  const module = await moduleInOrg(req.params.id, req.user);
   if (module.status !== 'outline_approved') throw new AppError('Approve the outline first. Lessons of a published module cannot be rewritten.', 409);
   const jobId = await enqueue(QUEUES.GENERATE, 'module-lessons', { moduleId: module.id, userId: req.user.id }, GENERATE_JOB);
   res.status(202).json({ success: true, jobId });
@@ -122,7 +136,7 @@ export const writeModuleLessons = catchAsync(async (req, res) => {
 
 /** Regenerates one lesson, optionally with a reviewer note ("shorter", "add the Linux facts"). */
 export const regenerateLesson = catchAsync(async (req, res) => {
-  const lesson = await lessonInOrg(req.params.id, req.user.organization_id);
+  const lesson = await lessonInOrg(req.params.id, req.user);
   if (lesson.module.status !== 'outline_approved') throw new AppError('Lessons can be written only while the module outline is approved and not yet published.', 409);
   const jobId = await enqueue(
     QUEUES.GENERATE,
@@ -138,7 +152,7 @@ export const regenerateLesson = catchAsync(async (req, res) => {
  * The plan (title, focus, pages) can change only before the lesson is approved.
  */
 export const updateLesson = catchAsync(async (req, res) => {
-  const lesson = await lessonInOrg(req.params.id, req.user.organization_id);
+  const lesson = await lessonInOrg(req.params.id, req.user);
   if (lesson.module.status === 'published') throw new AppError('This module is published: use "Revise" to change the lesson. Learners keep the live text until the revision is approved.', 409);
   const { title, focus, source_urls, content_md, key_points } = req.body;
   const data = {};
@@ -156,18 +170,29 @@ export const updateLesson = catchAsync(async (req, res) => {
     Object.assign(data, { status: 'draft', approved_by: null, approved_at: null });
   }
   const updated = await prisma.lessons.update({ where: { id: lesson.id }, data });
+  // F-13: questions written before the module was live were checked against the old text.
+  // Send them back to "unverified" so the next build checks them again.
+  if (content_md !== undefined && (await pool.programAllowsEarlyQuestions(lesson.module.program_id))) {
+    await prisma.questions.updateMany({ where: { lesson_id: lesson.id, status: 'checked' }, data: { status: 'unverified' } });
+  }
   res.json({ success: true, lesson: updated });
 });
 
 export const approveLesson = catchAsync(async (req, res) => {
-  const lesson = await lessonInOrg(req.params.id, req.user.organization_id);
+  const lesson = await lessonInOrg(req.params.id, req.user);
   const updated = await approveLessonService({ lessonId: lesson.id, userId: req.user.id });
   res.json({ success: true, lesson: updated });
 });
 
 export const publishModule = catchAsync(async (req, res) => {
-  const module = await moduleInOrg(req.params.id, req.user.organization_id);
+  const module = await moduleInOrg(req.params.id, req.user);
   const result = await publishModuleService({ moduleId: module.id, userId: req.user.id });
+  res.json({ success: true, ...result });
+});
+
+export const approveModule = catchAsync(async (req, res) => {
+  const module = await moduleInOrg(req.params.id, req.user);
+  const result = await approveModuleService({ moduleId: module.id, userId: req.user.id });
   res.json({ success: true, ...result });
 });
 
@@ -181,10 +206,10 @@ async function revisionInOrg(id, orgId) {
 
 /** Starts a draft revision; origin "ai" also queues a rewrite from the current website text. */
 export const startRevision = catchAsync(async (req, res) => {
-  const lesson = await lessonInOrg(req.params.id, req.user.organization_id);
+  const lesson = await lessonInOrg(req.params.id, req.user);
   const { origin, note, contentUpdateId } = req.body;
   if (contentUpdateId) {
-    const update = await prisma.content_updates.findFirst({ where: { id: contentUpdateId, product: { organization_id: req.user.organization_id } } });
+    const update = await prisma.content_updates.findFirst({ where: { id: contentUpdateId, product: productOrgWhere(req.user) } });
     if (!update) throw new AppError('Website update not found.', 404);
   }
   const { revision, created } = await revisions.startRevision({ lessonId: lesson.id, userId: req.user.id, origin, note, contentUpdateId });
@@ -219,7 +244,7 @@ export const rejectRevision = catchAsync(async (req, res) => {
 
 /** Tier 1 re-check of a revised lesson's questions (one call, about $0.001); runs inline. */
 export const recheckLessonQuestions = catchAsync(async (req, res) => {
-  const lesson = await lessonInOrg(req.params.id, req.user.organization_id);
+  const lesson = await lessonInOrg(req.params.id, req.user);
   const result = await revisions.recheckLessonQuestions({ lessonId: lesson.id, userId: req.user.id });
   res.json({ success: true, checked: result.checked, flagged: result.flagged });
 });
@@ -227,7 +252,7 @@ export const recheckLessonQuestions = catchAsync(async (req, res) => {
 // ── Question pool (doc 09 steps 4.1–4.2) ─────────────────────────────
 
 export const listQuestions = catchAsync(async (req, res) => {
-  const module = await moduleInOrg(req.params.id, req.user.organization_id);
+  const module = await moduleInOrg(req.params.id, req.user);
   const status = req.validated?.status;
   const questions = await prisma.questions.findMany({
     where: { module_id: module.id, ...(status ? { status } : {}) },
@@ -238,7 +263,7 @@ export const listQuestions = catchAsync(async (req, res) => {
 
 /** The agent proposes answer options for a question the admin wrote; saves nothing. */
 export const suggestQuestion = catchAsync(async (req, res) => {
-  const module = await moduleInOrg(req.params.id, req.user.organization_id);
+  const module = await moduleInOrg(req.params.id, req.user);
   const { stem, correct_answer: correctAnswer, lesson_id: lessonId } = req.body;
   const suggestion = await pool.suggestQuestionOptions({ moduleId: module.id, stem, correctAnswer, lessonId, userId: req.user.id });
   res.json({ success: true, suggestion });
@@ -246,20 +271,22 @@ export const suggestQuestion = catchAsync(async (req, res) => {
 
 /** An admin adds a question by hand. It starts as "checked" and goes live with Approve. */
 export const addQuestion = catchAsync(async (req, res) => {
-  const module = await moduleInOrg(req.params.id, req.user.organization_id);
+  const module = await moduleInOrg(req.params.id, req.user);
   const question = await pool.addManualQuestion({ moduleId: module.id, question: req.body, userId: req.user.id });
   res.status(201).json({ success: true, question });
 });
 
 export const buildQuestions = catchAsync(async (req, res) => {
-  const module = await moduleInOrg(req.params.id, req.user.organization_id);
-  if (module.status !== 'published') throw new AppError('Publish the module before writing its quiz questions.', 409);
+  const module = await moduleInOrg(req.params.id, req.user);
+  if (module.status !== 'published' && !(await pool.programAllowsEarlyQuestions(module.program_id))) {
+    throw new AppError('Publish the module before writing its quiz questions.', 409);
+  }
   const jobId = await enqueue(QUEUES.GENERATE, 'question-pool', { moduleId: module.id, userId: req.user.id }, GENERATE_JOB);
   res.status(202).json({ success: true, jobId });
 });
 
 export const approveQuestions = catchAsync(async (req, res) => {
-  const module = await moduleInOrg(req.params.id, req.user.organization_id);
+  const module = await moduleInOrg(req.params.id, req.user);
   res.json({ success: true, ...(await pool.approvePool({ moduleId: module.id, userId: req.user.id })) });
 });
 
@@ -291,7 +318,9 @@ export const setQuestionStatus = catchAsync(async (req, res) => {
   const q = await questionInOrg(req.params.id, req.user.organization_id);
   const { status } = req.body;
   if (status === 'verified' && q.status !== 'checked') throw new AppError('Only a checked question can be approved. Edit a flagged one first.', 409);
-  if (status === 'verified' && q.module.status !== 'published') throw new AppError('Publish the module first.', 409);
+  if (status === 'verified' && q.module.status !== 'published' && !(await pool.programAllowsEarlyQuestions(q.module.program_id))) {
+    throw new AppError('Publish the module first.', 409);
+  }
   const updated = await prisma.questions.update({
     where: { id: q.id },
     data: status === 'verified' ? { status, approved_by: req.user.id, approved_at: new Date() } : { status },
@@ -303,20 +332,48 @@ export const setQuestionStatus = catchAsync(async (req, res) => {
 
 /** What Build academy would do now, what waits for a person, the last run and today's budget. */
 export const getAcademy = catchAsync(async (req, res) => {
-  const program = await programInOrg(req.params.programId, req.user.organization_id);
+  const program = await programInOrg(req.params.programId, req.user);
   res.json({ success: true, ...(await academy.academyStatus(program)) });
 });
 
 export const startAcademy = catchAsync(async (req, res) => {
-  const program = await programInOrg(req.params.programId, req.user.organization_id);
+  const program = await programInOrg(req.params.programId, req.user);
   res.status(202).json({ success: true, ...(await academy.startAcademy({ program, user: req.user })) });
 });
 
 export const stopAcademy = catchAsync(async (req, res) => {
-  const program = await programInOrg(req.params.programId, req.user.organization_id);
+  const program = await programInOrg(req.params.programId, req.user);
   res.json({ success: true, ...(await academy.stopAcademy({ program })) });
 });
 
 export const getJob = catchAsync(async (req, res) => {
   res.json({ success: true, job: await jobStatus(QUEUES.GENERATE, req.params.jobId) });
+});
+
+// ── Learning tracks (F-17) ────────────────────────────────────────────
+
+export const listTracks = catchAsync(async (req, res) => {
+  const program = await programInOrg(req.params.programId, req.user);
+  res.json({ success: true, tracks: await tracks.listTracks(program.id) });
+});
+
+/** Adds a draft Sales module at the end; how "ai" also queues the draft job (202 with jobId). */
+export const addTrackModule = catchAsync(async (req, res) => {
+  const program = await programInOrg(req.params.programId, req.user);
+  const { title, how, brief } = req.body;
+  const { module, jobId } = await tracks.addModule({
+    program,
+    user: req.user,
+    title,
+    how,
+    brief,
+    enqueueDraft: (moduleId) => enqueue(QUEUES.GENERATE, 'module-draft', { moduleId, userId: req.user.id }, GENERATE_JOB),
+  });
+  res.status(jobId ? 202 : 201).json({ success: true, module, jobId });
+});
+
+export const moveTrackModule = catchAsync(async (req, res) => {
+  const module = await moduleInOrg(req.params.id, req.user);
+  const result = await tracks.moveModule({ moduleId: module.id, direction: req.body.direction, user: req.user });
+  res.json({ success: true, ...result });
 });
