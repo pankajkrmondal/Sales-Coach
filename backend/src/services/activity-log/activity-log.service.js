@@ -4,19 +4,17 @@ import { AccessDenied } from '../../utils/errors.js';
 export async function list(user, filters) {
   const { from, to, resourceType, action, userId, organizationId, limit = 50, offset = 0 } = filters;
 
-  // Access control: Company Admin sees only their company; Super Admin sees all (or filtered by orgId)
-  let scopeOrgId = user.organization_id;
-  if (user.role === 'super_admin' && organizationId) {
-    scopeOrgId = organizationId;
-  } else if (user.role !== 'super_admin' && organizationId && organizationId !== user.organization_id) {
+  // Access control: Company Admin sees only their company; Super Admin sees every company (or one, if asked)
+  if (user.role !== 'super_admin' && organizationId && organizationId !== user.organization_id) {
     throw new AccessDenied('You can only view activity logs for your organization');
   }
+  const where = user.role === 'super_admin'
+    ? (organizationId ? { organization_id: organizationId } : {})
+    : { organization_id: user.organization_id };
 
-  const where = { organization_id: scopeOrgId };
-
-  // Date range filter (default: last 7 days)
-  const toDate = to ? new Date(to) : new Date();
-  const fromDate = from ? new Date(from) : new Date(toDate.getTime() - 7 * 24 * 60 * 60 * 1000);
+  // Date range filter (default: last 7 days). "to" is a day, so it includes the whole of that day.
+  const toDate = to ? new Date(`${to}T23:59:59.999`) : new Date();
+  const fromDate = from ? new Date(`${from}T00:00:00`) : new Date(toDate.getTime() - 7 * 24 * 60 * 60 * 1000);
 
   where.created_at = { gte: fromDate, lte: toDate };
 
@@ -27,7 +25,7 @@ export async function list(user, filters) {
   const [activities, total] = await Promise.all([
     prisma.activity_log.findMany({
       where,
-      include: { user: { select: { id: true, name: true, email: true } } },
+      include: { user: { select: { id: true, name: true, email: true } }, organization: { select: { id: true, name: true } } },
       orderBy: { created_at: 'desc' },
       take: parseInt(limit),
       skip: parseInt(offset),

@@ -291,7 +291,7 @@ export const approveUpdate = catchAsync(async (req, res) => {
   const out = await keepUpToDate.approveUpdateWithRevisions({
     id: req.params.id, organizationId: updateOrg(req.user), userId: req.user.id, revisionIds: req.body.revisionIds,
   });
-  await capture(req.user.organization_id, req.user.id, 'approve', 'content_update', out.update.id, out.update.summary || out.update.url, { status: 'pending' }, { status: 'approved', revisions: out.approvedRevisions }).catch(() => {});
+  await capture(req.user.organization_id, req.user.id, 'APPROVE', 'CONTENT_UPDATE', out.update.id, out.update.summary || out.update.url, { status: 'pending' }, { status: 'approved', revisions: out.approvedRevisions }).catch(() => {});
   res.json({ success: true, ...out });
 });
 

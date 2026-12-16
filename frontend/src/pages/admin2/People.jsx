@@ -78,7 +78,8 @@ export default function People() {
           setCompanies(companiesRes.data.companies || []);
         }
       } catch (err) {
-        setError(err.message);
+        const apiError = err.response?.data?.error;
+        setError(String(apiError?.message || (typeof apiError === 'string' ? apiError : '') || err.message));
         console.error('Error loading people/teams:', err);
       } finally {
         setLoading(false);
@@ -266,7 +267,7 @@ export default function People() {
                 {displayedPeople.length === 0 ? (
                   <tr>
                     <td colSpan={isSuper ? 8 : 7} className="tq-empty">
-                      No users match.
+                      {error ? `Could not load people: ${error}` : loading ? 'Loading…' : 'No users match.'}
                     </td>
                   </tr>
                 ) : (

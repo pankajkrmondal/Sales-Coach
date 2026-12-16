@@ -108,6 +108,8 @@ router.patch('/admin/products/:productId/status', ...superAdmin, validate(z.obje
 
 // Users, teams and companies (G1)
 const orgQuery = z.object({ orgId: z.string().uuid().optional() });
+// People and teams lists: a Super Admin may also ask for 'all' companies (others always get their own)
+const orgOrAllQuery = z.object({ orgId: z.union([z.string().uuid(), z.literal('all')]).optional() });
 const idList = z.array(z.string().uuid()).max(200);
 const roleEnum = z.enum([...ALL_ROLES]);
 const userCreate = z.object({
@@ -140,7 +142,7 @@ const teamBody = {
   memberIds: idList,
 };
 router.get('/admin/access-options', ...orgAdmins, validate(orgQuery, 'query'), users.accessOptions);
-router.get('/admin/users', ...orgAdmins, validate(orgQuery.extend({
+router.get('/admin/users', ...orgAdmins, validate(orgOrAllQuery.extend({
   q: z.string().trim().max(100).optional(),
   role: roleEnum.optional(),
   status: z.enum(['pending', 'active', 'disabled', 'invited']).optional(),
@@ -149,7 +151,7 @@ router.post('/admin/users', ...orgAdmins, validate(userCreate), users.createUser
 router.patch('/admin/users/:userId', ...orgAdmins, validate(userUpdate), users.updateUser);
 router.post('/admin/users/:userId/reset-password', ...orgAdmins, users.resetPassword);
 router.post('/admin/users/:userId/resend-invite', ...orgAdmins, users.resendInvite);
-router.get('/admin/teams', ...orgAdmins, validate(orgQuery, 'query'), users.listTeams);
+router.get('/admin/teams', ...orgAdmins, validate(orgOrAllQuery, 'query'), users.listTeams);
 router.post('/admin/teams', ...orgAdmins, validate(z.object({
   organizationId: z.string().uuid().optional(),
   ...teamBody,
@@ -506,8 +508,8 @@ router.get('/learn/certificates/:certificateId/pdf', ...learnerAuth, scoring.cer
 const activityLogQuery = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').optional(),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').optional(),
-  resourceType: z.enum(['PRODUCT', 'PROGRAM', 'TEAM', 'ENROLLMENT', 'SETTINGS']).optional(),
-  action: z.enum(['CREATE', 'UPDATE', 'DELETE']).optional(),
+  resourceType: z.enum(['PRODUCT', 'PROGRAM', 'MODULE', 'CONTENT_UPDATE', 'TEAM', 'ENROLLMENT', 'SETTINGS']).optional(),
+  action: z.enum(['CREATE', 'UPDATE', 'DELETE', 'APPROVE']).optional(),
   userId: z.string().uuid().optional(),
   organizationId: z.string().uuid().optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),
