@@ -3,21 +3,27 @@ import { useProto } from '../../store.jsx';
 import { PERSONAS, lessonMinutes } from '../../data.js';
 import Icon from '../../icons.jsx';
 import { ArrowLink, CardHead, Hl, LinkButton, PageHead, Stat, StatusPill, TBox } from '../../ui.jsx';
-import { afterThis, callsLeft, certBuyer, courseView, greeting, learnPath, nextStepPath, recommendedBuyer, stagesFor, weekTiles } from '../../selectors.js';
+import { SALES_PATH, afterThis, callsLeft, certBuyer, courseView, greeting, learnPath, nextStepPath, recommendedBuyer, stageOf, stagesFor, weekTiles } from '../../selectors.js';
 import StageBoxes from './StageBoxes.jsx';
+import { TopicTable, salesBand } from './SalesParts.jsx';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** The one line under the greeting: which stage the learner is in and what opens the next. */
 function stageLine(view, stages) {
   const s = view.settings;
-  if (stages.current === 'learning') return 'You are in stage 1 of 3: Learning. Finish every module to open Practise.';
+  const at = (key) => stageOf(stages, key).toLowerCase();
+  if (stages.current === 'learning') return `You are in ${at('learning')}: Product learning. Finish every module to open Sales training.`;
+  if (stages.current === 'sales') {
+    if (stages.learnOff && !stages.sales.view.doneCount) return `You already know ${view.product.name}, so you start with ${at('sales')}: Sales training.`;
+    return `You are in ${at('sales')}: Sales training. Finish Sales basics to open Practise.`;
+  }
   if (stages.current === 'practise') {
     const min = stages.practise.minCalls;
-    return `You are in stage 2 of 3: Practise. Reach ${s.readiness}% readiness${min ? ` and make ${min} scored calls` : ''} to open Certification.`;
+    return `You are in ${at('practise')}: Practise. Reach ${s.readiness}% readiness${min ? ` and make ${min} scored calls` : ''} to open Certification.`;
   }
-  if (stages.current === 'cert') return 'You are in stage 3 of 3: Certification. Pass the certification call to earn your certificate.';
-  return 'You are certified. Learn and Practise stay open whenever you want to brush up.';
+  if (stages.current === 'cert') return `You are in ${at('cert')}: Certification. Pass the certification call to earn your certificate.`;
+  return `You are certified. ${stages.learnOff ? 'Sales training' : 'Product learning, Sales training'} and Practise stay open whenever you want to brush up.`;
 }
 
 /** The dark band: the one thing to do next. */
@@ -51,6 +57,10 @@ function nextBand(state, view, stages) {
       cta: 'Open the course',
       to: learnPath(view),
     };
+  }
+  if (stages.current === 'sales') {
+    const band = salesBand(stages.sales.view);
+    return { ...band, title: `${stages.sales.view.category.name}: ${band.title}` };
   }
   if (stages.current === 'practise') {
     const buyer = recommendedBuyer(state);
@@ -125,7 +135,7 @@ function statusCell(m) {
   return <StatusPill status="locked" />;
 }
 
-/** Learner home: the V2Home board. The three stage boxes appear here only. */
+/** Learner home: the V2Home board. The stage boxes appear here only. */
 export default function LearnerHome() {
   const { state, me } = useProto();
   const view = courseView(state);
@@ -136,6 +146,9 @@ export default function LearnerHome() {
   const total = view.modules.length;
   const after = total - view.modules.indexOf(rows[rows.length - 1]) - 1;
   const certified = stages.current === 'certified';
+  const sales = stages.sales.view;
+  // The table follows the learner: their topics in Sales training, else their modules
+  const showTopics = stages.current === 'sales' || stages.learnOff;
 
   return (
     <>
@@ -149,6 +162,7 @@ export default function LearnerHome() {
         </div>
         <div className="tq-dark-side">
           {band.steps && <BandSteps {...band.steps} />}
+          {band.dots}
           <LinkButton to={band.to} kind="white" size="lg" arrow={!band.icon}>
             {band.cta}
             {band.icon && <Icon name={band.icon} size={16} width={2} />}
@@ -163,45 +177,58 @@ export default function LearnerHome() {
           </h2>
           <p className="tq-sub">Each stage opens when the one before it is finished.</p>
         </div>
-        <StageBoxes state={state} view={view} stages={stages} />
+        <StageBoxes state={state} view={view} stages={stages} preview={state.role !== 'learner'} />
       </section>
 
       <div className="tq-wrap stretch">
-        <section className="tq-card" style={{ flex: '3 1 520px' }} aria-labelledby="course-h">
-          <CardHead
-            icon="learn"
-            id="course-h"
-            title="Your course"
-            sub={`${view.doneCount} of ${total} modules done · pass mark ${view.settings.passMark}%`}
-            extra={<ArrowLink to={learnPath(view)}>All {total} modules</ArrowLink>}
-          />
-          <TBox
-            label="Your course"
-            minWidth={520}
-            cols={[
-              { label: 'Module', width: '50%' },
-              { label: 'Quiz', width: '26%' },
-              { label: 'Status', width: '24%' },
-            ]}
-          >
-            {rows.map((m) => (
-              <tr key={m.n}>
-                <th scope="row">
-                  {m.n}. {m.title}
-                </th>
-                <td>{quizCell(m)}</td>
-                <td>{statusCell(m)}</td>
-              </tr>
-            ))}
-          </TBox>
-          <p className="tq-small" style={{ marginTop: 'auto' }}>
-            {stages.learning.done
-              ? 'Learn stays open: read any module again. Your best quiz score counts.'
-              : after > 0
-                ? `${after} more module${after === 1 ? '' : 's'} open one by one. Your best quiz score counts.`
-                : 'Your best quiz score counts.'}
-          </p>
-        </section>
+        {showTopics ? (
+          <section className="tq-card" style={{ flex: '3 1 520px' }} aria-labelledby="course-h">
+            <CardHead
+              icon="target"
+              id="course-h"
+              title="Your sales training"
+              sub={`${sales.category.name} · ${sales.doneCount} of ${sales.total} topics done · pass mark ${sales.category.passMark}%`}
+              extra={<ArrowLink to={SALES_PATH}>See all</ArrowLink>}
+            />
+            <TopicTable view={sales} short />
+          </section>
+        ) : (
+          <section className="tq-card" style={{ flex: '3 1 520px' }} aria-labelledby="course-h">
+            <CardHead
+              icon="learn"
+              id="course-h"
+              title="Your product learning"
+              sub={`${view.doneCount} of ${total} modules done · pass mark ${view.settings.passMark}%`}
+              extra={<ArrowLink to={learnPath(view)}>All {total} modules</ArrowLink>}
+            />
+            <TBox
+              label="Your product learning"
+              minWidth={520}
+              cols={[
+                { label: 'Module', width: '50%' },
+                { label: 'Quiz', width: '26%' },
+                { label: 'Status', width: '24%' },
+              ]}
+            >
+              {rows.map((m) => (
+                <tr key={m.n}>
+                  <th scope="row">
+                    {m.n}. {m.title}
+                  </th>
+                  <td>{quizCell(m)}</td>
+                  <td>{statusCell(m)}</td>
+                </tr>
+              ))}
+            </TBox>
+            <p className="tq-small" style={{ marginTop: 'auto' }}>
+              {stages.learning.done
+                ? 'Product learning stays open: read any module again. Your best quiz score counts.'
+                : after > 0
+                  ? `${after} more module${after === 1 ? '' : 's'} open one by one. Your best quiz score counts.`
+                  : 'Your best quiz score counts.'}
+            </p>
+          </section>
+        )}
 
         <section className="tq-card" style={{ flex: '2 1 300px' }} aria-labelledby="week-h">
           <CardHead icon="clock" id="week-h" title="This week" />

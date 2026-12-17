@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { App } from 'antd';
 import { useProto, productIdFor } from '../store.jsx';
-import { Button, Crumbs, Field, PageHead } from '../ui.jsx';
+import { BetaTag, Button, Crumbs, Field, PageHead, Pill, cx } from '../ui.jsx';
 import Icon from '../icons.jsx';
 
 const NEXT = [
@@ -10,6 +10,14 @@ const NEXT = [
   ['Build', 'AI, on its own', 'Reads your material and drafts the course plan for you to approve.'],
   ['Review', 'subject expert', 'One checklist. Approve a module at a time.'],
   ['Go live', 'you', 'Set the pass marks, choose who learns it, invite them.'],
+];
+
+/** "Pick its tracks" on the TTrackSetup board. The first two are built for every product today. */
+const TRACKS = [
+  { key: 'product', name: 'Product knowledge', note: 'Built from the product’s website and documents.', tag: 'Ticked by default' },
+  { key: 'sales', name: 'Sales', note: 'Built from the product’s sources and your sales playbook.' },
+  { key: 'support', name: 'Customer support', note: 'Built from your support guides and common issues.', beta: true },
+  { key: 'onboarding', name: 'Customer onboarding', note: 'For the product’s own customers. Later phase.', beta: true },
 ];
 
 function validUrl(text) {
@@ -35,6 +43,9 @@ export default function AddProduct() {
   const [leaveOut, setLeaveOut] = useState('');
   const [pasted, setPasted] = useState('');
   const [companies, setCompanies] = useState([]);
+  const [tracks, setTracks] = useState(['product', 'sales']);
+  const [attach, setAttach] = useState('');
+  const library = state.library.filter((t) => t.status === 'live' || t.status === 'template');
   const [errors, setErrors] = useState({});
   const [over, setOver] = useState(false);
   const otherCompanies = state.companies.filter((c) => !c.owner);
@@ -47,6 +58,7 @@ export default function AddProduct() {
     if (!name.trim()) next.name = 'Enter the product name.';
     if (website.trim() && !validUrl(website.trim())) next.website = 'Enter a full address, starting with https://';
     if (!website.trim() && files.length === 0 && !pasted.trim()) next.sources = 'Add the website, a document or pasted text, so the AI has something to read.';
+    if (!tracks.length && !attach) next.tracks = 'Pick at least one track.';
     setErrors(next);
     if (Object.keys(next).length) return;
     const clean = name.trim();
@@ -57,6 +69,9 @@ export default function AddProduct() {
       website: website.trim(),
       documents: [...files, ...(pasted.trim() ? ['Pasted text'] : [])],
       companies: ['internal', ...companies],
+      // In the board's order, whatever order they were ticked in
+      tracks: TRACKS.map((t) => t.key).filter((k) => tracks.includes(k)),
+      attach: attach || undefined,
     });
     message.success(`${clean} added. The AI is reading it now.`);
     navigate(`/prototype/admin/products/${id}?view=build`);
@@ -141,6 +156,47 @@ export default function AddProduct() {
               </div>
             )}
           </div>
+
+          <fieldset className="tq-group">
+            <legend>Pick its tracks</legend>
+            <div className="tq-grid2" style={{ gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', alignItems: 'stretch' }}>
+              {TRACKS.map((t) => (
+                <label key={t.key} className={cx('tq-choice', tracks.includes(t.key) && 'on')}>
+                  <input type="checkbox" checked={tracks.includes(t.key)} onChange={(e) => setTracks((list) => (e.target.checked ? [...list, t.key] : list.filter((x) => x !== t.key)))} />
+                  <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontWeight: 600 }}>
+                      {t.name}
+                      {t.tag && <Pill sm>{t.tag}</Pill>}
+                      {t.beta && <BetaTag />}
+                    </span>
+                    <span className="tq-li-detail">{t.note}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            <Field
+              label={
+                <>
+                  Or attach a track from the library <BetaTag />
+                </>
+              }
+              htmlFor="pattach"
+            >
+              <select id="pattach" className="tq-select" value={attach} onChange={(e) => setAttach(e.target.value)}>
+                <option value="">None</option>
+                {library.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            {errors.tracks && (
+              <p className="tq-error" role="alert">
+                {errors.tracks}
+              </p>
+            )}
+          </fieldset>
 
           <button type="button" className="tq-disclosure" aria-expanded={advanced} aria-controls="advanced" onClick={() => setAdvanced((v) => !v)}>
             Advanced: sitemap, pages to leave out, pasted text

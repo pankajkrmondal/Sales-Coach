@@ -4,6 +4,8 @@
  * Names of people and companies are examples.
  */
 
+import { BASICS } from './salesData.js';
+
 /** The product's final name, decided 11 Dec 2026. */
 export const PRODUCT_NAME = 'AAPNA AI TrainIQ';
 
@@ -102,6 +104,83 @@ export function pilotTracks() {
   ];
 }
 
+/**
+ * The track library (the TTracksList and TTrackSetup boards), Beta: example tracks only.
+ * A new track starts with what its purpose usually needs; the Super Admin changes the rest
+ * on the track's page. `plays` is who the AI plays in Practise.
+ */
+export const TRACK_STARTS = {
+  product: { cert: false, practise: false, plays: '', skills: [], certTitle: '', requires: '' },
+  sales: {
+    plays: 'A buyer',
+    skills: ['Understanding the customer', 'Pitching', 'Handling objections', 'Communication', 'Closing', 'Product knowledge'],
+    certTitle: '[Product] Sales Certification',
+    requires: 'Product knowledge',
+  },
+  support: {
+    plays: 'An upset customer',
+    skills: ['Understanding the problem', 'Staying calm', 'Product knowledge', 'Communication', 'Solving it'],
+    certTitle: '[Product] Support Certification',
+    requires: 'Product knowledge',
+  },
+  onboarding: { cert: false, practise: false, plays: '', skills: [], certTitle: '', requires: '' },
+  partners: {
+    plays: 'A reseller’s customer',
+    skills: ['Product knowledge', 'Pitching', 'Communication'],
+    certTitle: '[Product] Partner Certification',
+    requires: 'Product knowledge',
+  },
+  internal: { cert: false, practise: false, plays: '', skills: [], certTitle: '', requires: '' },
+};
+
+/** The modules the AI drafts for a new track (example titles). */
+export const TRACK_DRAFTS = {
+  product: ['Product at a glance', 'How it works', 'Key features'],
+  sales: ['Opening the call', 'Discovery questions', 'Handling objections', 'Closing and next steps'],
+  support: ['Common issues and first steps', 'Handling an upset customer', 'When to pass a case on'],
+  onboarding: ['Your first day', 'Setting up your team', 'Getting help'],
+  partners: ['What you can offer', 'Who to offer it to', 'Working with us'],
+  internal: ['Why this matters', 'What we expect', 'Who to ask'],
+};
+
+export function newTrack(purpose) {
+  const s = TRACK_STARTS[purpose];
+  return {
+    name: `${TRACK_PURPOSES[purpose]} (new)`,
+    purpose,
+    products: 'None',
+    teams: 'None',
+    status: 'draft',
+    stages: { learning: true, practise: s.practise !== false, cert: s.cert !== false },
+    plays: s.plays,
+    skills: [...s.skills],
+    certTitle: s.certTitle,
+    requires: s.requires,
+    modules: [],
+  };
+}
+
+function exampleTracks() {
+  const track = (id, name, purpose, products, teams, status, modules) => ({ ...newTrack(purpose), id, name, products, teams, status, modules, example: true });
+  return [
+    track('a-essentials', 'Product A essentials', 'product', 'Product A', 'Sales, Support', 'live', [
+      'Product A at a glance', 'How it works', 'Setting it up', 'Key features', 'Reports', 'Integrations', 'Security and privacy',
+      'Pricing and plans', 'Selling by role', 'Selling by industry', 'Customer stories', 'Common questions', 'Competitors',
+    ]),
+    track('a-selling', 'Selling Product A', 'sales', 'Product A', 'Sales', 'live', ['Opening the call', 'Discovery questions', 'Handling objections', 'Closing and next steps']),
+    track('b-essentials', 'Product B essentials', 'product', 'Product B', 'Support', 'live', [
+      'Product B at a glance', 'How it works', 'Setting it up', 'Key features', 'Reports', 'Integrations', 'Security and privacy', 'Pricing and plans', 'Common questions',
+    ]),
+    track('b-support', 'Supporting Product B', 'support', 'Product B', 'Support', 'review', [
+      'Common issues and first steps', 'Asking the right questions', 'Handling an upset customer', 'Fixing sign-in problems', 'When to pass a case on', 'Closing a case well',
+    ]),
+    track('general-sales', 'General sales skills', 'sales', '3 products', 'Sales', 'template', [
+      'Opening a call', 'Discovery questions', 'Pitching to a need', 'Handling price objections', 'Dealing with “not now”', 'Writing follow-up emails', 'Closing', 'Asking for referrals',
+    ]),
+    track('conduct', 'Code of conduct', 'internal', 'None', 'Everyone', 'draft', ['Respect at work', 'Looking after data', 'Speaking up']),
+  ];
+}
+
 /** The lessons the AI drafts for a module added to a track (example titles). */
 export const NEW_MODULE_LESSONS = ['Overview', 'How it works', 'Common questions', 'Selling it'];
 
@@ -120,7 +199,7 @@ export function makeModules(titles, status, productId) {
 
 /**
  * The certification rules of a product, one per stage (Design v2, 14 Dec 2026):
- * Learning is finished at the quiz pass mark, Practise at the readiness target (plus
+ * Product learning is finished at the quiz pass mark, Practise at the readiness target (plus
  * minCalls scored calls if the Super Admin sets a minimum; null means none), and
  * Certification after certBuyers passed calls, each scored at the readiness target or more.
  */
@@ -133,9 +212,8 @@ export const DEFAULT_SETTINGS = {
   certTitle: 'Sales Certification',
 };
 
-/** The three stages, in order. */
-export const STAGES = ['learning', 'practise', 'cert'];
-export const STAGE_LABEL = { learning: 'Learning', practise: 'Practise', cert: 'Certification', certified: 'Certified', none: 'Not started' };
+/** The stages a learner goes through, in order. "Product learning" was "Learning" until 17 Dec 2026. */
+export const STAGE_LABEL = { learning: 'Product learning', sales: 'Sales training', practise: 'Practise', cert: 'Certification', certified: 'Certified', none: 'Not started' };
 /** Certificate number shown on Asha's example certificate. */
 export const CERT_NO = 'TQ-MW-0241';
 
@@ -393,11 +471,21 @@ export function newRef() {
 const FULL_LESSONS = [0, 1, 2, 3];
 
 /**
- * Asha's example progress at the start of each stage, for the seed (Learning) and for the
+ * Asha's example progress at the start of each stage, for the seed (Product learning) and for the
  * Prototype chip's stage switch. Modules not live yet are left as they are: they join
  * Learning when they go live, without locking a later stage again.
  */
 export function learnerAt(stage, product) {
+  // The first topics of Sales basics, done with example quiz scores
+  const salesProgress = (n) => {
+    const done = BASICS.topics.slice(0, n).map((t, i) => [t.id, [100, 80, 80, 100, 80][i]]);
+    const [lastId, lastScore] = done[done.length - 1];
+    return {
+      steps: Object.fromEntries(done.map(([id]) => [id, ['learn', 'see', 'try']])),
+      quiz: Object.fromEntries(done.map(([id, best]) => [id, { best, tries: 1, passed: true, last: best }])),
+      last: { id: lastId, score: lastScore },
+    };
+  };
   const base = {
     productId: 'merawork',
     read: { 1: FULL_LESSONS, 2: FULL_LESSONS, 3: [0] },
@@ -412,12 +500,16 @@ export function learnerAt(stage, product) {
     certificate: null,
     // When each stage was finished: kept, so a later rule change never takes a stage away
     finished: {},
+    // Sales training, by topic: the steps done and the quiz result
+    sales: { steps: {}, quiz: {}, last: null },
+    // The prototype's stand-in for the team and person switch: no Product learning for this learner
+    learnOff: false,
     week: { lessons: 4, quiz: { n: 2, score: 85, first: true } },
     dailyCallLimit: 10,
   };
   if (stage === 'learning') return base;
 
-  const live = product.modules.filter((m) => m.status === 'live');
+  const live = product.modules.filter((m) => m.status === 'live' && m.track !== 'sales');
   const read = {};
   const quiz = {};
   live.forEach((m) => {
@@ -425,18 +517,27 @@ export function learnerAt(stage, product) {
     const best = 80 + ((m.n * 7) % 16);
     quiz[m.n] = { best, tries: m.n === 3 ? 2 : 1, passed: true, last: best };
   });
-  const practising = {
+  // The middle of Sales training, as on the approved images: three topics done, the fourth next
+  const selling = {
     ...base,
     read,
     quiz,
+    sales: salesProgress(3),
+    finished: { learning: daysAgo(2) },
+    week: { lessons: 2, quiz: { n: live.length, score: quiz[live.length]?.best ?? 85, first: true } },
+  };
+  if (stage === 'sales') return selling;
+
+  const practising = {
+    ...selling,
+    sales: salesProgress(5),
     calls: [
       { id: 'c1', buyer: 'nandita', score: 52, at: daysAgo(2) },
       { id: 'c2', buyer: 'farhan', score: 58, at: daysAgo(1) },
       { id: 'c3', buyer: 'nandita', score: 64, at: minutesAgo(50) },
     ],
     skills: { 'Product knowledge': 72, 'Understanding the customer': 63, Pitching: 62, 'Handling objections': 55, Communication: 62, Closing: 58 },
-    finished: { learning: daysAgo(9) },
-    week: { lessons: 2, quiz: { n: live.length, score: quiz[live.length]?.best ?? 85, first: true } },
+    finished: { learning: daysAgo(9), sales: daysAgo(3) },
   };
   if (stage === 'practise') return practising;
 
@@ -451,7 +552,7 @@ export function learnerAt(stage, product) {
       { id: 'c6', buyer: 'rohan', score: 84, at: daysAgo(1) },
     ],
     skills: { 'Product knowledge': 88, 'Understanding the customer': 84, Pitching: 83, 'Handling objections': 78, Communication: 83, Closing: 76 },
-    finished: { learning: daysAgo(9), practise: daysAgo(1) },
+    finished: { learning: daysAgo(12), sales: daysAgo(7), practise: daysAgo(1) },
   };
   if (stage === 'cert') return ready;
 
@@ -462,6 +563,69 @@ export function learnerAt(stage, product) {
     certificate: { no: CERT_NO, at: now, score: 86 },
     finished: { ...ready.finished, cert: now },
   };
+}
+
+/** The Activity log's example entries; the first six or so are those on the ActivityLog board. */
+function exampleActivity(merawork) {
+  const ritu = { who: 'Ritu Malhotra', role: 'super_admin', company: 'internal' };
+  const kavita = { who: 'Kavita Rao', role: 'company_admin', company: 'mera' };
+  const auto = { who: 'System', role: 'system', company: 'internal' };
+  const site = { ...auto, who: 'Website check' };
+  const DAY = 1440;
+  const add = (minutes, by, did, item, place, result, action, extra) => ({
+    id: newRef(),
+    at: minutesAgo(minutes),
+    ...by,
+    did,
+    item,
+    place,
+    result,
+    action,
+    outcome: 'ok',
+    ref: newRef(),
+    ...extra,
+  });
+  const mod = (n) => merawork.modules.find((m) => m.n === n);
+  const approved = (minutes, n) =>
+    add(minutes, ritu, 'approved', `Module ${n}, “${mod(n).title}”`, `MeraWork · ${mod(n).track === 'sales' ? 'Sales' : 'Product knowledge'} track`, 'Now live for learners',
+      `Approved module ${n} of MeraWork: 4 lessons and 40 quiz questions`, { productId: 'merawork', moduleTitle: mod(n).title });
+  const written = (minutes, n) =>
+    add(minutes, auto, 'proposed', `Module ${n}, “${mod(n).title}”`, 'MeraWork · Sales track', 'Waiting for your review',
+      `Wrote module ${n} of MeraWork: 4 lessons and 40 quiz questions, waiting for review`, { productId: 'merawork', moduleTitle: mod(n).title });
+  const update = (id) => {
+    const u = merawork.updates.find((x) => x.id === id);
+    return { productId: 'merawork', updateId: id, before: u.before, after: u.after };
+  };
+  const asha = { who: 'Asha Kulkarni', role: 'learner', company: 'mera' };
+  const ravi = { who: 'Ravi Mehta', role: 'learner', company: 'mera' };
+  const neha = { who: 'Neha Shah', role: 'learner', company: 'mera' };
+  return newestFirst([
+    add(12, asha, 'finished', 'Lesson “Overview”', 'Module 3', 'Read', 'Finished lesson "Overview" (module 3)'),
+    add(40, ravi, 'finished', 'Module 3 quiz', 'Pass mark 80%', '60%, not passed', 'Took the module 3 quiz: 60%, not passed (pass mark 80%)'),
+    add(75, kavita, 'invited', 'Neha Shah, User', 'Mera Work', 'Invitation email sent', 'Invited Neha Shah as User'),
+    add(95, neha, 'refused', 'Sign-in', 'Mera Work', 'Wrong password', 'Sign-in failed: wrong password', { outcome: 'failed' }),
+    add(200, ritu, 'changed', 'Lesson “What MeraWork does”', 'MeraWork · Product knowledge · Module 1', 'Text edited, waiting for review', 'Proposed a change to module 1, lesson 1 of MeraWork', update('u2')),
+    approved(240, 13),
+    add(1200, auto, 'stopped', 'Lesson writing', 'MeraWork', 'The day’s AI budget was used up', "Lesson writing paused for MeraWork: the day's AI budget was used up", { outcome: 'failed' }),
+    written(DAY, 15),
+    add(1498, site, 'proposed', 'Reports page changed', 'MeraWork · Module 5, lesson 2', 'Waiting for your review', 'Nightly website check of MeraWork: the Reports page changed, 1 proposed update', update('u1')),
+    add(1499, site, 'proposed', 'A page was removed', 'MeraWork · Module 8, lesson 3', 'Waiting for your review', 'Nightly website check of MeraWork: a page was removed, 1 proposed update', update('u3')),
+    add(1500, site, 'checked', 'Website', 'MeraWork · 143 pages', '3 changes found, 2 need an update', 'Nightly website check of MeraWork: 3 changes found, 2 proposed updates', { productId: 'merawork' }),
+    add(1610, kavita, 'removed', 'Rahul Verma, User', 'MeraWork sales training', 'Progress kept for 90 days', 'Removed Rahul Verma from the MeraWork sales training', { person: true }),
+    written(2 * DAY, 14),
+    add(3 * DAY, ritu, 'changed', 'Certification rules', 'MeraWork', 'Readiness: 75% → 80%', 'Saved the certification rules of MeraWork: readiness 80%', {
+      productId: 'merawork', before: 'Readiness: 75%', after: 'Readiness: 80%',
+    }),
+    add(3 * DAY + 370, ritu, 'invited', '2 learners', 'MeraWork · Sales team', 'Invitation emails sent', 'Invited 2 learners to the MeraWork sales training'),
+    add(4 * DAY, kavita, 'added', 'Team “Sales team”', 'Mera Work', '2 people in the team', 'Created the team "Sales team" with 2 people (Mera Work)'),
+    approved(4 * DAY + 120, 12),
+    approved(4 * DAY + 180, 11),
+    add(5 * DAY, ritu, 'approved', '5 AI buyers', 'MeraWork', 'Ready for practice calls', 'Approved the 5 AI buyers of MeraWork', { productId: 'merawork' }),
+    approved(5 * DAY + 60, 10),
+    add(5 * DAY + 200, kavita, 'changed', 'Password of Ravi Mehta', 'Mera Work', 'One-time password given', 'Reset the password of Ravi Mehta: a one-time password was shown to the admin'),
+    add(8 * DAY, ritu, 'approved', 'MeraWork', 'Product', 'Now live for learners', 'MeraWork went live', { productId: 'merawork' }),
+    add(12 * DAY, ritu, 'added', 'Mera Work', 'Company', 'Ready for its people', 'Added the company Mera Work'),
+  ]);
 }
 
 export function seedState() {
@@ -501,7 +665,7 @@ export function seedState() {
       if (m.n === 15) return { ...m, status: 'review', readyAt: daysAgo(1) };
       return m;
     }),
-    sources: { pages: 143, lastCheck: 'last night', documents: [] },
+    sources: { pages: 143, lastCheck: 'last night', found: 3, documents: [] },
     objections: 211,
     updates: [
       {
@@ -554,19 +718,20 @@ export function seedState() {
     buyersApproved: false,
     tracks: pilotTracks(),
     modules: makeModules(GENERIC_MODULES, 'planned', 'example'),
-    sources: { pages: 36, lastCheck: 'today', documents: ['Price list.pdf'] },
+    sources: { pages: 36, lastCheck: 'today', found: 0, documents: ['Price list.pdf'] },
     objections: 84,
     updates: [],
   };
 
   return {
-    version: 5,
+    version: 7,
     role: null,
     companies: [
       { id: 'internal', name: 'Internal', owner: true, active: true, createdAt: daysAgo(40) },
       { id: 'mera', name: 'Mera Work', owner: false, active: true, createdAt: daysAgo(12) },
     ],
     products: [merawork, example],
+    library: exampleTracks(),
     people: [
       { id: 'ritu', name: 'Ritu Malhotra', email: 'ritu@example.com', company: 'internal', role: 'super_admin', team: null, status: 'Active', lastActive: 'Today' },
       { id: 'dev', name: 'Dev Arora', email: 'dev@example.com', company: 'internal', role: 'product_manager', team: null, status: 'Active', lastActive: '3 days ago' },
@@ -581,8 +746,8 @@ export function seedState() {
     // `stages` counts the invited learners in each stage, Asha not included: her own stage
     // is added from her progress, so the admin numbers move when she does.
     stats: {
-      internal: { invited: 3, active: 2, lessonsWeek: 6, quizFirstTime: 100, callsPerLearner: 1, stages: { none: 1, learning: 2, practise: 0, cert: 0, certified: 0 } },
-      mera: { invited: 24, active: 18, lessonsWeek: 96, quizFirstTime: 71, callsPerLearner: 2.4, stages: { none: 2, learning: 10, practise: 6, cert: 2, certified: 3 } },
+      internal: { invited: 3, active: 2, lessonsWeek: 6, quizFirstTime: 100, callsPerLearner: 1, stages: { none: 1, learning: 2, sales: 0, practise: 0, cert: 0, certified: 0 } },
+      mera: { invited: 24, active: 18, lessonsWeek: 96, quizFirstTime: 71, callsPerLearner: 2.4, stages: { none: 2, learning: 7, sales: 3, practise: 6, cert: 2, certified: 3 } },
     },
     needHelp: [
       { id: 'ravi', company: 'mera', name: 'Ravi Mehta', stage: 'learning', reason: 'Module 3 quiz not passed after 2 tries' },
@@ -590,15 +755,7 @@ export function seedState() {
     ],
     ai: { today: 1.4, dailyCap: 5, month: 19.71, monthBudget: 30, activeLearners: 20 },
     learner: learnerAt('learning', merawork),
-    activity: newestFirst([
-      { id: newRef(), at: minutesAgo(12), who: 'Asha Kulkarni', role: 'learner', company: 'mera', action: 'Finished lesson "Overview" (module 3)', outcome: 'ok', ref: newRef() },
-      { id: newRef(), at: minutesAgo(40), who: 'Ravi Mehta', role: 'learner', company: 'mera', action: 'Took the module 3 quiz: 60%, not passed (pass mark 80%)', outcome: 'ok', ref: newRef() },
-      { id: newRef(), at: minutesAgo(75), who: 'Kavita Rao', role: 'company_admin', company: 'mera', action: 'Invited Neha Shah as User', outcome: 'ok', ref: newRef() },
-      { id: newRef(), at: minutesAgo(95), who: 'Neha Shah', role: 'learner', company: 'mera', action: 'Sign-in failed: wrong password', outcome: 'failed', ref: newRef() },
-      { id: newRef(), at: minutesAgo(1500), who: 'System', role: 'system', company: 'internal', action: 'Nightly website check of MeraWork: 3 changes found, 3 proposed updates', outcome: 'ok', ref: newRef() },
-      { id: newRef(), at: minutesAgo(240), who: 'Ritu Malhotra', role: 'super_admin', company: 'internal', action: 'Approved module 13 of MeraWork: 4 lessons and 40 quiz questions', outcome: 'ok', ref: newRef() },
-      { id: newRef(), at: minutesAgo(1200), who: 'System', role: 'system', company: 'internal', action: "Lesson writing paused for MeraWork: the day's AI budget was used up", outcome: 'failed', ref: newRef() },
-    ]),
+    activity: exampleActivity(merawork),
     aiCalls: newestFirst([
       { id: newRef(), at: minutesAgo(12), what: 'Answered a question about a lesson', product: 'MeraWork', who: 'Asha Kulkarni', cost: 0.004, outcome: 'ok' },
       { id: newRef(), at: minutesAgo(1500), what: 'Compared 143 web pages with the last check', product: 'MeraWork', who: 'System', cost: 0.05, outcome: 'ok' },

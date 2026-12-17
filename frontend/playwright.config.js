@@ -68,6 +68,12 @@ export default defineConfig({
       testMatch: 'e2e/F-17-*.spec.js',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
+    // F-18: the prototype, no backend needed
+    {
+      name: 'f18-prototype',
+      testMatch: 'e2e/F-18-*.spec.js',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
     // app: authenticated tests with API (company_admin)
     {
       name: 'app:company-admin',

@@ -30,11 +30,12 @@ export function BetaTag({ sm = true }) {
  * Page title block: breadcrumb or a spaced label (kicker), h1 with an optional pill, one
  * line under it, and an optional field on the right.
  */
-export function PageHead({ crumbs, kicker, title, pill, sub, lead, extra, tight }) {
+export function PageHead({ crumbs, tags, kicker, title, pill, sub, lead, extra, tight }) {
   return (
     <div className="tq-head">
       <div className={cx('tq-head-text', tight && 'tight')} style={{ flex: '1 1 480px' }}>
         {crumbs && <p className="tq-crumb">{crumbs}</p>}
+        {tags && <div className="tq-chips">{tags}</div>}
         {kicker && <p className="tq-label-caps violet">{kicker}</p>}
         <div className="tq-titlerow">
           <h1 className="tq-h1">{title}</h1>
@@ -376,7 +377,7 @@ export function StatusPill({ status, children }) {
   );
 }
 
-/** A learner's stage as a pill, for admins: Not started, Learning, Practise, Certification, Certified. */
+/** A learner's stage as a pill, for admins: Not started, then the four stages, then Certified. */
 export function StagePill({ stage }) {
   return (
     <span className={cx('tq-pill', stage !== 'learning' && `st-${stage}`)}>
@@ -475,7 +476,7 @@ export function Stat({ kicker, value, note }) {
   );
 }
 
-/** A table in a rounded box; cols: [{ label, width, num }]. */
+/** A table in a rounded box; cols: [{ label, width, num, hidden }]. */
 export function TBox({ cols, minWidth = 420, label, children }) {
   return (
     <div className="tq-tbox">
@@ -484,7 +485,7 @@ export function TBox({ cols, minWidth = 420, label, children }) {
           <tr>
             {cols.map((c) => (
               <th key={c.label} scope="col" className={c.num ? 'num' : undefined} style={c.width ? { width: c.width } : undefined}>
-                {c.label}
+                {c.hidden ? <span className="tq-sr">{c.label}</span> : c.label}
               </th>
             ))}
           </tr>

@@ -11,7 +11,8 @@ const WHAT = {
   ],
   company_admin: ['Invites people and makes teams', "Sees their own company's progress", 'Previews the course as a learner'],
   learner: [
-    "Learning: reads the lessons and passes each module's quiz",
+    "Product learning: reads the lessons and passes each module's quiz",
+    'Sales training: learns how to sell, one short topic at a time',
     'Practise: sales calls with AI buyers, up to the readiness target',
     'Certification: one scored call, then the certificate',
   ],
@@ -42,7 +43,7 @@ export default function Start() {
           <Pill>Prototype · Phase 1</Pill>
         </div>
         <p className="tq-lead">
-          Learn the product, practise with AI buyers, get certified. Pick who you are: all three roles share the same example data, so what
+          Learn the product and how to sell it, practise with AI buyers, get certified. Pick who you are: all three roles share the same example data, so what
           one does shows up for the others. Approve a module as the Super Admin and the learner gets it. Every action is written to the
           Activity log, as it will be in the app.
         </p>

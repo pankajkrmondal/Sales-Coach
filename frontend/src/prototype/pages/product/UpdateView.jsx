@@ -26,10 +26,12 @@ function rewrite(preset, text) {
     .replace(/approved in the review/g, 'checked and approved');
 }
 
+const DECIDED = { approved: 'Approved', rejected: 'Rejected', withdrawn: 'Withdrawn' };
+
 const lowerFirst = (s) => s.charAt(0).toLowerCase() + s.slice(1);
 
 function headline(u) {
-  if (u.source === 'Your edit') return u.title;
+  if (u.source !== 'Website changed') return u.title;
   if (!u.after) return `${u.title} · ${u.affects}`;
   return `${u.title} · affects ${lowerFirst(u.affects)}`;
 }
@@ -39,7 +41,7 @@ function Diff({ before, after }) {
     <div className="tq-diffs">
       <div className="tq-diff now">
         <span className="k">Learners see now</span>
-        <span className="v">{before}</span>
+        <span className="v">{before || 'Nothing: the sentence was removed.'}</span>
       </div>
       <div className="tq-diff new">
         <span className="k">Proposed</span>
@@ -185,7 +187,7 @@ export default function UpdateView({ product, moduleN }) {
 
   const pending = product.updates.filter((u) => u.status === 'pending');
   const decided = product.updates.filter((u) => u.status !== 'pending');
-  const siteChanges = pending.filter((u) => u.source === 'Website changed').length;
+  const siteChanges = product.sources.found ?? 0;
   const docs = product.sources.documents;
 
   const decide = (ids, status) => {
@@ -302,7 +304,7 @@ export default function UpdateView({ product, moduleN }) {
             <div key={u.id} className="tq-update" aria-label={headline(u)}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <Pill tone={u.source === 'Your edit' ? 'mist' : 'info'}>{u.source}</Pill>
+                  <Pill tone={u.source === 'Website changed' ? 'info' : 'mist'}>{u.source}</Pill>
                   <span style={{ fontSize: 14, fontWeight: 600 }}>{headline(u)}</span>
                 </div>
                 {expanded ? (
@@ -337,7 +339,7 @@ export default function UpdateView({ product, moduleN }) {
                   <span style={{ fontSize: 14, fontWeight: 600 }}>{headline(u)}</span>
                   <span className="tq-li-detail">{u.decidedAt && when(u.decidedAt)}</span>
                 </span>
-                <Pill tone={u.status === 'approved' ? 'good' : 'new'}>{u.status === 'approved' ? 'Approved' : 'Rejected'}</Pill>
+                <Pill tone={u.status === 'approved' && !u.undone ? 'good' : 'new'}>{u.undone ? 'Undone' : DECIDED[u.status]}</Pill>
               </li>
             ))}
           </ul>

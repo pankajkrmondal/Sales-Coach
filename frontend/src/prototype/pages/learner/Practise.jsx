@@ -5,7 +5,7 @@ import { useProto } from '../../store.jsx';
 import { BUYERS } from '../../data.js';
 import Icon from '../../icons.jsx';
 import { ArrowLink, Band, Button, CardHead, PageHead, ReadinessRing, SkillBars, StatusPill, TBox } from '../../ui.jsx';
-import { callRows, callsLeft, courseView, dayWhen, initials, recommendedBuyer, shortTitle, stagesFor, whyBuyer } from '../../selectors.js';
+import { callRows, callsLeft, courseView, dayWhen, initials, recommendedBuyer, shortTitle, stageOf, stagesFor, whyBuyer } from '../../selectors.js';
 import CallRoom, { CallResult } from './CallRoom.jsx';
 import LockedStage from './LockedStage.jsx';
 
@@ -84,7 +84,7 @@ function ChangeCell({ change }) {
   return <span style={{ color: '#5B5773' }}>0</span>;
 }
 
-/** Practise: the V2Practise board (stage 2 of 3). */
+/** Practise: the V2Practise board, after Sales training. */
 export default function Practise() {
   const { state } = useProto();
   const [params, setParams] = useSearchParams();
@@ -111,7 +111,7 @@ export default function Practise() {
   return (
     <>
       <PageHead
-        kicker="Stage 2 of 3 · Practise"
+        kicker={`${stageOf(stages, 'practise')} · Practise`}
         title="Practise selling"
         lead="Talk to AI buyers as you would to real customers. A call is up to 12 of your messages, and Hinglish is fine."
         extra={

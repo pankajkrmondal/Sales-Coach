@@ -1,5 +1,6 @@
 import dayjs from 'dayjs';
-import { BUYERS, PERSONAS, baseLessonBlocks } from './data.js';
+import { BUYERS, PERSONAS, ROLE_LABEL, baseLessonBlocks } from './data.js';
+import { BASICS, TOPIC_STEPS } from './salesData.js';
 
 export const lessonKey = (productId, n, i) => `${productId}:${n}:${i}`;
 
@@ -12,11 +13,13 @@ export function lessonBlocks(product, n, i) {
     .sort((a, b) => (a.at < b.at ? -1 : 1));
   const base = baseLessonBlocks(product, n, i);
   if (!approved.length) return { blocks: base, changed: [] };
-  const apply = (text) => approved.reduce((t, u) => t.replace(u.before, u.after).trim(), text);
+  // An undone update is left out, and so is the undo itself: the text is as it was before
+  const standing = approved.filter((u) => !u.undone && !u.undoes);
+  const apply = (text) => standing.reduce((t, u) => t.replace(u.before, u.after).trim(), text);
   const blocks = base
     .map((b) => (b.t === 'ul' ? { ...b, items: b.items.map(apply) } : { ...b, text: apply(b.text) }))
     .filter((b) => b.t === 'ul' || b.text !== '');
-  return { blocks, changed: approved.map((u) => u.after).filter(Boolean) };
+  return { blocks, changed: standing.map((u) => u.after).filter(Boolean) };
 }
 
 /** The paragraph "Change text yourself" edits: the lesson's last paragraph, as learners see it now. */
@@ -41,7 +44,9 @@ export function courseView(state) {
   const settings = product.settings;
   let previousComplete = true;
 
-  const modules = product.modules.map((m) => {
+  // Product learning is product knowledge only (17 Dec): the Sales track's modules and the Beta
+  // tracks do not reach learners here
+  const modules = product.modules.filter((m) => inProductLearning(trackOf(product, m.track))).map((m) => {
     const live = m.status === 'live';
     const done = (read[m.n] ?? []).filter((i) => i < m.lessons.length);
     const lessonsComplete = done.length >= m.lessons.length;
@@ -82,8 +87,8 @@ export function courseView(state) {
         .slice(0, 2)
         .map(([k]) => k)
     : [];
-  // Learning counts the modules of every required track that has Learning on (both tracks in the pilot)
-  const tracks = productTracks(product).map((t) => {
+  // Product learning counts the modules of every required track in it
+  const tracks = productTracks(product).filter(inProductLearning).map((t) => {
     const mods = modules.filter((m) => m.track === t.id);
     return { ...t, modules: mods, doneCount: mods.filter((m) => m.complete).length };
   });
@@ -101,6 +106,9 @@ export function productTracks(product) {
   return product.tracks ?? [];
 }
 
+/** Product learning holds the tracks that teach the product; Sales training is its own part. */
+export const inProductLearning = (track) => !track || (!track.beta && track.purpose !== 'sales');
+
 export function trackOf(product, id) {
   return productTracks(product).find((t) => t.id === id);
 }
@@ -108,7 +116,11 @@ export function trackOf(product, id) {
 // The look of a track by its purpose, as on the Learning tracks boards (Sales is amber)
 const TRACK_LOOK = {
   product: { icon: 'products', tone: 'learn' },
-  sales: { icon: 'target', tone: 'cert' },
+  sales: { icon: 'target', tone: 'cert', pill: 'warn' },
+  support: { icon: 'headphones', tone: 'practise', pill: 'info' },
+  onboarding: { icon: 'flag', tone: 'done', pill: 'good' },
+  partners: { icon: 'link', tone: 'pink' },
+  internal: { icon: 'companies', tone: 'plum', pill: 'new' },
 };
 export const trackLook = (track) => TRACK_LOOK[track.purpose] ?? { icon: 'learn', tone: 'plum' };
 
@@ -118,18 +130,56 @@ export function trackStages(track) {
   return on.length === 1 ? `${on[0]} only` : on.join(', ');
 }
 
-/** "Product knowledge and Sales": the names of a product's tracks, for one line of text. */
+/** "Product knowledge": the names of the tracks in Product learning, for one line of text. */
 export function trackNames(product) {
-  const names = productTracks(product).map((t) => t.name);
+  const names = productTracks(product)
+    .filter(inProductLearning)
+    .map((t) => t.name);
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '';
 }
 
-// ---- The three stages (Design v2, 14 Dec 2026) -------------------------------------
+// ---- Sales training (17 Dec 2026) ---------------------------------------------------
 
 /**
- * Learning, then Practise, then Certification; each opens only when the one before it
- * is finished. Learning is finished when every live module's quiz is passed at the pass
- * mark; Practise when readiness reaches the target (and, if the Super Admin set one, the
+ * The learner's Sales basics: each topic's state (done, here, locked), its steps and the
+ * next one to take. Topics open in order, and so do the four steps of a topic; the quiz
+ * opens after Try it. A topic is done when its quiz is passed, and it stays open after that.
+ */
+export function salesView(state) {
+  const { steps, quiz, last } = state.learner.sales;
+  let previousDone = true;
+  const topics = BASICS.topics.map((t, i) => {
+    const q = quiz[t.id];
+    const done = !!q?.passed;
+    const stepsDone = done ? ['learn', 'see', 'try'] : steps[t.id] ?? [];
+    const status = done ? 'done' : previousDone ? 'here' : 'locked';
+    previousDone = previousDone && done;
+    const at = TOPIC_STEPS.findIndex((s) => s.key !== 'quiz' && !stepsDone.includes(s.key));
+    const now = at === -1 ? TOPIC_STEPS.length - 1 : at;
+    return { ...t, n: i + 1, status, quizResult: q, stepsDone, now, nextStep: TOPIC_STEPS[now].key, count: done ? 4 : stepsDone.length };
+  });
+  const doneCount = topics.filter((t) => t.status === 'done').length;
+  return {
+    category: BASICS,
+    topics,
+    total: topics.length,
+    doneCount,
+    allDone: doneCount === topics.length,
+    next: topics.find((t) => t.status === 'here') ?? null,
+    last: last && { ...last, title: BASICS.topics.find((t) => t.id === last.id)?.title },
+  };
+}
+
+export const SALES_PATH = '/prototype/learn/sales';
+export const topicPath = (topic, step = topic.status === 'done' ? 'learn' : topic.nextStep) => `${SALES_PATH}/${topic.id}/${step}`;
+
+// ---- The stages (Design v2, 14 Dec 2026; Sales training added 17 Dec) ----------------
+
+/**
+ * Product learning, Sales training, Practise, then Certification; each opens only when the
+ * one before it is finished. Product learning is finished when every live module's quiz is
+ * passed at the pass mark, and it is left out for a learner who has it switched off;
+ * Sales training when every Sales basics quiz is passed; Practise when readiness reaches the target (and, if the Super Admin set one, the
  * minimum number of scored calls); Certification when the learner has passed the set
  * number of certification calls. A finished stage stays finished (learner.finished), so a
  * module that goes live later or a rule change never locks a stage again.
@@ -142,27 +192,33 @@ export function stagesFor(state, view = courseView(state)) {
   const minCalls = Number(s.minCalls) > 0 ? Number(s.minCalls) : 0;
   const passedCert = (L.certCalls ?? []).filter((c) => c.passed);
 
+  const learnOff = !!L.learnOff;
+  const sales = salesView(state);
   const learningMet = view.liveCount > 0 && view.liveDone === view.liveCount;
-  const learningDone = !!f.learning || learningMet;
+  const learningDone = learnOff || !!f.learning || learningMet;
+  const salesDone = learningDone && (!!f.sales || sales.allDone);
   const readinessMet = view.scored && view.readiness >= s.readiness;
   const callsMet = calls >= minCalls;
-  const practiseDone = learningDone && (!!f.practise || (readinessMet && callsMet));
+  const practiseDone = salesDone && (!!f.practise || (readinessMet && callsMet));
   const certDone = practiseDone && (!!f.cert || passedCert.length >= s.certBuyers);
-  const current = !learningDone ? 'learning' : !practiseDone ? 'practise' : !certDone ? 'cert' : 'certified';
+  const current = !learningDone ? 'learning' : !salesDone ? 'sales' : !practiseDone ? 'practise' : !certDone ? 'cert' : 'certified';
 
   return {
     current,
+    learnOff,
+    order: learnOff ? ['sales', 'practise', 'cert'] : ['learning', 'sales', 'practise', 'cert'],
     // What each stage needs, met or not, for the stage boxes and the menu
     learning: { done: learningDone, at: f.learning, met: learningMet },
-    practise: { open: learningDone, done: practiseDone, at: f.practise, readinessMet, callsMet, calls, minCalls },
+    sales: { open: learningDone, done: salesDone, at: f.sales, view: sales },
+    practise: { open: salesDone, done: practiseDone, at: f.practise, readinessMet, callsMet, calls, minCalls },
     cert: { open: practiseDone, done: certDone, at: f.cert, passed: passedCert.length, need: s.certBuyers },
     // Without the kept "finished" dates: used to date a stage the moment it is finished
-    met: { learning: learningMet, practise: readinessMet && callsMet, cert: passedCert.length >= s.certBuyers },
+    met: { learning: learningMet, sales: sales.allDone, practise: readinessMet && callsMet, cert: passedCert.length >= s.certBuyers },
   };
 }
 
-/** "Stage 1 of 3" and so on, for the label above a page title. */
-export const STAGE_NUMBER = { learning: 1, practise: 2, cert: 3 };
+/** "Stage 2 of 4", or "Stage 1 of 3" with Product learning switched off. */
+export const stageOf = (stages, key) => `Stage ${stages.order.indexOf(key) + 1} of ${stages.order.length}`;
 
 /** The certification buyer the learner meets next: the first one not passed yet. */
 export function certBuyer(state) {
@@ -196,7 +252,7 @@ export function learnerStage(state) {
 
 /** Learners in each stage for some companies: the example counts plus Asha where she belongs. */
 export function stageCounts(state, companyIds) {
-  const counts = { none: 0, learning: 0, practise: 0, cert: 0, certified: 0 };
+  const counts = { none: 0, learning: 0, sales: 0, practise: 0, cert: 0, certified: 0 };
   companyIds.forEach((id) => {
     const st = state.stats[id]?.stages;
     if (st) Object.keys(counts).forEach((k) => (counts[k] += st[k] ?? 0));
@@ -213,7 +269,7 @@ export function personStage(state, person) {
   return state.needHelp.find((h) => h.id === person.id)?.stage ?? 'learning';
 }
 
-/** "Who may need help": Asha while she is in Learning, then the example learners. */
+/** "Who may need help": Asha while she is in Product learning, then the example learners. */
 export function helpList(state, companyIds) {
   const list = state.needHelp.filter((h) => companyIds.includes(h.company));
   const asha = PERSONAS.learner;
@@ -255,17 +311,18 @@ export function whyBuyer(state, buyer) {
   return `Why: ${used ? `you have practised with ${first} least` : `you have not practised with ${first} yet`}. ${trait}`;
 }
 
-/** Where the learner's next step is: the lesson or quiz while Learning, then the stage page. */
+/** Where the learner's next step is: the lesson or quiz in Product learning, then the stage page. */
 export function nextStepPath(view, stage) {
   const { next } = view;
   if (stage === 'cert' || stage === 'certified') return '/prototype/learn/certification';
   if (stage === 'practise') return '/prototype/learn/practise';
+  if (stage === 'sales') return SALES_PATH;
   if (next.kind === 'lesson') return `/prototype/learn/lesson/${next.module.n}/${next.i}`;
   if (next.kind === 'quiz') return `/prototype/learn/quiz/${next.module.n}`;
-  return '/prototype/learn/practise';
+  return SALES_PATH;
 }
 
-/** Where "Learn" in the menu goes: the lesson the learner is on, else the first lesson. */
+/** Where "Product learning" in the menu goes: the lesson the learner is on, else the first lesson. */
 export function learnPath(view) {
   const { next } = view;
   if (next.kind === 'lesson') return `/prototype/learn/lesson/${next.module.n}/${next.i}`;
@@ -435,7 +492,18 @@ export function weekTiles(state, view, stages) {
       {
         kicker: 'Modules done',
         value: `${view.doneCount} of ${view.modules.length}`,
-        label: `${left} to go before Practise opens${notLive ? `; ${notLive} more still in review` : ''}`,
+        label: `${left} to go before Sales training opens${notLive ? `; ${notLive} more still in review` : ''}`,
+      },
+    ];
+  }
+  if (stages.current === 'sales') {
+    const { doneCount, next, last } = stages.sales.view;
+    return [
+      { kicker: 'Topics finished', value: doneCount, label: doneCount ? `Topic ${next.n} is open` : 'Your first topic is ready' },
+      {
+        kicker: 'Latest quiz',
+        value: last ? `${last.score}%` : '—',
+        label: last ? `${last.title}, ${last.score >= stages.sales.view.category.passMark ? 'passed' : 'not passed yet'}` : 'No quiz yet',
       },
     ];
   }
@@ -479,4 +547,118 @@ export function when(at) {
   if (d.isSame(dayjs(), 'day')) return `Today, ${d.format('HH:mm')}`;
   if (d.isSame(dayjs().subtract(1, 'day'), 'day')) return `Yesterday, ${d.format('HH:mm')}`;
   return d.format('D MMM, HH:mm');
+}
+
+// ---- The Activity log (ActivityLog boards, 17 Dec 2026) -----------------------------
+
+/** What an entry did: its pill, and whether it is a change, learner activity or a sign-in. */
+export const DID = {
+  approved: { label: 'Approved', tone: 'info', none: 'Nobody approved anything' },
+  changed: { label: 'Changed', tone: 'mist', none: 'Nobody changed anything' },
+  proposed: { label: 'Proposed', tone: 'new', none: 'Nothing was proposed' },
+  removed: { label: 'Removed', tone: 'warn', none: 'Nobody removed anyone or anything' },
+  invited: { label: 'Invited', tone: 'good', none: 'Nobody was invited' },
+  added: { label: 'Added', tone: 'good', none: 'Nothing was added' },
+  rejected: { label: 'Rejected', tone: 'new', none: 'Nobody rejected anything' },
+  checked: { label: 'Checked', tone: 'new' },
+  sent: { label: 'Sent', tone: 'new' },
+  finished: { label: 'Finished', tone: 'good', group: 'learner' },
+  asked: { label: 'Asked', tone: 'new', group: 'learner' },
+  shared: { label: 'Shared', tone: 'new', group: 'learner' },
+  signin: { label: 'Signed in', tone: 'new', group: 'signin' },
+  demo: { label: 'Prototype', tone: 'new', group: 'signin' },
+  refused: { label: 'Refused', tone: 'bad', group: 'failed' },
+  stopped: { label: 'Stopped', tone: 'bad', group: 'failed' },
+};
+
+/** The entries the signed-in admin may see: a Company Admin only their own company's. */
+export function logFor(state) {
+  if (state.role === 'super_admin') return state.activity;
+  const company = PERSONAS[state.role]?.company;
+  return state.activity.filter((a) => a.company === company);
+}
+
+/** "Super Admin", "Company Admin · Mera Work" or "Automatic". */
+export function roleText(entry, state) {
+  if (entry.role === 'system') return 'Automatic';
+  const company = state && entry.role !== 'super_admin' && state.companies.find((c) => c.id === entry.company)?.name;
+  return [ROLE_LABEL[entry.role], company].filter(Boolean).join(' · ');
+}
+
+/** The update or module an entry is about, as it stands now: waiting, approved, rejected … */
+export function entryState(state, entry) {
+  const product = state.products.find((p) => p.id === entry.productId);
+  if (entry.updateId) {
+    const u = product?.updates.find((x) => x.id === entry.updateId);
+    if (!u) return null;
+    return u.status === 'pending' ? 'waiting' : u.undone ? 'undone' : u.status;
+  }
+  // Only an entry that put something up for review can be waiting; an approval never is
+  if (entry.did !== 'proposed' && entry.did !== 'added') return null;
+  if (entry.moduleTitle) {
+    const m = product?.modules.find((x) => x.title === entry.moduleTitle);
+    return m && (m.status === 'review' ? 'waiting' : 'approved');
+  }
+  if (entry.step === 'plan') return product?.stage === 'plan_ready' ? 'waiting' : 'approved';
+  if (entry.step === 'review') return product?.step === 'review' ? 'waiting' : 'approved';
+  if (entry.trackId && !entry.productId) {
+    const t = state.library.find((x) => x.id === entry.trackId);
+    return t?.status === 'review' ? 'waiting' : null;
+  }
+  return null;
+}
+
+/** The result as it is now: a change that was waiting and has been decided since says so. */
+export function entryResult(state, entry) {
+  const now = entryState(state, entry);
+  if (['approved', 'rejected'].includes(entry.did) || !/waiting for (your )?review/i.test(entry.result ?? '')) return entry.result;
+  if (now === 'approved') return 'Approved since';
+  if (now === 'undone') return 'Approved, then undone';
+  if (now === 'rejected') return 'Rejected since';
+  if (now === 'withdrawn') return 'Withdrawn since';
+  return entry.result;
+}
+
+/** The words that differ, for the marks in "What changed": [{ text, changed }] for each side. */
+export function wordDiff(before, after) {
+  const a = before.split(/(\s+)/).filter(Boolean);
+  const b = after.split(/(\s+)/).filter(Boolean);
+  const len = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i -= 1) {
+    for (let j = b.length - 1; j >= 0; j -= 1) len[i][j] = a[i] === b[j] ? len[i + 1][j + 1] + 1 : Math.max(len[i + 1][j], len[i][j + 1]);
+  }
+  const sides = [[], []];
+  const push = (side, text, changed) => {
+    const list = sides[side];
+    const last = list[list.length - 1];
+    if (last && last.changed === changed) last.text += text;
+    else list.push({ text, changed });
+  };
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) {
+      push(0, a[i], false);
+      push(1, b[j], false);
+      i += 1;
+      j += 1;
+    } else if (j >= b.length || (i < a.length && len[i + 1][j] >= len[i][j + 1])) {
+      push(0, a[i], true);
+      i += 1;
+    } else {
+      push(1, b[j], true);
+      j += 1;
+    }
+  }
+  // One space between two changed words is part of the change, not a gap in the mark
+  return sides.map((list) =>
+    list.reduce((out, part, k) => {
+      const join = !part.changed && /^\s+$/.test(part.text) && list[k - 1]?.changed && list[k + 1]?.changed;
+      const p = join ? { ...part, changed: true } : { ...part };
+      const last = out[out.length - 1];
+      if (last && last.changed === p.changed) last.text += p.text;
+      else out.push(p);
+      return out;
+    }, []),
+  );
 }

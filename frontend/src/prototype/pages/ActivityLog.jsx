@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { useProto, companyName } from '../store.jsx';
-import { AI_DAILY_EXAMPLE, BETA_ROLES, ROLE_LABEL } from '../data.js';
-import { Bar, BetaTag, Button, Field, PageHead, Pill, Seg, Tile } from '../ui.jsx';
-import { when } from '../selectors.js';
+import { AI_DAILY_EXAMPLE } from '../data.js';
+import { Bar, Button, Field, IconTile, PageHead, Pill, Seg, TBox, Tile, cx } from '../ui.jsx';
+import Icon from '../icons.jsx';
+import { DID, entryResult, entryState, initials, logFor, roleText, when } from '../selectors.js';
 
 const money = (n, digits = 2) => `$${n.toFixed(digits)}`;
-const PAGE = 25;
+const PAGE = 6;
 
 function Result({ outcome }) {
   return outcome === 'failed' ? (
@@ -29,122 +30,277 @@ function FailuresToggle({ on, onChange }) {
   );
 }
 
-function Actions() {
-  const { state } = useProto();
-  const [company, setCompany] = useState('all');
-  const [role, setRole] = useState('all');
-  const [person, setPerson] = useState('all');
-  const [text, setText] = useState('');
-  const [failedOnly, setFailedOnly] = useState(false);
-  const [shown, setShown] = useState(PAGE);
-  const people = useMemo(() => Array.from(new Set(state.activity.map((a) => a.who))).sort(), [state.activity]);
+const WHEN = [
+  ['today', 'Today', 'today'],
+  ['7', 'Last 7 days', 'in the last 7 days'],
+  ['30', 'Last 30 days', 'in the last 30 days'],
+  ['all', 'Any time', 'so far'],
+];
+const WHAT = [
+  ['changes', 'All changes'],
+  ['approved', 'Approved'],
+  ['changed', 'Changed'],
+  ['proposed', 'Proposed'],
+  ['removed', 'Removed'],
+  ['invited', 'Invited'],
+  ['added', 'Added'],
+  ['rejected', 'Rejected'],
+  ['learner', 'Learner activity'],
+  ['signin', 'Sign-ins'],
+  ['failed', 'Failures only'],
+  ['everything', 'Everything'],
+];
+const DEFAULTS = { q: '', when: '7', what: 'changes', who: 'anyone' };
 
-  const rows = state.activity.filter(
-    (a) =>
-      (company === 'all' || a.company === company) &&
-      (role === 'all' || a.role === role) &&
-      (person === 'all' || a.who === person) &&
-      (!failedOnly || a.outcome === 'failed') &&
-      a.action.toLowerCase().includes(text.trim().toLowerCase()),
-  );
+function matchesWhat(entry, what) {
+  const failed = entry.outcome === 'failed';
+  if (what === 'everything') return true;
+  if (what === 'failed') return failed;
+  if (failed) return false;
+  const group = DID[entry.did]?.group ?? 'change';
+  if (what === 'changes') return group === 'change';
+  if (what === 'learner' || what === 'signin') return group === what;
+  return entry.did === what;
+}
+
+function since(when) {
+  if (when === 'all') return null;
+  return when === 'today' ? dayjs().startOf('day') : dayjs().subtract(Number(when), 'day');
+}
+
+/** A cell for the CSV: quoted, and never read as a formula by a spreadsheet. */
+function csvCell(value) {
+  const text = String(value ?? '');
+  return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
+}
+
+function downloadCsv(state, rows) {
+  const head = ['When', 'Who', 'Role', 'Company', 'Did', 'What', 'Where', 'Result', 'Reference'];
+  const lines = rows.map((a) => [
+    dayjs(a.at).format('YYYY-MM-DD HH:mm'),
+    a.who,
+    roleText(a),
+    companyName(state, a.company),
+    DID[a.did]?.label,
+    a.item,
+    a.place,
+    entryResult(state, a),
+    a.ref,
+  ]);
+  const csv = [head, ...lines].map((r) => r.map(csvCell).join(',')).join('\r\n');
+  // The mark at the start makes Excel read the file as UTF-8
+  const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `activity-log-${dayjs().format('YYYY-MM-DD')}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/** The filters live in the address, so "Back" from an entry's details keeps them. */
+function useFilters() {
+  const [params, setParams] = useSearchParams();
+  const pick = (key, list) => (list.some(([k]) => k === params.get(key)) ? params.get(key) : DEFAULTS[key]);
+  const filters = { q: params.get('q') ?? '', when: pick('when', WHEN), what: pick('what', WHAT), who: params.get('who') ?? 'anyone' };
+  const set = (changes) => {
+    const next = { ...filters, ...changes };
+    setParams(Object.fromEntries(Object.entries(next).filter(([k, v]) => v !== DEFAULTS[k])), { replace: true });
+  };
+  return [filters, set];
+}
+
+function Actions({ filters, set, entries, rows }) {
+  const { state, me } = useProto();
+  const navigate = useNavigate();
+  const [shown, setShown] = useState(PAGE);
+  const people = useMemo(() => Array.from(new Set(entries.map((a) => a.who))).sort(), [entries]);
+  const admin = me?.role === 'super_admin';
+  const whenItem = WHEN.find(([k]) => k === filters.when);
+  const failed = entries.filter((a) => a.outcome === 'failed' && inTime(a, filters.when)).length;
+  const isDefault = Object.keys(DEFAULTS).every((k) => filters[k] === DEFAULTS[k]);
+  const chips = [
+    [rows.length, rows.length === 1 ? 'entry' : 'entries'],
+    [rows.filter((a) => entryState(state, a) === 'waiting').length, admin ? 'waiting for your review' : 'waiting for review'],
+    [rows.filter((a) => a.did === 'approved').length, 'approved'],
+    [rows.filter((a) => a.did === 'removed' && a.person).length, 'people removed'],
+  ];
+  if (chips[3][0] === 1) chips[3][1] = 'person removed';
+  if (filters.what === 'changes') chips[0][1] = rows.length === 1 ? 'change' : 'changes';
+  const person = filters.who === 'anyone' ? '' : ` by ${filters.who}`;
+  const text = filters.q.trim();
+  const nothing = DID[filters.what]?.none ?? 'Nothing happened';
 
   return (
     <>
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-        <Field label="Company" htmlFor="a-company" sm>
-          <select id="a-company" className="tq-select" style={{ width: 170 }} value={company} onChange={(e) => setCompany(e.target.value)}>
-            <option value="all">All companies</option>
-            {state.companies.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Role" htmlFor="a-role" sm>
-          <select id="a-role" className="tq-select" style={{ width: 180 }} value={role} onChange={(e) => setRole(e.target.value)}>
-            <option value="all">All roles</option>
-            {Object.entries(ROLE_LABEL).map(([k, label]) => (
+      <section className="tq-card tq-logfilters" aria-label="Filters">
+        <div className="tq-logfield wide">
+          <label htmlFor="a-q" className="tq-label-caps">
+            Search
+          </label>
+          <span className="tq-iconfield">
+            <Icon name="search" size={18} />
+            <input
+              id="a-q"
+              className="tq-input"
+              type="search"
+              placeholder="A product, module, lesson or person"
+              value={filters.q}
+              onChange={(e) => {
+                set({ q: e.target.value });
+                setShown(PAGE);
+              }}
+            />
+          </span>
+        </div>
+        <div className="tq-logfield">
+          <label htmlFor="a-when" className="tq-label-caps">
+            When
+          </label>
+          <span className="tq-iconfield">
+            <Icon name="calendar" size={18} />
+            <select id="a-when" className="tq-select" value={filters.when} onChange={(e) => set({ when: e.target.value })}>
+              {WHEN.map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </span>
+        </div>
+        <div className="tq-logfield">
+          <label htmlFor="a-what" className="tq-label-caps">
+            What
+          </label>
+          <select id="a-what" className="tq-select" value={filters.what} onChange={(e) => set({ what: e.target.value })}>
+            {WHAT.map(([k, label]) => (
               <option key={k} value={k}>
                 {label}
-                {BETA_ROLES.includes(k) ? ' (Beta)' : ''}
               </option>
             ))}
-            <option value="system">Automatic</option>
           </select>
-        </Field>
-        <Field label="Person" htmlFor="a-person" sm>
-          <select id="a-person" className="tq-select" style={{ width: 180 }} value={person} onChange={(e) => setPerson(e.target.value)}>
-            <option value="all">Everyone</option>
+        </div>
+        <div className="tq-logfield">
+          <label htmlFor="a-who" className="tq-label-caps">
+            Who
+          </label>
+          <select id="a-who" className="tq-select" value={filters.who} onChange={(e) => set({ who: e.target.value })}>
+            <option value="anyone">Anyone</option>
             {people.map((p) => (
               <option key={p} value={p}>
                 {p}
               </option>
             ))}
           </select>
-        </Field>
-        <Field label="Search" htmlFor="a-q" sm>
-          <input id="a-q" className="tq-input" type="search" style={{ width: 220 }} placeholder="What happened" value={text} onChange={(e) => setText(e.target.value)} />
-        </Field>
-        <FailuresToggle on={failedOnly} onChange={setFailedOnly} />
-      </div>
-
-      <div className="tq-table-wrap">
-        <table className="tq-table">
-          <thead>
-            <tr>
-              <th scope="col">When</th>
-              <th scope="col">Who</th>
-              <th scope="col">What happened</th>
-              <th scope="col">Result</th>
-              <th scope="col">Reference</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="tq-empty">
-                  Nothing matches these filters.
-                </td>
-              </tr>
-            ) : (
-              rows.slice(0, shown).map((a) => (
-                <tr key={a.id} className={a.outcome === 'failed' ? 'failed' : undefined}>
-                  <td style={{ whiteSpace: 'nowrap' }}>{when(a.at)}</td>
-                  <td>
-                    <span className="tq-li-text">
-                      <span style={{ fontWeight: 600 }}>{a.who}</span>
-                      <span className="tq-li-detail" style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                        {a.role === 'system' ? 'Automatic' : ROLE_LABEL[a.role]}
-                        {BETA_ROLES.includes(a.role) && <BetaTag />}
-                        {a.company && ` · ${companyName(state, a.company)}`}
-                      </span>
-                    </span>
-                  </td>
-                  <td>{a.action}</td>
-                  <td>
-                    <Result outcome={a.outcome} />
-                  </td>
-                  <td>
-                    <code className="tq-mono" style={{ fontSize: 12, color: '#5B5773' }}>
-                      {a.ref}
-                    </code>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-      {rows.length > shown && (
-        <div style={{ display: 'flex', justifyContent: 'center' }}>
-          <Button size="sm" onClick={() => setShown((n) => n + PAGE)}>
-            Show {Math.min(PAGE, rows.length - shown)} more
-          </Button>
         </div>
+      </section>
+
+      {rows.length === 0 ? (
+        <>
+          <div className="tq-chips">
+            <span className="tq-small">Showing:</span>
+            <Pill>{whenItem[1]}</Pill>
+            <Pill>{WHAT.find(([k]) => k === filters.what)[1]}</Pill>
+            {filters.who !== 'anyone' && <Pill>{filters.who}</Pill>}
+            {text && <Pill>{text}</Pill>}
+          </div>
+          <section className="tq-card tq-logempty">
+            <IconTile icon="clock" size={56} iconSize={24} />
+            <h2 className="tq-h2 lg">No changes match these filters</h2>
+            <p className="tq-lead">
+              {nothing}
+              {text && ` matching “${text}”`}
+              {person} {whenItem[2]}. Try a longer time span, or clear the filters to see every change.
+            </p>
+            <div className="tq-logactions">
+              <Button kind="primary" onClick={() => set(DEFAULTS)} disabled={isDefault}>
+                Clear filters
+              </Button>
+              {filters.when !== '30' && filters.when !== 'all' && <Button onClick={() => set({ when: '30' })}>Show the last 30 days</Button>}
+            </div>
+          </section>
+        </>
+      ) : (
+        <>
+          <div className="tq-chips" aria-live="polite">
+            {chips.map(([n, label]) => (
+              <span key={label} className="tq-count">
+                <b>{n}</b> {label}
+              </span>
+            ))}
+            {failed > 0 && filters.what !== 'failed' && (
+              <button type="button" className="tq-count bad" onClick={() => set({ what: 'failed' })}>
+                <b>{failed}</b> failed
+              </button>
+            )}
+          </div>
+          <div className="tq-logtable">
+            <TBox
+              label="Activity log"
+              minWidth={900}
+              cols={[{ label: 'When', width: 150 }, { label: 'Who', width: 200 }, { label: 'Did', width: 110 }, { label: 'What' }, { label: 'Result', width: 210 }, { label: 'Open', width: 110, hidden: true }]}
+            >
+              {rows.slice(0, shown).map((a) => {
+                const did = DID[a.did];
+                return (
+                  <tr key={a.id}>
+                    <td className="nowrap tq-muted">{when(a.at)}</td>
+                    <td>
+                      <span className="tq-logwho">
+                        <span className={cx('tq-avatar', 's32', a.role === 'system' && 'auto')} aria-hidden="true">
+                          {initials(a.who)}
+                        </span>
+                        <span className="tq-li-text">
+                          <span style={{ fontWeight: 600 }}>{a.who}</span>
+                          <span className="tq-li-detail">{roleText(a, state)}</span>
+                        </span>
+                      </span>
+                    </td>
+                    <td>
+                      <Pill tone={did.tone}>{did.label}</Pill>
+                    </td>
+                    <td>
+                      <span className="tq-li-text">
+                        <span style={{ fontWeight: 600 }}>{a.item}</span>
+                        {a.place && <span className="tq-li-detail">{a.place}</span>}
+                      </span>
+                    </td>
+                    <td className={a.outcome === 'failed' ? 'tq-failtext' : undefined}>{entryResult(state, a)}</td>
+                    <td className="nowrap">
+                      <button
+                        type="button"
+                        className="tq-arrow"
+                        aria-label={`Details: ${a.item}, ${when(a.at)}`}
+                        onClick={() => navigate(`/prototype/admin/activity/${a.id}`)}
+                      >
+                        Details
+                        <Icon name="right" size={16} width={2} />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </TBox>
+            <div className="tq-logfoot">
+              <span className="tq-small">
+                {Math.min(shown, rows.length)} of {rows.length} {chips[0][1]} {whenItem[2]} · newest first
+              </span>
+              {rows.length > shown && (
+                <button type="button" className="tq-arrow" onClick={() => setShown((n) => n + PAGE)}>
+                  Show more
+                  <Icon name="chevron" size={16} width={2} />
+                </button>
+              )}
+            </div>
+          </div>
+        </>
       )}
     </>
   );
+}
+
+function inTime(entry, when) {
+  const from = since(when);
+  return !from || dayjs(entry.at).isAfter(from);
 }
 
 /** A meter: today's or this month's spend against its cap. Amber from 80% of the cap. */
@@ -425,30 +581,65 @@ function AiCalls() {
   );
 }
 
-/** Activity log (Super Admin): every action and AI call. No board; built from the board blocks. */
+/**
+ * Activity log: the ActivityLog boards. The Super Admin sees every company and has a second
+ * tab with the AI calls (not on the boards); a Company Admin sees their own company only.
+ */
 export default function ActivityLog() {
+  const { state, me } = useProto();
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') === 'ai' ? 'ai' : 'actions';
+  const [filters, set] = useFilters();
+  const admin = me?.role === 'super_admin';
+  const tab = admin && params.get('tab') === 'ai' ? 'ai' : 'actions';
+  const entries = useMemo(() => logFor(state), [state]);
+  const text = filters.q.trim().toLowerCase();
+  const rows = entries.filter(
+    (a) =>
+      inTime(a, filters.when) &&
+      matchesWhat(a, filters.what) &&
+      (filters.who === 'anyone' || a.who === filters.who) &&
+      (!text || [a.who, a.item, a.place, a.result, a.action, a.ref].join(' ').toLowerCase().includes(text)),
+  );
   return (
     <>
       <PageHead
+        kicker={`System · ${admin ? 'Super Admin' : 'Company Admin'}`}
         title="Activity log"
-        sub="Every action, error and AI call, newest first. A failure carries a reference you can quote. Only the Super Admin sees this page."
+        lead={
+          tab === 'ai'
+            ? 'Every AI call and what it cost, newest first. Only the Super Admin sees this tab.'
+            : admin
+              ? 'Every change to products, tracks, people and rules: who made it, when, and what it changed. A Company Admin sees only their own company.'
+              : `Every change in ${companyName(state, me?.company)}: who made it, when, and what it changed.`
+        }
         extra={
-          <Seg
-            label="Show"
-            value={tab}
-            onChange={(key) => setParams(key === 'ai' ? { tab: 'ai' } : {})}
-            items={[
-              { key: 'actions', label: 'Actions' },
-              { key: 'ai', label: 'AI calls' },
-            ]}
-          />
+          <div className="tq-logactions">
+            {admin && (
+              <Seg
+                label="Show"
+                value={tab}
+                onChange={(key) => setParams(key === 'ai' ? { tab: 'ai' } : {})}
+                items={[
+                  { key: 'actions', label: 'Actions' },
+                  { key: 'ai', label: 'AI calls' },
+                ]}
+              />
+            )}
+            {tab === 'actions' && (
+              <Button icon="download" onClick={() => downloadCsv(state, rows)} disabled={!rows.length}>
+                Download as CSV
+              </Button>
+            )}
+          </div>
         }
       />
-      <section className="tq-card" aria-label={tab === 'ai' ? 'AI calls' : 'Actions'}>
-        {tab === 'ai' ? <AiCalls /> : <Actions />}
-      </section>
+      {tab === 'ai' ? (
+        <section className="tq-card" aria-label="AI calls">
+          <AiCalls />
+        </section>
+      ) : (
+        <Actions filters={filters} set={set} entries={entries} rows={rows} />
+      )}
     </>
   );
 }

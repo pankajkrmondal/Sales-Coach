@@ -200,7 +200,7 @@ export default function CoursePanel({ view, n, i, onQuiz = false, preview = fals
           </span>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
             <h2 className="tq-title-font" style={{ margin: 0, fontSize: 16, lineHeight: 1.3, fontWeight: 600 }}>
-              {view.product.name} sales training
+              {view.product.name} product learning
             </h2>
             <span style={{ fontSize: 13, color: '#5B5773' }}>
               {view.doneCount} of {total} modules done · {lessons} lessons
@@ -215,10 +215,12 @@ export default function CoursePanel({ view, n, i, onQuiz = false, preview = fals
       </div>
       {groups.map((track, idx) => (
         <Fragment key={track.id}>
-          <p className={`tq-cs-group${idx > 0 ? ' split' : ''}`} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Icon name={trackLook(track).icon} size={13} width={2} />
-            {track.name}
-          </p>
+          {groups.length > 1 && (
+            <p className={`tq-cs-group${idx > 0 ? ' split' : ''}`} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Icon name={trackLook(track).icon} size={13} width={2} />
+              {track.name}
+            </p>
+          )}
           <ol className="tq-cs-list">{renderSection(track)}</ol>
         </Fragment>
       ))}

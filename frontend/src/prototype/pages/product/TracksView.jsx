@@ -1,10 +1,11 @@
 import { Fragment, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { App } from 'antd';
+import { Link, useNavigate } from 'react-router-dom';
+import { App, Modal } from 'antd';
 import { useProto } from '../../store.jsx';
-import { ArrowLink, Button, Card, CardHead, IconTile, Pill, TBox, cx } from '../../ui.jsx';
+import { TRACK_PURPOSES } from '../../data.js';
+import { ArrowLink, BetaTag, Button, Card, CardHead, IconTile, Pill, TBox, cx } from '../../ui.jsx';
 import Icon from '../../icons.jsx';
-import { productTracks, trackLook, trackOf } from '../../selectors.js';
+import { inProductLearning, productTracks, trackLook, trackOf } from '../../selectors.js';
 
 /**
  * Learning tracks (agreed 14 Dec 2026, the TProductTracks board). Every product has its
@@ -36,8 +37,68 @@ export function trackSummary(mods) {
   return parts.length ? `${n} · ${parts.join(', ')}` : n;
 }
 
+/** "Add a track", Beta: a track from the library, or a new one. Its modules go to Review first. */
+function AddTrack({ product, open, onClose }) {
+  const { state, act } = useProto();
+  const { message } = App.useApp();
+  const navigate = useNavigate();
+  const free = state.library.filter((t) => (t.status === 'live' || t.status === 'template') && !trackOf(product, t.id));
+  const [picked, setPicked] = useState('');
+  const track = free.find((t) => t.id === picked) ?? free[0];
+
+  const add = () => {
+    act('TRACK_ATTACH', { productId: product.id, trackId: track.id });
+    message.success(`"${track.name}" is added to ${product.name}. Its modules wait for your review.`);
+    onClose();
+    navigate({ search: `?view=tracks&track=${track.id}` });
+  };
+
+  return (
+    <Modal
+      title={`Add a track to ${product.name}`}
+      open={open}
+      onCancel={onClose}
+      destroyOnHidden
+      footer={
+        <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+          <Button onClick={() => navigate('/prototype/admin/tracks?new=1')}>Make a new track</Button>
+          <Button kind="primary" onClick={add} disabled={!track}>
+            Add the track
+          </Button>
+        </div>
+      }
+    >
+      <div className="tq-panel">
+        <BetaTag />
+        {track ? (
+          <>
+            <div className="tq-field">
+              <label htmlFor="at-track" className="tq-label sm">
+                Track from the library
+              </label>
+              <select id="at-track" className="tq-select" value={track.id} onChange={(e) => setPicked(e.target.value)}>
+                {free.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p className="tq-small">
+              {TRACK_PURPOSES[track.purpose]} · {track.modules.length} modules. They go to Review first; learners see a track once it is given to their team.
+            </p>
+          </>
+        ) : (
+          <p className="tq-small">Every track of the library is on this product already.</p>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
 /** The product's tracks, one card each, under the step tracker on every view of a product. */
 export function TrackStrip({ product, current }) {
+  const [adding, setAdding] = useState(false);
   return (
     <nav aria-label="Tracks of this product" className="tq-tracks">
       {productTracks(product).map((t) => {
@@ -57,13 +118,16 @@ export function TrackStrip({ product, current }) {
           </Link>
         );
       })}
-      <span className="tq-tracktab soon">
-        <Icon name="plus" size={16} width={2} />
-        Add a track
-        <Pill tone="locked" sm>
-          January
-        </Pill>
-      </span>
+      {product.step !== 'build' && (
+        <>
+          <button type="button" className="tq-tracktab soon" onClick={() => setAdding(true)}>
+            <Icon name="plus" size={16} width={2} />
+            Add a track
+            <BetaTag />
+          </button>
+          <AddTrack product={product} open={adding} onClose={() => setAdding(false)} />
+        </>
+      )}
     </nav>
   );
 }
@@ -97,16 +161,25 @@ function StageChips({ track }) {
 const WAYS = [
   { key: 'ai', icon: 'sparkle', title: 'The AI drafts it from the sources', note: '4 lessons and a 40-question quiz, from the website and documents of this product.' },
   { key: 'hand', icon: 'pencil', title: 'Write it yourself, the AI helps', note: 'You name the lessons. The AI tidies them and writes the quiz.' },
+  { key: 'template', icon: 'copy', title: 'From a template', note: 'Start from a ready-made module and fit it to this product.', beta: true },
 ];
 
-/** "Add a module": the three ways on the board; a template comes in January. */
+/** "Add a module": the three ways on the board; the template is Beta. */
 function AddModule({ product, track, onDone }) {
-  const { act } = useProto();
+  const { state, act } = useProto();
+  const templates = state.library.filter((t) => t.status === 'template').flatMap((t) => t.modules);
   const { message } = App.useApp();
   const [title, setTitle] = useState('');
   const [how, setHow] = useState('ai');
   const [lessons, setLessons] = useState('');
   const [error, setError] = useState('');
+
+  // The template's own title, unless one is typed already
+  const pick = (way) => {
+    setHow(way);
+    if (way === 'template' && (!title.trim() || templates.includes(title))) setTitle(templates[0]);
+    setError('');
+  };
 
   const add = () => {
     const list = lessons
@@ -153,30 +226,33 @@ function AddModule({ product, track, onDone }) {
         </legend>
         {WAYS.map((w) => (
           <label key={w.key} className={cx('tq-choice', how === w.key && 'on')}>
-            <input type="radio" name="am-how" value={w.key} checked={how === w.key} onChange={() => setHow(w.key)} />
+            <input type="radio" name="am-how" value={w.key} checked={how === w.key} onChange={() => pick(w.key)} />
             <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600 }}>
                 <Icon name={w.icon} size={16} width={2} style={{ color: '#4F2FB8' }} />
                 {w.title}
+                {w.beta && <BetaTag />}
               </span>
               <span className="tq-li-detail">{w.note}</span>
             </span>
           </label>
         ))}
-        <label className="tq-choice" style={{ cursor: 'not-allowed', background: '#EEF2F5' }}>
-          <input type="radio" name="am-how" value="template" disabled />
-          <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600, color: '#4A465E' }}>
-              <Icon name="copy" size={16} width={2} />
-              From a template
-              <Pill tone="locked" sm>
-                January
-              </Pill>
-            </span>
-            <span className="tq-li-detail">Start from a ready-made module and fit it to this product.</span>
-          </span>
-        </label>
       </fieldset>
+      {how === 'template' && (
+        <div className="tq-field">
+          <label htmlFor="am-template" className="tq-label sm">
+            Template
+          </label>
+          <select id="am-template" className="tq-select" value={templates.includes(title) ? title : ''} onChange={(e) => setTitle(e.target.value)}>
+            {!templates.includes(title) && <option value="">Pick a module to copy</option>}
+            {templates.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       {how === 'hand' && (
         <div className="tq-field">
           <label htmlFor="am-lessons" className="tq-label sm">
@@ -220,9 +296,10 @@ function action(m, goTo) {
   return <span className="tq-muted">—</span>;
 }
 
-/** The learner's course panel in small: a group per track, as option A on the boards. */
+/** The learner's Product learning in small. The Sales track is not in it (17 Dec 2026). */
 function LearnersSee({ product }) {
-  const tracks = productTracks(product);
+  const tracks = productTracks(product).filter(inProductLearning);
+  const salesTrack = productTracks(product).some((t) => !t.beta && t.purpose === 'sales');
   const counted = tracks.filter((t) => t.required && t.stages.learning);
   const rows = (mods) => {
     const shown = mods.length > 4 ? mods.slice(0, 2) : mods;
@@ -253,7 +330,7 @@ function LearnersSee({ product }) {
   };
   return (
     <Card as="aside" style={{ flex: '2 1 280px' }} aria-labelledby="ls-h">
-      <CardHead id="ls-h" icon="learn" tone="mist" title="What learners see" sub="One Learn course, a group per track" />
+      <CardHead id="ls-h" icon="learn" tone="mist" title="What learners see" sub="Product learning, before Sales training" />
       {tracks.map((t) => (
         <div key={t.id} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <p className="tq-cs-group" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -266,8 +343,8 @@ function LearnersSee({ product }) {
       <div className="tq-infonote">
         <Icon name="info" size={18} />
         <p>
-          Practise opens when every quiz in {counted.length === 2 ? 'both tracks' : counted.map((t) => t.name).join(', ')} is passed. A module
-          that is not live yet shows as coming soon.
+          Sales training opens when every quiz in {counted.map((t) => t.name).join(', ') || 'Product learning'} is passed. A module that is not live yet
+          shows as coming soon.{salesTrack && ' Learners do not see the Sales track here: Sales training is a separate part now.'}
         </p>
       </div>
     </Card>
@@ -278,6 +355,8 @@ function LearnersSee({ product }) {
 export default function TracksView({ product, trackId, goTo }) {
   const { act } = useProto();
   const [adding, setAdding] = useState(false);
+  const [drag, setDrag] = useState(null);
+  const [over, setOver] = useState(null);
   const tracks = productTracks(product);
   const track = trackOf(product, trackId) ?? tracks[0];
   if (!track) return null;
@@ -295,11 +374,33 @@ export default function TracksView({ product, trackId, goTo }) {
     .join(' · ');
 
   const move = (m, dir) => act('MODULE_MOVE', { productId: product.id, n: m.n, dir });
+  const endDrag = () => {
+    setDrag(null);
+    setOver(null);
+  };
+  const drop = (m) => {
+    if (drag && drag !== m.n) act('MODULE_MOVE', { productId: product.id, n: drag, to: m.n });
+    endDrag();
+  };
+  // Dragging is for the mouse; the arrows do the same from the keyboard
+  const dropRow = (m) =>
+    drag
+      ? {
+          onDragOver: (e) => {
+            e.preventDefault();
+            setOver(m.n);
+          },
+          onDrop: (e) => {
+            e.preventDefault();
+            drop(m);
+          },
+        }
+      : {};
 
   return (
     <div className="tq-wrap">
       <Card style={{ flex: '5 1 600px' }} aria-labelledby="tr-h">
-        <CardHead id="tr-h" icon={look.icon} tone={look.tone} title={`${track.name} track`} sub={sub} />
+        <CardHead id="tr-h" icon={look.icon} tone={look.tone} title={`${track.name} track`} sub={sub} extra={track.beta && <BetaTag />} />
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <StageChips track={track} />
           {canEdit && !adding && (
@@ -315,9 +416,26 @@ export default function TracksView({ product, trackId, goTo }) {
           cols={[{ label: 'Module' }, { label: 'Lessons', num: true }, { label: 'Quiz' }, { label: 'Status' }, { label: 'Action' }]}
         >
           {mods.map((m, idx) => (
-            <tr key={m.n}>
+            <tr key={m.n} className={cx(drag === m.n && 'dragging', drag && drag !== m.n && over === m.n && 'over')} {...dropRow(m)}>
               <th scope="row">
                 <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  {canEdit && (
+                    <span
+                      className="tq-grip"
+                      draggable
+                      title="Drag to change the order"
+                      aria-hidden="true"
+                      onDragStart={(e) => {
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', String(m.n));
+                        e.dataTransfer.setDragImage(e.currentTarget.closest('tr'), 20, 20);
+                        setDrag(m.n);
+                      }}
+                      onDragEnd={endDrag}
+                    >
+                      <Icon name="grip" size={18} width={2.6} />
+                    </span>
+                  )}
                   {canEdit && (
                     <span className="tq-movebtns">
                       <button
@@ -360,8 +478,8 @@ export default function TracksView({ product, trackId, goTo }) {
           {track.editable
             ? building
               ? 'You can add and move modules here once the build has finished.'
-              : 'Every new module goes through Review, as today: learners see it only after you approve it. Moving a module keeps each learner’s progress with it.'
-            : `In the pilot you change this track’s text and approve its modules, as today. Adding and moving modules comes to every track in January.`}
+              : 'Every new module goes through Review, as today: learners see it only after you approve it. Drag a module, or use the arrows, to change the order; each learner’s progress moves with it.'
+            : `In the pilot you change this track’s text and approve its modules, as today. Adding and moving modules comes to every track later.`}
         </p>
       </Card>
       <LearnersSee product={product} />

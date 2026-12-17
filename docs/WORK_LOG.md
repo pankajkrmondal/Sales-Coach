@@ -5,6 +5,118 @@ Phase 1 covers three roles: Super Admin, Company Admin and User (learner). Every
 
 ---
 
+## 17 Dec 2026 · Sales training in the prototype, learner side (Step 2, second part), waiting for review
+
+The 11 design images were approved, and the screens now work in the prototype (`frontend/src/prototype/`), with example data. No change to the real app, the API or the database.
+
+**What changed**
+- **"Learn" is now "Product learning"**, for the menu item and the stage. Web addresses are the same. The approved images keep the old name.
+- **Four stages:** Product learning, Sales training, Practise, Certification. Practise opens when Sales training is finished.
+- **Sales training:** Sales basics has five topics, each with Learn it, See it, Try it and a 5-question quiz at 80%. Topics and steps open in order. After a failed quiz the learner goes through the topic again.
+- **Calling and Emails** are read-only Beta pages. They change no progress.
+- **Product learning has 13 modules.** Modules 14 and 15 stay in the admin's Sales track, but learners no longer see them.
+- **Prototype chip:** "Asha's stage" has Sales training, and a tick box switches Product learning off for her (three stages). Changing the tick box restarts her example progress.
+- **Admin pages:** stage names, counts and rules show four stages.
+- Saved example data in the browser resets once (`DATA_VERSION` 7).
+
+**Still examples**
+- All topic text, customer lines, replies and quiz questions. Only topic 4 was in the approved images; topics 1, 2, 3 and 5 were written for the prototype and need a check by MeraWork's sales team.
+- Feedback on a reply looks for a few words, and the page says so. The real app needs an AI call each time; its cost has not been worked out.
+
+**Different from the plan**
+- A track's own stage switches on the Tracks pages still say "Learning", because not every track teaches a product.
+
+**Tests**
+- New `frontend/e2e/F-18-prototype-sales-training.spec.js` (8 tests) and `smoke.spec.js` (5): 13 of 13 pass, with no console errors on the prototype pages. They were run with a separate config, because the repo's Playwright setup needs `frontend/.env.e2e`, which is not on this machine. The rest of the suite was not run.
+- `playwright.config.js` has a new project, `f18-prototype`. It has not been run through the repo's own setup yet.
+- Production and staging builds pass. The prototype is not in the production build.
+- New and changed pages were looked at at 1440 px, and the main learner pages at 390 px. No page has sideways scroll; on a phone the topic table scrolls inside its card, like the other tables.
+
+**Logged for a separate discussion: Sales training in Tracks (admin side)**
+
+Decided: a Super Admin or Company Admin adds and sets up Sales training through Tracks. It is not fixed content. To decide:
+- Is each category (Sales basics, Calling, Emails) one track?
+- What can a Company Admin do, and who approves their tracks?
+- Which products, companies and teams does a track apply to, and is it required or optional?
+- What happens to modules 14 and 15 in the product's Sales track?
+
+**Next:** the Tracks discussion, then the team and person switches and the AI buyers page. The design summary still needs its update.
+
+**Commit:** not committed.
+
+---
+
+## 17 Dec 2026 · Sales training screens designed (Step 2, first part), approved
+
+Design images only. No change to the prototype, the real app, the API or the database. The 11 images are in [sales-training-design/](sales-training-design/).
+
+**What they show**
+- Sales training as its own menu item and stage, between Learn and Practise: "Stage 2 of 4".
+- It opens when Learn is finished. If Learn is switched off for a person, it is open from the start and they see three stages (`09`).
+- **Sales basics** has five topics. Each has four steps: Learn it, See it, Try it, Quiz (5 questions, 80% to pass). Topics open in order.
+- Passing all five quizzes opens Practise.
+- Try it is practice only. It gives feedback and a model reply, and does not change the quiz score.
+- **Calling** and **Emails** are Beta previews (`10`, `11`). They are optional and never block Practise.
+
+**Different from today**
+- Three stages become four.
+- Learn has 13 modules, not 15. Modules 14 and 15 are the Sales track today, so they leave Learn. Their content is the starting point for Calling.
+
+**Still examples**
+- The topics, lesson text, customer lines and the Calling and Emails lists. None of them come from real MeraWork calls. The final ones wait for MeraWork's sales team.
+- Feedback on a reply the learner writes needs an AI call each time. Its cost has not been worked out.
+
+**Checks**
+- All 11 images were looked at: no cut-off or overlapping text, and the fonts loaded. Home and Locked were compared with the same prototype pages.
+- The quiz uses today's quiz screen, so it has no new image. There are no phone versions yet.
+
+**To decide in the review**
+- Is "four stages" right?
+- Should modules 14 and 15 move to Calling?
+- What are the final categories?
+
+**Next:** after approval, the team and person switches and the AI buyers page.
+
+**Commit:** not committed.
+
+---
+
+## 17 Dec 2026 · Prototype matched to the design boards (Step 1), waiting for review
+
+Prototype only (`frontend/src/prototype/`), with example data. No change to the real app, the API or the database. The learner pages are left out, because their design is done in the real app.
+
+**What changed**
+- **Activity log**, to the three `ActivityLog-*` boards: filters (Search, When, What, Who), counts, new columns, CSV of the filtered rows, a Details page with before and after, Undo, and the empty state. A Company Admin can now open it and sees their own company only; until now only the Super Admin could.
+- **Tracks (Beta):** a Tracks menu item with the track list, New track and track settings. "Add a product" picks its tracks. On a product page, "Add a track" and "From a template" work, and modules can be dragged into order (the arrows stay).
+- **Website changes** on the product page now says "3 changes found", like the board.
+- Saved example data in the browser resets once (`DATA_VERSION` 6).
+
+**Different from the boards**
+- Undo withdraws a change that is still waiting for review, because learners never saw it. Once a change is live, Undo saves the old text as a proposed update, as the board says.
+- The AI calls tab and a "failed" count are kept in the log.
+- Tracks added to a product do not reach learners yet; that comes with the team switches in Step 2.
+- Product knowledge modules still cannot be added or moved. Only Sales and added tracks allow it.
+
+**Tests**
+- Playwright script on the dev server: 0 failures. It covers every "What" filter, CSV, Details, Undo, Company Admin scope, tracks, dragging and adding a product. No page errors and no API calls. The new and changed screens it opened at 390 px have no sideways scroll. The script is not in the repo.
+- Production build to a temporary folder passes, with no prototype code in it.
+- Not run: the repo's Playwright suite (`frontend/e2e`).
+
+**Decisions (17 Dec scrum and follow-up)**
+- Learn holds product knowledge only. Sales training becomes its own part, split into categories such as calling and emails. The final categories wait for MeraWork's sales team.
+- The order is Learn, Sales training, Practise, Certification. Learn, Sales training and Practise can each be switched on or off per team, with an override per person.
+- Admins can create buyer roles with a mood and a short prompt.
+- The v3 role play stays as it is for now.
+
+**Next (Step 2, after Step 1 is approved)**
+- Design the learner's Sales training screens, then stop for review.
+- Add the team and person switches and the AI buyers page.
+- Update the prototype README and the design summary. Both still describe the 14 Dec version.
+
+**Commit:** not committed.
+
+---
+
 ## 16 Dec 2026 · Tracks pilot (F-17), live run pending
 
 - Product page has a Tracks view (`?view=tracks&track=product|sales`) and a track strip. Product knowledge (kinds product, segment) is read only; Sales (kind skills) has Add a module (by hand or AI draft) and Move up/down, Super Admin only.

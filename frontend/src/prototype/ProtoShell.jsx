@@ -10,9 +10,9 @@ import { courseView, initials, learnPath, stagesFor } from './selectors.js';
 const P = '/prototype';
 
 /**
- * The menu of each role in groups, as on the v2 boards. The Activity log stays under
- * System for the Super Admin (planned, though the v2 board leaves it out); the Company
- * Admin gets Settings with the rules read-only, as the V2Rules board says.
+ * The menu of each role in groups, as on the v2 boards. Both admins have the Activity log
+ * (a Company Admin sees their own company's entries); the Company Admin gets Settings with
+ * the rules read-only, as the V2Rules board says. Tracks is Beta.
  */
 function menuFor(role, learner) {
   if (role === 'super_admin') {
@@ -22,6 +22,7 @@ function menuFor(role, learner) {
         label: 'Manage',
         items: [
           { to: `${P}/admin/products`, icon: 'products', label: 'Products', match: (p) => p.startsWith(`${P}/admin/products`) },
+          { to: `${P}/admin/tracks`, icon: 'tracks', label: 'Tracks', match: (p) => p.startsWith(`${P}/admin/tracks`) },
           { to: `${P}/admin/people`, icon: 'people', label: 'People', match: (p) => p.startsWith(`${P}/admin/people`) },
           { to: `${P}/admin/companies`, icon: 'companies', label: 'Companies', match: (p) => p.startsWith(`${P}/admin/companies`) },
         ],
@@ -30,7 +31,7 @@ function menuFor(role, learner) {
         label: 'System',
         items: [
           { to: `${P}/admin/settings`, icon: 'settings', label: 'Settings', match: (p) => p.startsWith(`${P}/admin/settings`) },
-          { to: `${P}/admin/activity`, icon: 'activity', label: 'Activity log', match: (p) => p.startsWith(`${P}/admin/activity`) },
+          { to: `${P}/admin/activity`, icon: 'clock', label: 'Activity log', match: (p) => p.startsWith(`${P}/admin/activity`) },
         ],
       },
     ];
@@ -45,7 +46,13 @@ function menuFor(role, learner) {
           { to: `${P}/learn`, icon: 'preview', label: 'Course preview', match: (p) => p.startsWith(`${P}/learn`) },
         ],
       },
-      { label: 'System', items: [{ to: `${P}/admin/settings`, icon: 'settings', label: 'Settings', match: (p) => p.startsWith(`${P}/admin/settings`) }] },
+      {
+        label: 'System',
+        items: [
+          { to: `${P}/admin/settings`, icon: 'settings', label: 'Settings', match: (p) => p.startsWith(`${P}/admin/settings`) },
+          { to: `${P}/admin/activity`, icon: 'clock', label: 'Activity log', match: (p) => p.startsWith(`${P}/admin/activity`) },
+        ],
+      },
     ];
   }
   if (role === 'learner') {
@@ -55,12 +62,25 @@ function menuFor(role, learner) {
         label: 'Your training',
         items: [
           { to: `${P}/learn`, icon: 'home', label: 'Home', match: (p) => p === `${P}/learn` },
+          // Left out for a learner who has Product learning switched off
+          ...(stages.learnOff
+            ? []
+            : [
+                {
+                  to: learnTo,
+                  icon: 'learn',
+                  label: 'Product learning',
+                  done: stages.learning.done,
+                  match: (p) => p.startsWith(`${P}/learn/lesson`) || p.startsWith(`${P}/learn/quiz`),
+                },
+              ]),
           {
-            to: learnTo,
-            icon: 'learn',
-            label: 'Learn',
-            done: stages.learning.done,
-            match: (p) => p.startsWith(`${P}/learn/lesson`) || p.startsWith(`${P}/learn/quiz`),
+            to: `${P}/learn/sales`,
+            icon: 'target',
+            label: 'Sales training',
+            locked: !stages.sales.open,
+            done: stages.sales.done,
+            match: (p) => p.startsWith(`${P}/learn/sales`),
           },
           {
             to: `${P}/learn/practise`,
@@ -181,7 +201,7 @@ export default function ProtoShell() {
                 to={item.to}
                 className={`tq-nav-item${item.locked ? ' locked' : ''}`}
                 aria-current={item.match(path) ? 'page' : undefined}
-                // The state is read with the name: "Practise, locked", "Learn, done"
+                // The state is read with the name: "Practise, locked", "Product learning, done"
                 aria-label={item.locked ? `${item.label}, locked` : item.done ? `${item.label}, done` : undefined}
               >
                 <Icon name={item.icon} />

@@ -5,7 +5,7 @@ import dayjs from 'dayjs';
 import { useProto } from '../../store.jsx';
 import { BUYERS, PERSONAS } from '../../data.js';
 import { ArrowLink, Brand, Button, CardHead, CheckItem, Hl, IconTile, LinkButton, PageHead, SkillBars, StatusPill, TBox } from '../../ui.jsx';
-import { certBuyer, certCallsToday, courseView, dayWhen, initials, shortTitle, stagesFor } from '../../selectors.js';
+import { certBuyer, certCallsToday, courseView, dayWhen, initials, shortTitle, stageOf, stagesFor } from '../../selectors.js';
 import CallRoom from './CallRoom.jsx';
 import LockedStage from './LockedStage.jsx';
 
@@ -111,13 +111,14 @@ function Ready({ state, view, stages, preview, onStart }) {
   const triesLeft = Math.max(0, TRIES_A_DAY - certCallsToday(state));
   const canCall = preview || triesLeft > 0;
   const { need, passed } = stages.cert;
+  const sales = stages.sales.view;
   const allLive = view.liveCount === view.modules.length;
   const about = `${buyer.note.split('. ')[0].replace(/\.$/, '')}.`;
 
   return (
     <>
       <PageHead
-        kicker="Stage 3 of 3 · Certification"
+        kicker={`${stageOf(stages, 'cert')} · Certification`}
         title="Your certification call"
         lead={
           need > 1
@@ -130,11 +131,14 @@ function Ready({ state, view, stages, preview, onStart }) {
         <section className="tq-card ready" aria-labelledby="go-h" style={{ flex: '3 1 520px' }}>
           <CardHead icon="award" tone="cert" title="Ready when you are" id="go-h" />
           <ul className="tq-checks">
-            <CheckItem
-              done
-              title="Every module quiz passed"
-              note={`${allLive ? `${view.modules.length} of ${view.modules.length}` : `${view.liveDone} of ${view.liveCount} live modules`} · finished ${day(L.finished?.learning)}`}
-            />
+            {!stages.learnOff && (
+              <CheckItem
+                done
+                title="Every module quiz passed"
+                note={`${allLive ? `${view.modules.length} of ${view.modules.length}` : `${view.liveDone} of ${view.liveCount} live modules`} · finished ${day(L.finished?.learning)}`}
+              />
+            )}
+            <CheckItem done title="Every Sales basics quiz passed" note={`${sales.doneCount} of ${sales.total} topics · finished ${day(L.finished?.sales)}`} />
             <CheckItem
               done
               title={`Readiness of ${s.readiness}% or more${stages.practise.minCalls ? ` in ${stages.practise.minCalls} or more calls` : ''}`}
@@ -211,7 +215,7 @@ function Ready({ state, view, stages, preview, onStart }) {
 }
 
 /** Certified: the V2Certified board. */
-function Certified({ state, view, preview }) {
+function Certified({ state, view, stages, preview }) {
   const { act } = useProto();
   const { message } = App.useApp();
   const L = state.learner;
@@ -242,7 +246,7 @@ function Certified({ state, view, preview }) {
             title={view.settings.certTitle}
             name={PERSONAS.learner.name}
             issued={cert}
-            note={`For completing the ${view.product.name} product training, reaching ${view.readiness}% sales readiness in practice calls and passing the certification call with ${cert.score}%.`}
+            note={`For completing the ${view.product.name} ${stages.learnOff ? 'sales training' : 'product learning and sales training'}, reaching ${view.readiness}% sales readiness in practice calls and passing the certification call with ${cert.score}%.`}
           />
         </div>
         <div style={{ flex: '2 1 300px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 24 }}>
@@ -273,10 +277,17 @@ function Certified({ state, view, preview }) {
                 { label: 'Done', width: '22%' },
               ]}
             >
+              {!stages.learnOff && (
+                <tr>
+                  <th scope="row">Product learning</th>
+                  <td>{allLive ? `${view.modules.length} modules` : `${view.liveDone} live modules`}</td>
+                  <td className="nowrap">{day(L.finished?.learning)}</td>
+                </tr>
+              )}
               <tr>
-                <th scope="row">Learning</th>
-                <td>{allLive ? `${view.modules.length} modules` : `${view.liveDone} live modules`}</td>
-                <td className="nowrap">{day(L.finished?.learning)}</td>
+                <th scope="row">Sales training</th>
+                <td>{stages.sales.view.doneCount} topics</td>
+                <td className="nowrap">{day(L.finished?.sales)}</td>
               </tr>
               <tr>
                 <th scope="row">Practise</th>
@@ -302,7 +313,7 @@ function Certified({ state, view, preview }) {
 }
 
 /**
- * Certification: stage 3 of 3. Locked until Practise is finished; the certificate once
+ * Certification: the last stage. Locked until Practise is finished; the certificate once
  * passed. The call's pop-up lives here, so its result stays on screen while the page
  * behind it turns into the certificate.
  */
@@ -333,7 +344,7 @@ export default function Certification() {
   return (
     <>
       {certified ? (
-        <Certified state={state} view={view} preview={preview} />
+        <Certified state={state} view={view} stages={stages} preview={preview} />
       ) : (
         <Ready state={state} view={view} stages={stages} preview={preview} onStart={() => setParams({ start: '1' })} />
       )}

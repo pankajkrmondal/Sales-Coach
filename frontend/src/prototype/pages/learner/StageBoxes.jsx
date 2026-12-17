@@ -1,7 +1,7 @@
 import dayjs from 'dayjs';
 import Icon from '../../icons.jsx';
 import { ArrowLink, Bar2, CheckItem, IconTile, StatusPill, cx } from '../../ui.jsx';
-import { learnPath, trackNames } from '../../selectors.js';
+import { SALES_PATH, learnPath, stageOf, trackNames } from '../../selectors.js';
 
 const day = (at) => (at ? dayjs(at).format('D MMM YYYY') : '');
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -15,10 +15,11 @@ export function finishesWhen(view, stages) {
     learning: allLive
       ? `You pass all ${view.modules.length} module quizzes at ${s.passMark}% or more.`
       : `You pass every module quiz at ${s.passMark}% or more.`,
+    sales: `You pass all ${stages.sales.view.total} Sales basics quizzes at ${stages.sales.view.category.passMark}% or more.`,
     practise: min
       ? `Your readiness reaches ${s.readiness}% and you have made ${min} scored calls.`
       : `Your readiness reaches ${s.readiness}% in practice calls.`,
-    cert: `You pass ${plural(s.certBuyers, 'certification call')}. The certificate is issued straight away.`,
+    cert: `You pass ${plural(s.certBuyers, 'certification call')}.`,
     certNow: `You pass ${plural(s.certBuyers, 'certification call')} at ${s.readiness}% or more.`,
   };
 }
@@ -37,7 +38,7 @@ function Box({ status, tile, tone, n, title, what, children, foot, go }) {
         <StatusPill status={status} />
       </div>
       <div className="tq-stage-name">
-        <p className="tq-label-caps">Stage {n} of 3</p>
+        <p className="tq-label-caps">{n}</p>
         <h3>{title}</h3>
         <p className="what">{what}</p>
       </div>
@@ -73,11 +74,12 @@ function Opens({ children }) {
 }
 
 /**
- * The three stage boxes of the V2Home board: Learning, Practise, Certification. Each box
+ * The stage boxes of Home: Product learning, Sales training, Practise, Certification. A
+ * learner with Product learning switched off has three. Each box
  * shows its stage, a status, progress, what finishes it, and an action on the current one.
  * They appear on Home only (the user's comment of 14 Dec).
  */
-export default function StageBoxes({ state, view, stages }) {
+export default function StageBoxes({ state, view, stages, preview }) {
   const s = view.settings;
   const fw = finishesWhen(view, stages);
   const total = view.modules.length;
@@ -87,15 +89,14 @@ export default function StageBoxes({ state, view, stages }) {
   const lastPassed = passedCert[passedCert.length - 1];
   const certTries = (state.learner.certCalls ?? []).length;
 
-  // Learning covers every track the learner has (option A on the Learning tracks page)
   const learnWhat = `${trackNames(view.product)}: read each module, then pass its quiz.`;
   let learnBox;
   if (learning.done) {
     const notLive = total - view.liveCount;
-    const right = view.doneCount === total ? 'All quizzes passed' : notLive ? `${notLive} coming soon` : `${total - view.doneCount} new to read`;
+    const right = view.doneCount === total ? 'All passed' : notLive ? `${notLive} coming soon` : `${total - view.doneCount} new to read`;
     learnBox = (
-      <Box status="done" n={1} title="Learning" what={learnWhat} foot={{ k: 'Finished', v: day(learning.at) || 'Today' }}>
-        <Progress left={`${view.doneCount} of ${total} modules`} right={right} percent={100} tone="green" label={`Learning: ${view.doneCount} of ${total} modules`} />
+      <Box status="done" n={stageOf(stages, 'learning')} title="Product learning" what={learnWhat} foot={{ k: 'Finished', v: day(learning.at) || 'Today' }}>
+        <Progress left={`${view.doneCount} of ${total} modules`} right={right} percent={100} tone="green" label={`Product learning: ${view.doneCount} of ${total} modules`} />
       </Box>
     );
   } else {
@@ -105,13 +106,39 @@ export default function StageBoxes({ state, view, stages }) {
         status="here"
         tile="learn"
         tone="learn"
-        n={1}
-        title="Learning"
+        n={stageOf(stages, 'learning')}
+        title="Product learning"
         what={learnWhat}
         foot={{ k: 'Finishes when', v: fw.learning }}
         go={<ArrowLink to={learnPath(view)}>Open the course</ArrowLink>}
       >
-        <Progress left={`${view.doneCount} of ${total} modules`} right={`${pct}%`} percent={pct} label={`Learning: ${view.doneCount} of ${total} modules`} />
+        <Progress left={`${view.doneCount} of ${total} modules`} right={`${pct}%`} percent={pct} label={`Product learning: ${view.doneCount} of ${total} modules`} />
+      </Box>
+    );
+  }
+
+  // Sales training
+  let salesBox;
+  const { sales } = stages;
+  const { doneCount, total: topics } = sales.view;
+  const salesWhat = 'Learn how to sell: see it, try it, then pass the quiz.';
+  if (!sales.open) {
+    salesBox = (
+      <Box status="locked" tile="target" n={stageOf(stages, 'sales')} title="Sales training" what={salesWhat} foot={{ k: 'Finishes when', v: fw.sales }} go={preview && <ArrowLink to={SALES_PATH}>Preview Sales training</ArrowLink>}>
+        <Opens>Opens when Product learning is finished.</Opens>
+      </Box>
+    );
+  } else if (sales.done) {
+    salesBox = (
+      <Box status="done" n={stageOf(stages, 'sales')} title="Sales training" what={salesWhat} foot={{ k: 'Finished', v: day(sales.at) || 'Today' }}>
+        <Progress left={`${doneCount} of ${topics} topics`} right="All passed" percent={100} tone="green" label={`Sales training: ${doneCount} of ${topics} topics`} />
+      </Box>
+    );
+  } else {
+    const pct = Math.round((doneCount / topics) * 100);
+    salesBox = (
+      <Box status="here" tile="target" tone="pink" n={stageOf(stages, 'sales')} title="Sales training" what={salesWhat} foot={{ k: 'Finishes when', v: fw.sales }} go={<ArrowLink to={SALES_PATH}>Open Sales training</ArrowLink>}>
+        <Progress left={`${doneCount} of ${topics} topics`} right={`${pct}%`} percent={pct} label={`Sales training: ${doneCount} of ${topics} topics`} />
       </Box>
     );
   }
@@ -121,20 +148,20 @@ export default function StageBoxes({ state, view, stages }) {
   const practiseWhat = 'Practise with AI buyers until you are ready.';
   if (!practise.open) {
     practiseBox = (
-      <Box status="locked" tile="practise" n={2} title="Practise" what={practiseWhat} foot={{ k: 'Finishes when', v: fw.practise }}>
-        <Opens>Opens when Learning is finished.</Opens>
+      <Box status="locked" tile="practise" n={stageOf(stages, 'practise')} title="Practise" what={practiseWhat} foot={{ k: 'Finishes when', v: fw.practise }}>
+        <Opens>Opens when Sales training is finished.</Opens>
       </Box>
     );
   } else if (practise.done) {
     practiseBox = (
-      <Box status="done" n={2} title="Practise" what={practiseWhat} foot={{ k: 'Finished', v: day(practise.at) || 'Today' }}>
+      <Box status="done" n={stageOf(stages, 'practise')} title="Practise" what={practiseWhat} foot={{ k: 'Finished', v: day(practise.at) || 'Today' }}>
         <Progress left={`${view.readiness}% readiness`} right={plural(calls, 'call')} percent={100} tone="green" label={`Practise: ${view.readiness}% readiness`} />
       </Box>
     );
   } else {
     const go = <ArrowLink to="/prototype/learn/practise">Practise a call</ArrowLink>;
     practiseBox = (
-      <Box status="here" tile="practise" tone="practise" n={2} title="Practise" what={practiseWhat} foot={{ k: 'Finishes when', v: fw.practise }} go={go}>
+      <Box status="here" tile="practise" tone="practise" n={stageOf(stages, 'practise')} title="Practise" what={practiseWhat} foot={{ k: 'Finishes when', v: fw.practise }} go={go}>
         {practise.minCalls ? (
           <ul className="tq-checks" style={{ gap: 10 }}>
             <CheckItem done={practise.readinessMet} title={view.scored ? `Readiness ${view.readiness}%` : 'Readiness not scored yet'} note={`Target ${s.readiness}%`} />
@@ -158,13 +185,13 @@ export default function StageBoxes({ state, view, stages }) {
   const certWhat = 'Pass a scored call with a certification buyer.';
   if (!cert.open) {
     certBox = (
-      <Box status="locked" tile="award" n={3} title="Certification" what={certWhat} foot={{ k: 'Finishes when', v: fw.cert }}>
+      <Box status="locked" tile="award" n={stageOf(stages, 'cert')} title="Certification" what={certWhat} foot={{ k: 'Finishes when', v: fw.cert }}>
         <Opens>Opens when Practise is finished.</Opens>
       </Box>
     );
   } else if (cert.done) {
     certBox = (
-      <Box status="done" n={3} title="Certification" what={certWhat} foot={{ k: 'Finished', v: `${day(cert.at) || 'Today'} · certificate issued` }}>
+      <Box status="done" n={stageOf(stages, 'cert')} title="Certification" what={certWhat} foot={{ k: 'Finished', v: `${day(cert.at) || 'Today'} · certificate issued` }}>
         <Progress
           left={lastPassed ? `Passed with ${lastPassed.score}%` : 'Passed'}
           right={certTries <= 1 ? 'First try' : `${certTries} tries`}
@@ -180,7 +207,7 @@ export default function StageBoxes({ state, view, stages }) {
         status="here"
         tile="award"
         tone="cert"
-        n={3}
+        n={stageOf(stages, 'cert')}
         title="Certification"
         what={certWhat}
         foot={{ k: 'Finishes when', v: fw.certNow }}
@@ -204,9 +231,15 @@ export default function StageBoxes({ state, view, stages }) {
   );
 
   return (
-    <ol className="tq-stages" aria-label="Your three stages">
+    <ol className={cx('tq-stages', !stages.learnOff && 'four')} aria-label="Your stages">
+      {!stages.learnOff && (
+        <li>
+          {learnBox}
+          {arrow}
+        </li>
+      )}
       <li>
-        {learnBox}
+        {salesBox}
         {arrow}
       </li>
       <li>

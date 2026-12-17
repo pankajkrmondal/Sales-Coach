@@ -6,6 +6,7 @@ import { BUYERS } from '../../data.js';
 import Icon from '../../icons.jsx';
 import { Band, Button, CardHead, Dot, IconTile, LinkButton, Pill, Switch, TextLink } from '../../ui.jsx';
 import RulesPreview from './RulesPreview.jsx';
+import { BASICS } from '../../salesData.js';
 
 /** A stage's group of rules: the stage tile and its name as the legend. */
 function StageFields({ icon, tone, label, children }) {
@@ -161,7 +162,7 @@ export default function GoLiveView({ product, goTo }) {
             id="form-h"
             extra={<Pill>Super Admin only</Pill>}
           />
-          <StageFields icon="learn" tone="learn" label="Stage 1 · Learning">
+          <StageFields icon="learn" tone="learn" label="Stage 1 · Product learning">
             <RuleField id="f-pass" label="Quiz pass mark" unit="%" help="A module is finished when its quiz is passed at this mark." error={errors.passMark}>
               <input
                 id="f-pass"
@@ -184,7 +185,13 @@ export default function GoLiveView({ product, goTo }) {
             </div>
           </StageFields>
 
-          <StageFields icon="practise" tone="practise" label="Stage 2 · Practise">
+          <StageFields icon="target" tone="pink" label="Stage 2 · Sales training">
+            <p className="tq-small">
+              Finished when every {BASICS.name} quiz is passed at {BASICS.passMark}% or more. It is the same for every product, so there is nothing to set here yet.
+            </p>
+          </StageFields>
+
+          <StageFields icon="practise" tone="practise" label="Stage 3 · Practise">
             <RuleField id="f-ready" label="Readiness needed" unit="%" help="Practise is finished when readiness from practice calls reaches this." error={errors.readiness}>
               <input
                 id="f-ready"
@@ -217,7 +224,7 @@ export default function GoLiveView({ product, goTo }) {
             </RuleField>
           </StageFields>
 
-          <StageFields icon="award" tone="cert" label="Stage 3 · Certification">
+          <StageFields icon="award" tone="cert" label="Stage 4 · Certification">
             <RuleField
               id="f-buyers"
               label="Certification calls to pass"
@@ -364,7 +371,7 @@ export default function GoLiveView({ product, goTo }) {
             <span className="tq-eyebrow">Invitation email</span>
             <span style={{ fontSize: 14, fontWeight: 600 }}>You are invited to the {product.name} sales training</span>
             <span className="tq-p">
-              Learn the product, practise with AI buyers and earn the {certTitle}. Start with your first lesson today.
+              Learn the product and how to sell it, practise with AI buyers and earn the {certTitle}. Start with your first lesson today.
             </span>
           </div>
           {isLive && canPreview && (

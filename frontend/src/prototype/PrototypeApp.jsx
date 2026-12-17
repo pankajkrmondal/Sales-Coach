@@ -21,12 +21,18 @@ import ProductPage from './pages/ProductPage.jsx';
 import People from './pages/People.jsx';
 import Companies from './pages/Companies.jsx';
 import ActivityLog from './pages/ActivityLog.jsx';
+import ActivityDetail from './pages/ActivityDetail.jsx';
+import Tracks from './pages/Tracks.jsx';
+import TrackSettings from './pages/TrackSettings.jsx';
 import Settings from './pages/Settings.jsx';
 import LearnerHome from './pages/learner/LearnerHome.jsx';
 import Lesson from './pages/learner/Lesson.jsx';
 import Quiz from './pages/learner/Quiz.jsx';
 import Practise from './pages/learner/Practise.jsx';
 import Certification from './pages/learner/Certification.jsx';
+import SalesTraining from './pages/learner/SalesTraining.jsx';
+import SalesTopic from './pages/learner/SalesTopic.jsx';
+import SalesBeta from './pages/learner/SalesBeta.jsx';
 import './tq.css';
 
 /**
@@ -63,11 +69,18 @@ export default function PrototypeApp() {
               <Route path="admin/products/:productId" element={<Allow roles={SUPER} what="a product page"><ProductPage /></Allow>} />
               <Route path="admin/people" element={<Allow roles={ADMINS} what="People"><People /></Allow>} />
               <Route path="admin/companies" element={<Allow roles={SUPER} what="Companies"><Companies /></Allow>} />
-              <Route path="admin/activity" element={<Allow roles={SUPER} what="the Activity log"><ActivityLog /></Allow>} />
+              <Route path="admin/tracks" element={<Allow roles={SUPER} what="Tracks"><Tracks /></Allow>} />
+              <Route path="admin/tracks/:trackId" element={<Allow roles={SUPER} what="a track"><TrackSettings /></Allow>} />
+              <Route path="admin/activity" element={<Allow roles={ADMINS} what="the Activity log"><ActivityLog /></Allow>} />
+              <Route path="admin/activity/:entryId" element={<Allow roles={ADMINS} what="the Activity log"><ActivityDetail /></Allow>} />
               <Route path="admin/settings" element={<Allow roles={ADMINS} what="Settings"><Settings /></Allow>} />
               <Route path="learn" element={<LearnerHome />} />
               <Route path="learn/lesson/:n/:i" element={<Lesson />} />
               <Route path="learn/quiz/:n" element={<Quiz />} />
+              <Route path="learn/sales" element={<SalesTraining />} />
+              <Route path="learn/sales/calling" element={<SalesBeta id="calling" />} />
+              <Route path="learn/sales/emails" element={<SalesBeta id="emails" />} />
+              <Route path="learn/sales/:topicId/:step" element={<SalesTopic />} />
               <Route path="learn/practise" element={<Practise />} />
               <Route path="learn/certification" element={<Certification />} />
               {/* "My progress" was folded into Home and the stage pages (Design v2) */}

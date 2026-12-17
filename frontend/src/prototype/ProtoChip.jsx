@@ -4,18 +4,20 @@ import { useProto } from './store.jsx';
 import { BETA_ROLES, HOME_OF, PERSONAS, PHASE1_ROLES, PRODUCT_NAME, ROLE_LABEL, STAGE_LABEL } from './data.js';
 import { stagesFor } from './selectors.js';
 
-const DEMO_STAGES = ['learning', 'practise', 'cert', 'certified'];
+const DEMO_STAGES = ['learning', 'sales', 'practise', 'cert', 'certified'];
 
 /**
  * The prototype's own controls, kept out of the screens: a small floating chip at the
  * bottom right with the role switch, Asha's stage and "Start over". It is not part of the
- * app's design. The stage switch sets Asha's example progress to the start of a stage, so
+ * app's design. "Product learning" off shows a learner who already knows the product (the
+ * real switch, by team and person, comes later). The stage switch sets Asha's example progress to the start of a stage, so
  * each stage can be shown without working through the course first (it is logged).
  */
 export default function ProtoChip() {
   const { state, act } = useProto();
   const navigate = useNavigate();
   const { modal } = AntApp.useApp();
+  const { learnOff } = state.learner;
 
   const switchRole = (next) => {
     if (next === 'choose') {
@@ -63,12 +65,16 @@ export default function ProtoChip() {
         {PERSONAS.learner.name.split(' ')[0]}&apos;s stage
       </label>
       <select id="proto-stage" className="tq-select" value={stagesFor(state).current} onChange={(e) => act('DEMO_STAGE', { stage: e.target.value })}>
-        {DEMO_STAGES.map((st) => (
+        {DEMO_STAGES.filter((st) => !(learnOff && st === 'learning')).map((st) => (
           <option key={st} value={st}>
             {STAGE_LABEL[st]}
           </option>
         ))}
       </select>
+      <label className="tq-chip-check">
+        <input type="checkbox" checked={!learnOff} onChange={(e) => act('DEMO_LEARN', { off: !e.target.checked })} />
+        Product learning
+      </label>
       <button type="button" className="tq-btn outline chip" onClick={startOver}>
         Start over
       </button>

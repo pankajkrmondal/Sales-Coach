@@ -32,10 +32,11 @@ const ACTION_TILE = {
   'Send it again': { icon: 'mail', tone: 'learn' },
 };
 
-const STAGE_ORDER = ['none', 'learning', 'practise', 'cert', 'certified'];
+const STAGE_ORDER = ['none', 'learning', 'sales', 'practise', 'cert', 'certified'];
 const STAGE_NOTE = {
   none: 'Have not opened the training',
   learning: 'Reading modules and taking quizzes',
+  sales: 'Learning how to sell',
   practise: 'Practising with AI buyers',
   cert: 'Ready for the certification call',
   certified: 'Certificate issued',
@@ -93,8 +94,8 @@ export default function AdminHome() {
         }
         lead={
           isSuper
-            ? 'What needs you, where each product stands, how learners move through the three stages, and what the AI costs. Example numbers.'
-            : `What needs you, where ${companyName(state, me.company)}'s course stands, and how your learners move through the three stages. Example numbers.`
+            ? 'What needs you, where each product stands, how learners move through the four stages, and what the AI costs. Example numbers.'
+            : `What needs you, where ${companyName(state, me.company)}'s course stands, and how your learners move through the four stages. Example numbers.`
         }
         extra={
           isSuper && (
@@ -205,7 +206,7 @@ export default function AdminHome() {
             <span key={k} className={k} style={{ flex: `${counts[k]} 1 0` }} />
           ))}
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 14 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 14 }}>
           {STAGE_ORDER.map((k) => (
             <div key={k} className="tq-stagecard">
               <StagePill stage={k} />
