@@ -44,6 +44,12 @@ export default defineConfig({
         storageState: 'e2e/.auth/super-admin.json',
       },
     },
+    // F-04, F-05: stubbed API, no backend needed
+    {
+      name: 'f04-f05-stubbed',
+      testMatch: ['e2e/F-04-*.spec.js', 'e2e/F-05-*.spec.js'],
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
     // F-15: stubbed API, no backend needed
     {
       name: 'f15-stubbed',
@@ -66,6 +72,12 @@ export default defineConfig({
     {
       name: 'f17-stubbed',
       testMatch: 'e2e/F-17-*.spec.js',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    // F-19: stubbed API, no backend needed
+    {
+      name: 'f19-stubbed',
+      testMatch: 'e2e/F-19-*.spec.js',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
     // F-18: the prototype, no backend needed

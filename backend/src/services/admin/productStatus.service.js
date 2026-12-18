@@ -3,6 +3,7 @@
  * Pure functions derived from frontend/src/pages/admin2/derive/productStep.js.
  * No side effects, fully testable.
  */
+import { isStepBusy } from '../products/onboarding.service.js';
 
 /**
  * Format a timestamp as a readable "when" string.
@@ -52,9 +53,15 @@ function waitingText(ts) {
 /**
  * Where a product stands, in plain words, for the products list.
  * Derives from: step (product.step), stage (product.stage), modules status, updates status.
- * Returns: { tone, step, detail, waiting }
+ * Returns: { tone, step, detail, waiting, key, stage, busy, problem }. `step` is the label on screen;
+ * `key` (add | build | review | ready | live) and `stage` are what the screens decide on.
  */
 export function productStepInfo(product) {
+  const { step: key = null, stage = null, busy = false, problem = null } = product || {};
+  return { ...stepText(product), key, stage, busy, problem };
+}
+
+function stepText(product) {
   if (!product) return { tone: 'mist', step: 'Unknown', detail: '', waiting: '' };
 
   const modules = product.modules || [];
@@ -70,6 +77,10 @@ export function productStepInfo(product) {
 
   // Build step
   if (product.step === 'build') {
+    if (product.problem) return { tone: 'warn', step: 'Build', detail: 'The build has stopped', waiting: 'You: try again' };
+    if (product.stage === 'planning') {
+      return { tone: 'info', step: 'Build', detail: 'Writing the course plan', waiting: 'The AI · a few minutes' };
+    }
     if (product.stage === 'reading') {
       return { tone: 'info', step: 'Build', detail: 'Reading the website and documents', waiting: 'The AI · a few minutes' };
     }
@@ -142,50 +153,80 @@ export function reviewParts(product) {
 
 /** The fields of a product (and its sales course) needed to work out its step. */
 export const STATUS_SELECT = {
+  status: true,
   onboarding: true,
   programs: {
     where: { type: 'sales' },
     take: 1,
     select: {
       id: true,
-      modules: { select: { id: true, status: true, sort_order: true, approved_at: true, created_at: true, _count: { select: { lessons: true } } } },
+      modules: { select: { id: true, status: true, sort_order: true, approved_at: true, created_at: true, lessons: { select: { status: true } } } },
     },
   },
   content_updates: { select: { id: true, status: true } },
 };
 
+/** The background steps of a build, in the order they run (products.onboarding keys). */
+const PREP_STEPS = ['ingest', 'segments', 'objections', 'academy_prep'];
+
+/** Why a build that is not running stopped: { step, error }, or null. The first failure is the cause. */
+function buildProblem(onboarding, steps, now) {
+  for (const step of steps) {
+    const run = onboarding[step];
+    // The sources were changed and read again after the build stopped there: that is solved
+    if (step === 'academy_prep' && onboarding.ingest?.state === 'done' && onboarding.ingest.finished_at > run?.finished_at) continue;
+    if (run?.state === 'failed') return { step, error: run.error || 'This step failed.' };
+    if (['queued', 'running'].includes(run?.state) && !isStepBusy(run, now)) {
+      return { step, error: 'This step stopped part-way.' };
+    }
+    // The run that wrote the plan also ends with a stop_reason ("approve it"): that is not a problem
+    if (step === 'academy' && run?.stop_reason && !run.result?.outline) return { step, error: run.stop_reason };
+  }
+  return null;
+}
+
 /**
- * Adds what productStepInfo and reviewParts read (step, stage, planReadyAt, modules with
- * n/readyAt and simple statuses, updates) to a product loaded with STATUS_SELECT.
+ * Adds what productStepInfo and reviewParts read (step, stage, busy, problem, planReadyAt, modules
+ * with n/readyAt and simple statuses, updates) to a product loaded with STATUS_SELECT.
  * Module statuses: draft (plan not approved), building (plan approved, lessons being written),
  * review (lessons written, not published), live (published).
+ * Build stages: reading, planning (the AI writes the course plan), plan_ready, writing.
  */
-export function withStatusFields(product) {
+export function withStatusFields(product, now = Date.now()) {
   const raw = product.programs?.[0]?.modules || [];
+  const written = (m) => m.lessons?.length > 0 && m.lessons.every((l) => l.status !== 'planned');
   const modules = raw
     .map((m) => ({
       id: m.id,
       n: m.sort_order,
       readyAt: m.approved_at || m.created_at,
-      status: m.status === 'published' ? 'live' : m.status === 'outline_approved' ? (m._count?.lessons ? 'review' : 'building') : 'draft',
+      status: m.status === 'published' ? 'live' : m.status === 'outline_approved' ? (written(m) ? 'review' : 'building') : 'draft',
     }))
     .sort((a, b) => a.n - b.n);
   const has = (s) => modules.some((m) => m.status === s);
-  const ingest = product.onboarding?.ingest?.state;
+  const onboarding = product.onboarding || {};
+  const prepBusy = PREP_STEPS.some((s) => isStepBusy(onboarding[s], now));
+  const academyBusy = isStepBusy(onboarding.academy, now);
+  const busy = prepBusy || academyBusy;
   let step;
   let stage = null;
+  let problem = null;
   let planReadyAt = null;
-  if (!modules.length) {
-    step = ingest === 'running' || ingest === 'queued' ? 'build' : 'add';
-    stage = step === 'build' ? 'reading' : null;
+  if (product.status === 'published' && has('live')) step = 'live';
+  else if (!modules.length) {
+    problem = busy ? null : buildProblem(onboarding, [...PREP_STEPS, 'academy'], now);
+    step = busy || problem ? 'build' : 'add';
+    if (step === 'build') stage = academyBusy || problem?.step === 'academy' ? 'planning' : 'reading';
   } else if (has('draft')) {
     step = 'build';
     stage = 'plan_ready';
     planReadyAt = raw.reduce((t, m) => (!t || m.created_at < t ? m.created_at : t), null);
-  } else if (has('building')) {
+  } else if (has('building') || academyBusy) {
     step = 'build';
     stage = 'writing';
-  } else if (has('live')) step = 'live';
-  else step = 'review';
-  return { ...product, step, stage, planReadyAt, modules, updates: product.content_updates || [] };
+    // Plan approved, nothing running and lessons missing: the writing never started (no credit, for example)
+    problem = busy ? null : buildProblem(onboarding, ['academy'], now) || { step: 'academy', error: 'The AI has not started writing the lessons.' };
+  } else if (has('review')) step = 'review';
+  else step = 'ready'; // every module approved; going live publishes the product
+  return { ...product, step, stage, busy, problem, planReadyAt, modules, updates: product.content_updates || [] };
 }

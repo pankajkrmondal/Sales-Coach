@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures.js';
+import { courseModules, product, setup } from './adminStub.js';
 
 /**
  * F-14: Approve a module in one click. The API is stubbed, so this spec writes no data and needs no
@@ -19,11 +20,13 @@ async function boot(page, { refuse = false } = {}) {
     const key = `${req.method()} ${path}`;
     const json = (body, status = 200) => route.fulfill({ status, json: body });
     if (req.method() !== 'GET') calls.push(key);
-    const mod = (id, title) => ({ id, title, status: 'review', lessons: ['Intro', 'Pricing'], questions: 5, flagged: [], approvedQuestions: [] });
     if (key === 'GET /auth/me') return json({ user: { id: 'u1', name: 'Test', email: 't@e.com', role: 'super_admin', organization_id: 'o1', must_change_password: false, status: 'active' } });
-    if (key === 'GET /admin/products') return json({ products: [{ id: PID, name: 'Demo', status: 'draft', step: 'review', program_id: PROG, companies: ['o1'] }] });
-    if (key === `GET /admin/products/${PID}/setup`) return json({ product: { id: PID, name: 'Demo' }, companies: [], counts: {} });
-    if (key === `GET /admin/programs/${PROG}`) return json({ modules: [mod(M1, 'Basics'), mod(M2, 'Objections')] });
+    if (key === 'GET /admin/products') return json({ products: [product('review')] });
+    if (key === `GET /admin/products/${PID}/setup`) return json(setup(product('review')));
+    if (key === `GET /admin/products/${PID}/course`) {
+      const modules = courseModules('outline_approved', 3).slice(0, 2).map((m, i) => ({ ...m, id: [M1, M2][i] }));
+      return json({ program: { id: PROG, modules } });
+    }
     if (key === `GET /admin/programs/${PROG}/objections`) return json({ objections: [], approved: true });
     if (key === `GET /admin/programs/${PROG}/buyers`) return json({ buyers: [], approved: true });
     if (key === `GET /admin/programs/${PROG}/academy`) return json({});

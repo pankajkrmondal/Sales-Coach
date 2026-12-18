@@ -337,12 +337,21 @@ const inModuleSuper = [...superAdmin, scopeTo('module')];
 router.get('/admin/programs/:programId/tracks', ...inProgram, course.listTracks);
 router.post('/admin/programs/:programId/modules', ...inProgramSuper, validate(z.object({
   title: z.string().trim().min(3).max(200),
-  kind: z.literal('skills').default('skills'),
+  kind: z.enum(['skills', 'product']).default('skills'),
   how: z.enum(['ai', 'hand']),
   brief: z.string().trim().max(2000).default(''),
 })), course.addTrackModule);
 router.post('/admin/modules/:id/move', ...inModuleSuper, validate(z.object({ direction: z.enum(['up', 'down']) })), course.moveTrackModule);
 router.patch('/admin/lessons/:id', ...inLesson, validate(lessonEdit), course.updateLesson);
+// F-19: lesson structure, for the same people who edit lessons
+router.post('/admin/modules/:id/lessons', ...inModule, validate(z.object({
+  title: z.string().trim().min(2).max(200),
+  focus: z.string().trim().max(2000).default(''),
+  content_md: z.string().trim().min(20).max(60000).optional(),
+  key_points: z.array(z.string().trim().min(2).max(500)).max(10).default([]),
+})), course.addLesson);
+router.delete('/admin/lessons/:id', ...inLesson, course.deleteLesson);
+router.post('/admin/lessons/:id/move', ...inLesson, validate(z.object({ direction: z.enum(['up', 'down']) })), course.moveLesson);
 router.post('/admin/lessons/:id/regenerate', ...inLesson, validate(regenerateBody), course.regenerateLesson);
 router.post('/admin/lessons/:id/approve', ...inLesson, course.approveLesson);
 router.get('/admin/jobs/:jobId', ...contentAdmins, course.getJob);

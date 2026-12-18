@@ -1,15 +1,12 @@
-import { useState, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
-import { PageHead, Card, Pill, LinkButton } from '../../tq/ui.jsx';
-import Icon from '../../tq/icons.jsx';
-import api from '../../services/api.js';
-import './Products.css';
+import { Button, Card, LinkButton, PageHead, Pill } from '../../tq/ui.jsx';
+import api, { errorMessage } from '../../services/api.js';
 
-/** "Today", "Yesterday", "5 days ago", else "12 Dec 2026": when the product last changed (for now, when it was added). */
-function productLastChange(p) {
-  const ts = p.updated_at || p.created_at;
+/** "Today", "Yesterday", "5 days ago", else "12 Dec 2026". */
+function dayAdded(ts) {
   if (!ts) return '—';
   const days = dayjs().startOf('day').diff(dayjs(ts).startOf('day'), 'day');
   if (days <= 0) return 'Today';
@@ -18,135 +15,133 @@ function productLastChange(p) {
   return dayjs(ts).format('D MMM YYYY');
 }
 
-export default function Products() {
-  const navigate = useNavigate();
-  const [searchTerm, setSearchTerm] = useState('');
+/** "https://www.example.com/a/b" -> "example.com", so a long address cannot widen the table. */
+function siteLabel(url) {
+  if (!url) return 'Documents only';
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
+}
 
-  // Fetch products
-  const { data: products = [], isLoading, error } = useQuery({
+const nowrap = { whiteSpace: 'nowrap' };
+
+/** Products list, laid out as in the prototype. */
+export default function Products() {
+  const [q, setQ] = useState('');
+  const { data: products = [], isLoading, error, refetch } = useQuery({
     queryKey: ['admin-products'],
     queryFn: () => api.get('/admin/products').then((r) => r.data.products || []),
+    // Follow a build that is running
+    refetchInterval: (query) => (query.state.data?.some((p) => p.step?.busy) ? 10_000 : false),
   });
-
-  // Filter by search term
-  const filtered = useMemo(() => {
-    if (!searchTerm.trim()) return products;
-    const term = searchTerm.toLowerCase();
-    return products.filter((p) => {
-      const matchName = p.name?.toLowerCase().includes(term);
-      const matchCompany = p.companies?.some((c) => c.name?.toLowerCase().includes(term));
-      return matchName || matchCompany;
-    });
-  }, [products, searchTerm]);
+  const term = q.trim().toLowerCase();
+  const rows = products.filter(
+    (p) => !term || p.name.toLowerCase().includes(term) || p.companies.some((c) => c.name.toLowerCase().includes(term)),
+  );
 
   return (
     <>
       <PageHead
         title="Products"
         sub="Each product becomes a course: add it, the AI builds it, you review it and go live, then keep it up to date."
-        extra={<LinkButton to="/admin/products/new" kind="primary">Add a product</LinkButton>}
+        extra={
+          <LinkButton to="/admin/products/new" kind="primary">
+            Add a product
+          </LinkButton>
+        }
       />
-
       <Card>
-        <div className="tq-products-search">
-          <div className="tq-field" style={{ maxWidth: 360 }}>
-            <label htmlFor="p-search" className="tq-label sm">Search</label>
-            <input
-              id="p-search"
-              className="tq-input"
-              type="search"
-              placeholder="Search products or companies"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-            />
-          </div>
+        <div className="tq-field" style={{ maxWidth: 360 }}>
+          <label htmlFor="p-search" className="tq-label sm">
+            Search
+          </label>
+          <input
+            id="p-search"
+            className="tq-input"
+            type="search"
+            placeholder="Search products or companies"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
         </div>
-
         {error && (
-          <div className="tq-band" style={{ marginBottom: 20 }}>
-            <Icon name="error" size={20} stroke="#C92A2A" />
-            <div>
-              <strong>Could not load products</strong>
-              <p>Please try again or contact support.</p>
-            </div>
+          <div role="alert" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+            <p className="tq-error">The products could not be loaded. {errorMessage(error)}</p>
+            <Button size="sm" onClick={() => refetch()}>
+              Try again
+            </Button>
           </div>
         )}
-
-        {isLoading ? (
-          <div style={{ padding: '40px 0', textAlign: 'center' }}>
-            <p>Loading products...</p>
-          </div>
-        ) : (
-          <div className="tq-table-wrap">
-            <table className="tq-table">
-              <thead>
+        <div className="tq-table-wrap">
+          <table className="tq-table">
+            <thead>
+              <tr>
+                <th scope="col">Product</th>
+                <th scope="col" style={{ minWidth: 220 }}>Step</th>
+                <th scope="col" style={{ minWidth: 170 }}>Waiting for</th>
+                <th scope="col">Companies</th>
+                <th scope="col" style={nowrap}>Added</th>
+                <th scope="col">
+                  <span className="tq-sr">Open</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.length === 0 && !error && (
                 <tr>
-                  <th scope="col">Product</th>
-                  <th scope="col">Step</th>
-                  <th scope="col">Waiting for</th>
-                  <th scope="col">Companies</th>
-                  <th scope="col">Last change</th>
-                  <th scope="col"><span className="tq-sr">Open</span></th>
+                  <td colSpan={6} className="tq-empty">
+                    {isLoading ? 'Loading…' : products.length ? 'No product matches' : 'No products yet'}
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {filtered.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="tq-empty">
-                      {products.length ? 'No product matches' : 'No products yet'}
-                    </td>
-                  </tr>
-                )}
-                {filtered.map((p) => {
-                  const info = p.step || { tone: 'mist', step: 'Unknown', detail: '', waiting: '' };
-                  return (
-                    <tr key={p.id}>
-                      <th scope="row">
-                        <button
-                          type="button"
-                          className="tq-table-link"
-                          onClick={() => navigate(`/admin/products/${p.id}`)}
-                        >
-                          <span className="tq-table-link-main">{p.name}</span>
-                          <span className="tq-table-link-detail">{p.website_url || 'Documents only'}</span>
-                        </button>
-                      </th>
-                      <td>
-                        <div className="tq-table-cell-flex">
-                          <Pill tone={info.tone}>{info.step}</Pill>
-                          {info.detail && <span>{info.detail}</span>}
-                        </div>
-                      </td>
-                      <td>{info.waiting}</td>
-                      <td>
-                        <div className="tq-tags">
-                          {p.companies?.map((company) => (
-                            <span key={company.id} className="tq-tag">
-                              {company.name}
-                              {company.owner && ' (owner)'}
-                            </span>
-                          ))}
-                        </div>
-                      </td>
-                      <td className="tq-muted">{productLastChange(p)}</td>
-                      <td className="tq-table-action">
-                        <button
-                          type="button"
-                          className="tq-table-action-btn"
-                          onClick={() => navigate(`/admin/products/${p.id}`)}
-                          title="Open product"
-                        >
-                          <Icon name="arrow" size={16} />
-                          <span className="tq-sr">Open</span>
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
+              )}
+              {rows.map((p) => (
+                <tr key={p.id}>
+                  <th scope="row">
+                    <span style={{ display: 'flex', flexDirection: 'column', gap: 2, maxWidth: 280 }}>
+                      <Link to={`/admin/products/${p.id}`} style={{ color: '#120E35' }}>
+                        {p.name}
+                      </Link>
+                      <span
+                        className="tq-li-detail"
+                        title={p.website_url || undefined}
+                        style={{ fontWeight: 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                      >
+                        {siteLabel(p.website_url)}
+                      </span>
+                    </span>
+                  </th>
+                  <td>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ flexShrink: 0 }}>
+                        <Pill tone={p.step.tone}>{p.step.step}</Pill>
+                      </span>
+                      <span>{p.step.detail}</span>
+                    </span>
+                  </td>
+                  <td>{p.step.waiting}</td>
+                  <td>
+                    <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {p.companies.map((c) => (
+                        <span key={c.id} className="tq-tag" style={{ minHeight: 26, padding: '2px 12px', fontSize: 12, ...nowrap }}>
+                          {c.name}
+                          {c.owner && ' (owner)'}
+                        </span>
+                      ))}
+                    </span>
+                  </td>
+                  <td className="tq-muted" style={nowrap}>{dayAdded(p.created_at)}</td>
+                  <td style={{ textAlign: 'right' }}>
+                    <LinkButton to={`/admin/products/${p.id}`} size="sm" w6 aria-label={`Open ${p.name}`}>
+                      Open
+                    </LinkButton>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </Card>
     </>
   );

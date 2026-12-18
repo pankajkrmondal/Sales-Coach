@@ -5,6 +5,115 @@ Phase 1 covers three roles: Super Admin, Company Admin and User (learner). Every
 
 ---
 
+## 18 Dec 2026 · Phase 1 paused: merging origin/project-staging (other developer's work)
+
+**Why:** the other developer pushed new work to `origin/project-staging` (head `dc3e661`). Merging it comes before Phase 1.
+
+**Plan**
+1. Commit all Phase 1 work in progress (F-19, F-20, structure service, CourseView and others) on `harish-project-staging-v3` as a local WIP checkpoint. Not pushed.
+2. Fetch and merge `origin/project-staging` into `harish-project-staging-v3`.
+3. Stop at every conflict. Harish decides per hunk: mine, his or both. Nothing is resolved without that decision.
+4. Run backend unit tests, the frontend build and the stubbed e2e specs. Commit the merge only after approval.
+5. Then resume Phase 1 on the merged branch.
+
+**Progress:** WIP checkpoint, fetch and merge: in progress.
+
+---
+
+## 17 Dec 2026 · Review, Go live and Keep up to date in the prototype's look (F-20)
+
+The plan and progress are in [super-admin/features/F-20-match-prototype-review-golive-update.md](super-admin/features/F-20-match-prototype-review-golive-update.md). Frontend only; no API changes.
+
+**What changed** (`frontend/src/pages/admin2/product/`)
+- **Review:** uses the shared Pill, Button, TextLink, Bar and Avatar instead of its own copies. Adds the check icon, "Approve module N and make it live" on a live product, the "Go to Go live" and "See the build" bands, and the course plan grouped by track.
+- **Go live and RulesPreview:** the card head with the award tile and "Super Admin only", an icon tile per stage, the "Optional" pill, and the "Preview" card with icon tiles and the info box. "Who learns it" has a sub line and text links. Still 3 stages.
+- **Keep up to date:** sources and "Change text yourself" (opens Edit course) side by side. One card of proposed updates, each a compact row:
+  - The change is shown side by side: the page before and now.
+  - Reject and Approve are on the right.
+  - The AI tools open from "Rewrite with the AI".
+  - "Approve all" asks first.
+  - "Decided" shows once something is decided.
+
+**Tested:** frontend build passed. Stubbed specs F-04, F-05, F-14 to F-17 and F-19: 76 of 76 passed, with F-16 updated for the new wording. Screenshots compared with the prototype. Not yet checked with real data.
+
+**Commit:** not committed.
+
+---
+
+## 17 Dec 2026 · Real Super Admin closer to the prototype: Products table, base look, track strip
+
+**Why**
+- One product with a very long website address made the Product column take most of the table, so Step, Waiting for, Companies and Added wrapped one word per line.
+- A side-by-side Playwright check of the prototype and the real admin found the real admin lacked the prototype's `tq-app` wrapper. Rows were taller (line height 1.5715, not normal), links were neither violet nor underlined, and the lavender glow was missing.
+
+**What changed**
+- `pages/admin2/Products.jsx`: the website shows only its domain ("httpbin.org"), cut off with "…" past 280px, with the full address in the tooltip. Step and Waiting for have a minimum width. The step pill, company tags and Added no longer wrap.
+- `pages/admin2/AdminGate.jsx`: `<AntApp className="tq-app">`, as in PrototypeApp.
+- `pages/admin2/product/TracksView.jsx` (TrackStrip): each track has its icon tile and its name over its summary, as in the prototype.
+
+**Tested:** screenshots of 9 pages, prototype next to the real admin (stubbed API). Stubbed specs F-04, F-05, F-14, F-15, F-16, F-17 and F-19: 76 of 76 passed. Not yet checked by eye with the real data.
+
+**Commit:** not committed.
+
+---
+
+## 17 Dec 2026 · Add page like the Open page, and full course editing (F-19), in progress
+
+The plan is approved. The plan and step-by-step progress are in [super-admin/features/F-19-edit-course.md](super-admin/features/F-19-edit-course.md).
+
+**What it will change**
+- **Add a product** gets the product page's header and step bar.
+- **Open** gets "Edit course": modules, lessons, quiz, objections and AI buyers, including adding, deleting and reordering modules and lessons.
+- **Live courses:** new lesson text waits as a draft until approved. Live modules and their lessons cannot be deleted or moved.
+- **A website that moves** to a new address keeps its lessons linked to the right pages.
+
+**So far (17 Dec):** steps 1, 2, 3a and 3b done: the Add page, the backend for lesson add, delete and move (unit tests 176 of 176), the Course view for modules and lessons, and each module's quiz (edit every field, add by hand, approve, retire, re-check). Stubbed F-19 spec 25 of 25. Objections and AI buyers, the moved website, and the live run are still to do.
+
+**Commit:** not committed.
+
+---
+
+## 17 Dec 2026 · Add a product works in the real Super Admin, in the prototype's look (Phase 1)
+
+The plan and its five phases are in [super-admin/PLAN-prototype-screens-and-core.md](super-admin/PLAN-prototype-screens-and-core.md). The database and the AI prompts are unchanged.
+
+**Why**
+- Add a product could not be submitted: "Pages to leave out" was sent in a form the API refuses, pasted text was sent without its format, and the second build call was always refused because the first was still running.
+- The product page did not read the API's real answers, so it showed no progress and no plan to approve. The tests used a made-up API, and the F-04 to F-12 specs were in no Playwright project, so they never ran.
+
+**What changed**
+- **Products, Add a product, the product page, Added and Build** are copied from the prototype and read the real API. Both tracks (Product knowledge and Sales) are always included, and the product goes to the admin's own company.
+- **Edit product** (the Add step of a product, or the new button at the top of its page) is the same form as Add a product, filled in (`product/ProductForm.jsx`). Before, it was a read-only list that looked different.
+  - Documents can be replaced or removed, with Undo until you save. The form is read-only while the AI is working.
+  - No course yet: changed sources are read again. With a course: a new website or a replaced document is checked, and what changed waits in Keep up to date.
+  - Server: when the website is corrected before there is a course, the old website's pages are deleted, so they cannot get into the plan.
+- **A stopped build says why and has Try again.** Before, it looked as if it was still running.
+- **Product steps (backend):** a product stays on Build until its plan is ready and its lessons are written. A product with every module approved is "Go live"; it is "Live" only once it is published.
+- **Activity log:** a failed write is logged on the server and no longer fails the action.
+- **Shared look:** `frontend/src/tq/` now has the prototype's styles, parts and icons. `AddProduct.css` and `Products.css` are gone, and `ProductPage.css` keeps only what Review, Go live, Updates, Tracks and the activity log still use. On a phone, wide tables scroll inside their card.
+
+**Different from the prototype**
+- No tracks library, other tracks or "Ask a colleague" (no backend). The last column of the list is "Added", not "Last change".
+- Objections and AI buyers say "None yet": new products do not get them until Phase 2.
+
+**Tests**
+- Backend unit tests: 168 of 168. New: `productStatus.test.js`.
+- Playwright on a stubbed API: 63 of 63 (F-04, F-05, F-14 to F-18, smoke). The stubs of F-04, F-05 and F-14 to F-17 now use the real shapes (`e2e/adminStub.js`). With `E2E_STUBBED=1`, `.env.e2e` is no longer needed.
+- Live, in E2E Test Co on the shared database: 14 of 14. Add with a website, a document and pages to leave out, read them, stop at the credit limit, Try again, approve a sample plan, move to Review. The test product was deleted.
+- Live, editing: 10 of 10. Rename, correct the website, replace the document, read again; only the new material is left. Test product deleted.
+- Production and staging builds pass. The prototype is not in the production build.
+
+**Not tested**
+- Editing the sources of a product that already has a course, against the real API: the check uses AI credit. Covered by the stubbed specs only.
+- The AI writing a plan, lessons or quizzes: parked until there is OpenRouter credit ($5.21 left on 17 Dec; the app keeps $10 in reserve).
+- The "plan ready" emails (the Microsoft secret expired on 16 Dec), and the F-01, F-02 and F-06 to F-12 specs.
+
+**Next:** Phase 2, Review, with default objections and AI buyers for new products.
+
+**Commit:** not committed.
+
+---
+
 ## 17 Dec 2026 · Sales training in the prototype, learner side (Step 2, second part), waiting for review
 
 The 11 design images were approved, and the screens now work in the prototype (`frontend/src/prototype/`), with example data. No change to the real app, the API or the database.

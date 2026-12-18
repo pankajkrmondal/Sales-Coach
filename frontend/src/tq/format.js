@@ -3,12 +3,14 @@
  * These are used by the TrainIQ design system components and admin shell.
  */
 
+/** "Asha Rao" gives "AR"; an empty name gives nothing. */
 export function initials(name) {
-  return name
-    .split(' ')
-    .map((x) => x[0])
-    .join('')
+  return (name || '')
+    .trim()
+    .split(/\s+/)
     .slice(0, 2)
+    .map((w) => w[0])
+    .join('')
     .toUpperCase();
 }
 

@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures.js';
+import { courseModules, product, setup } from './adminStub.js';
 
 /**
  * F-17: Tracks pilot. The API is stubbed: no data is written and no backend is needed. The rules (kind to
@@ -21,13 +22,14 @@ async function boot(page, { role = 'super_admin' } = {}) {
     const json = (body, status = 200) => route.fulfill({ status, json: body });
     if (req.method() !== 'GET') calls.push({ key, body: req.postDataJSON() });
     if (key === 'GET /auth/me') return json({ user: { id: 'u1', name: 'T', email: 't@e.com', role, organization_id: 'o1', must_change_password: false, status: 'active' } });
-    if (key === 'GET /admin/products') return json({ products: [{ id: PID, name: 'Demo', status: 'draft', step: 'review', program_id: PROG, companies: ['o1'] }] });
-    if (key === `GET /admin/products/${PID}/setup`) return json({ product: { id: PID, name: 'Demo' }, companies: [], counts: {} });
+    if (key === 'GET /admin/products') return json({ products: [product('review')] });
+    if (key === `GET /admin/products/${PID}/setup`) return json(setup(product('review')));
+    if (key === `GET /admin/products/${PID}/course`) return json({ program: { modules: courseModules('published', 3) } });
     if (key === `GET /admin/programs/${PROG}/academy`) return json({});
     if (key === `GET /admin/programs/${PROG}/tracks`) {
       return json({
         tracks: [
-          { id: 'product', name: 'Product knowledge', editable: false, modules: [{ id: 'p1', title: 'Basics', kind: 'product', status: 'published', sort_order: 1, lessons: 2 }] },
+          { id: 'product', name: 'Product knowledge', editable: true, modules: [{ id: 'p1', title: 'Basics', kind: 'product', status: 'published', sort_order: 1, lessons: 2 }] },
           { id: 'sales', name: 'Sales', editable: true, modules: sales },
         ],
       });
@@ -74,12 +76,15 @@ test.describe('F-17: Tracks pilot', () => {
     expect(calls).toEqual([{ key: 'POST /admin/modules/s2/move', body: { direction: 'up' } }]);
   });
 
-  test('Product knowledge shows no Add or Move controls', async ({ page }) => {
+  test('Product knowledge (F-19): Add is by hand only, and a live module cannot move', async ({ page }) => {
     await boot(page);
     await open(page, 'product');
     await expect(page.getByRole('heading', { name: 'Product knowledge track' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Add a module' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /Move .* (up|down)/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Move Basics up' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Add a module' }).click();
+    await expect(page.getByRole('heading', { name: 'Add a module to the Product knowledge track' })).toBeVisible();
+    await expect(page.getByLabel(/The AI drafts it/)).toBeDisabled();
+    await expect(page.getByLabel("I'll write it")).toBeChecked();
   });
 
   test('a Company Admin sees no Add or Move on Sales', async ({ page }) => {

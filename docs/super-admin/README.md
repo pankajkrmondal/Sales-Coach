@@ -5,6 +5,7 @@ The Super Admin part of the app (and the Company Admin screens that share it) is
 | File | What it is |
 |---|---|
 | [FEATURES.md](./FEATURES.md) | The backlog: every feature, its status, what it depends on and what "done" means |
+| [PLAN-prototype-screens-and-core.md](./PLAN-prototype-screens-and-core.md) | The plan to bring the prototype's screens into the real Super Admin, in five phases |
 | [features/](./features/) | One design-and-results doc per feature, made from [TEMPLATE.md](./features/TEMPLATE.md) |
 | [../WORK_LOG.md](../WORK_LOG.md) | One entry per closed feature, newest first |
 | [../Sales-Coach-Design-Summary.md](../Sales-Coach-Design-Summary.md) | What was agreed on the design canvas, and the 15 Dec scrum |

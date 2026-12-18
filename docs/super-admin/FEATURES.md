@@ -15,8 +15,8 @@ One feature per chat, in this order. Pick the first **Open** feature whose depen
 | F-01 | E2E test company and Playwright sign-in | F-00 | **Done** (15 Dec) | [features/F-01-auth.md](features/F-01-auth.md) |
 | F-02 | Admin shell and design system | F-01 | **Done** (15 Dec) | [features/F-02-admin-shell.md](features/F-02-admin-shell.md) |
 | F-03 | Super Admin across companies (backend) | F-01 | **Done** (15 Dec) | |
-| F-04 | Products list and Add a product | F-02, F-03 | **Done** (16 Dec) | [features/F-04-products-list.md](features/F-04-products-list.md) |
-| F-05 | Product page: step tracker and Build | F-04 | Done (15 Dec) | [features/F-05-product-page.md](features/F-05-product-page.md) |
+| F-04 | Products list and Add a product | F-02, F-03 | **Done** (reopened and fixed, 17 Dec) | [features/F-04-products-list.md](features/F-04-products-list.md) |
+| F-05 | Product page: step tracker and Build | F-04 | **Done** (reopened and fixed, 17 Dec; Edit product added); AI writing parked | [features/F-05-product-page.md](features/F-05-product-page.md) |
 | F-06 | Review on existing APIs | F-05 | Done (15 Dec) | [features/F-06-review.md](features/F-06-review.md) |
 | F-07 | People and Teams | F-02 | Done (16 Dec) | [features/F-07-people-and-teams.md](features/F-07-people-and-teams.md) |
 | F-08 | Companies and Give a course | F-03 | Done (16 Dec) | [features/F-08-companies-give-course.md](features/F-08-companies-give-course.md) |
@@ -29,10 +29,24 @@ One feature per chat, in this order. Pick the first **Open** feature whose depen
 | F-15 | Go live and certification rules | F-12, F-11 | Parked: built and unit-tested (16 Dec); real-API run, full Playwright suite and email check pending | [features/F-15-go-live-and-certification-rules.md](features/F-15-go-live-and-certification-rules.md) |
 | F-16 | Keep it up to date | F-06 | Built and tested with the API stubbed (16 Dec); live run pending | [features/F-16-keep-it-up-to-date.md](features/F-16-keep-it-up-to-date.md) |
 | F-17 | Tracks pilot (Product knowledge × Sales) | F-14 | Built (16 Dec, Option A; stubbed Playwright 6 of 6). Live run, AI-draft run and Rohit's lock answer pending | [features/F-17-tracks-pilot.md](features/F-17-tracks-pilot.md) |
+| F-19 | Add page like the Open page, and full course editing | F-05, F-14, F-17 | **In progress** (plan approved 17 Dec; progress is in the doc) | [features/F-19-edit-course.md](features/F-19-edit-course.md) |
+| F-20 | Review, Go live and Keep up to date in the prototype's look | F-14, F-15, F-16 | Built (17 Dec; stubbed specs 76 of 76); real-data check pending | [features/F-20-match-prototype-review-golive-update.md](features/F-20-match-prototype-review-golive-update.md) |
 | L-01 | TrainIQ name in backend strings and emails | Trademark check | Parked: waits for the trademark check | |
 | L-02 | Retire the old ("classic") admin screens | F-06 to F-17 | Parked: January | |
 
 ---
+
+## Phases: the prototype's screens on these features (17 Dec)
+
+Full plan: [PLAN-prototype-screens-and-core.md](PLAN-prototype-screens-and-core.md).
+
+| Phase | Covers | Status |
+|---|---|---|
+| 1 | F-04, F-05 and the step rules of F-12: shared look, Products, Add a product, product page, Build | **Done** (17 Dec) |
+| 2 | F-06, F-14: Review, plus default objections and AI buyers for new products | Open |
+| 3 | F-15, F-16, F-17: Go live, Tracks, Keep it up to date | Open |
+| 4 | F-02, F-07, F-08, F-09, F-12: menu, People, Companies, Settings, Home | Open |
+| 5 | F-10: Activity log | Open |
 
 ## Conflicts found between the approved plan and the code (15 Dec)
 

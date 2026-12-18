@@ -3,12 +3,14 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { App } from 'antd';
 import api from '../../../services/api.js';
+import { IconTile } from '../../../tq/ui.jsx';
 import { useAuth } from '../../../context/AuthContext.jsx';
 
 /**
- * F-17 tracks pilot. Every product has Product knowledge (read only) and Sales.
- * Only a Super Admin sees Add and Move, and only on Sales. "Add a track" and
- * "From a template" are January.
+ * F-17 tracks pilot. Every product has Product knowledge and Sales.
+ * Only a Super Admin sees Add and Move. Since F-19 both tracks have them; the AI drafts
+ * Sales modules only, so a Product knowledge module is written by hand.
+ * "Add a track" and "From a template" are January.
  */
 const STATUS = { draft: 'Draft', outline_approved: 'Plan approved', published: 'Live' };
 const apiMessage = (err, fallback) => err?.response?.data?.message || err?.message || fallback;
@@ -28,6 +30,9 @@ export function useTracks(programId) {
   });
 }
 
+/** Each track's icon and colour, as in the prototype (prototype/selectors.js TRACK_LOOK). */
+const TRACK_LOOK = { product: { icon: 'products', tone: 'learn' }, sales: { icon: 'target', tone: 'cert' } };
+
 /** The two tracks, one link each, under the step tracker. */
 export function TrackStrip({ programId, current }) {
   const { data: tracks } = useTracks(programId);
@@ -36,7 +41,11 @@ export function TrackStrip({ programId, current }) {
     <nav aria-label="Tracks of this product" className="tq-tracks" style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
       {tracks.map((t) => (
         <Link key={t.id} to={{ search: `?view=tracks&track=${t.id}` }} className="tq-tracktab" aria-current={current === t.id ? 'page' : undefined}>
-          <strong>{t.name}</strong> <span className="tq-small">{trackSummary(t.modules)}</span>
+          <IconTile {...(TRACK_LOOK[t.id] ?? TRACK_LOOK.product)} size={36} />
+          <span className="tq-tracktab-text">
+            <span className="t">{t.name}</span>
+            <span className="s">{trackSummary(t.modules)}</span>
+          </span>
         </Link>
       ))}
       <span className="tq-tracktab soon" aria-disabled="true">
@@ -46,11 +55,16 @@ export function TrackStrip({ programId, current }) {
   );
 }
 
-function AddModule({ programId, onDone }) {
+const TRACK_OF_KIND = { skills: 'Sales', product: 'Product knowledge' };
+
+/** Adds a draft module at the end of a track. kind: skills (Sales) or product (Product knowledge). */
+export function AddModule({ programId, kind = 'skills', onDone, onAdded }) {
+  const salesTrack = kind === 'skills';
+  const trackName = TRACK_OF_KIND[kind];
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const [title, setTitle] = useState('');
-  const [how, setHow] = useState('ai');
+  const [how, setHow] = useState(salesTrack ? 'ai' : 'hand');
   const [brief, setBrief] = useState('');
   const [error, setError] = useState('');
   const [jobId, setJobId] = useState(null);
@@ -67,17 +81,19 @@ function AddModule({ programId, onDone }) {
     if (state === 'completed') {
       message.success('The AI drafted the module. It waits for your review.');
       queryClient.invalidateQueries({ queryKey: ['tracks', programId] });
+      onAdded?.();
       onDone();
     }
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const add = useMutation({
-    mutationFn: async () => (await api.post(`/admin/programs/${programId}/modules`, { title: title.trim(), kind: 'skills', how, brief })).data,
+    mutationFn: async () => (await api.post(`/admin/programs/${programId}/modules`, { title: title.trim(), kind, how, brief })).data,
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['tracks', programId] });
       if (data.jobId) setJobId(data.jobId);
       else {
-        message.success(`"${title.trim()}" is added to the Sales track. It waits for your review.`);
+        message.success(`"${title.trim()}" is added to the ${trackName} track. It waits for your review.`);
+        onAdded?.();
         onDone();
       }
     },
@@ -94,12 +110,16 @@ function AddModule({ programId, onDone }) {
   const busy = add.isPending || (!!jobId && state !== 'failed');
   return (
     <form className="tq-card" onSubmit={submit} aria-labelledby="am-h" noValidate style={{ gap: 14 }}>
-      <h3 id="am-h" className="tq-h3">Add a module to the Sales track</h3>
+      <h3 id="am-h" className="tq-h3">Add a module to the {trackName} track</h3>
       <label htmlFor="am-title">Module title</label>
       <input id="am-title" className="tq-input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="For example: Handling price objections" disabled={busy} aria-invalid={!!error && title.trim().length < 3} />
       <fieldset style={{ border: 0, padding: 0 }} disabled={busy}>
         <legend>How to write it</legend>
-        <label><input type="radio" name="am-how" checked={how === 'ai'} onChange={() => setHow('ai')} /> The AI drafts it from the sources</label>
+        {salesTrack ? (
+          <label><input type="radio" name="am-how" checked={how === 'ai'} onChange={() => setHow('ai')} /> The AI drafts it from the sources</label>
+        ) : (
+          <label style={{ color: '#6b6880' }}><input type="radio" name="am-how" disabled /> The AI drafts it <span className="tq-small">(Sales modules only)</span></label>
+        )}
         <br />
         <label><input type="radio" name="am-how" checked={how === 'hand'} onChange={() => setHow('hand')} /> I'll write it</label>
         <br />
@@ -118,7 +138,7 @@ function AddModule({ programId, onDone }) {
   );
 }
 
-/** One track: its modules in order, with Add and Move for Sales when the user is a Super Admin. */
+/** One track: its modules in order, with Add and Move when the user is a Super Admin. */
 export default function TracksView({ programId, trackId }) {
   const { user } = useAuth();
   const { message } = App.useApp();
@@ -146,7 +166,7 @@ export default function TracksView({ programId, trackId }) {
           <h2 id="tr-h" className="tq-h2">{track.name} track</h2>
           {canEdit && !adding && <button className="tq-btn tq-btn-primary" onClick={() => setAdding(true)}>Add a module</button>}
         </div>
-        {adding && <AddModule programId={programId} onDone={() => setAdding(false)} />}
+        {adding && <AddModule programId={programId} kind={track.id === 'sales' ? 'skills' : 'product'} onDone={() => setAdding(false)} />}
         {mods.length === 0 ? (
           <p className="tq-small">{track.editable ? 'This track has no modules yet. Add the first one.' : 'This track has no modules.'}</p>
         ) : (
@@ -174,9 +194,7 @@ export default function TracksView({ programId, trackId }) {
           </table>
         )}
         <p className="tq-small">
-          {track.editable
-            ? 'Every new module goes through Review: learners see it only after you approve it. A live module cannot be moved.'
-            : 'In the pilot you change this track’s text and approve its modules as before. Adding and moving modules is for the Sales track.'}
+          Every new module goes through Review: learners see it only after you approve it. A live module cannot be moved. To change the text, use Edit course.
         </p>
         <p className="tq-small">Learners see one Learn course with a group for each track.</p>
       </section>

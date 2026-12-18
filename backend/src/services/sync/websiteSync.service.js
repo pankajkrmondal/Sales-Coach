@@ -159,7 +159,8 @@ export async function syncWebsiteSources(productId, { initial = false, email = t
   }
 }
 
-function siteHost(url) {
+/** Host name without "www.", to tell whether two addresses are the same site. */
+export function siteHost(url) {
   return new URL(url).hostname.toLowerCase().replace(/^www\./, '');
 }
 
