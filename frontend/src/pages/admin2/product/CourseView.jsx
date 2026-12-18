@@ -1,4 +1,3 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { App } from 'antd';
 import api from '../../../services/api.js';
@@ -13,6 +12,7 @@ import ModuleQuiz from './course/ModuleQuiz.jsx';
 import ObjectionList from './course/ObjectionList.jsx';
 import BuyerList from './course/BuyerList.jsx';
 import { apiMessage, LESSON_STATUS, MODULE_STATUS, TRACKS, trackOf } from './course/shared.js';
+import useEditing from './course/useEditing.js';
 
 /**
  * F-19: Edit course (?view=course). Modules and lessons of both tracks: edit, add, move, delete.
@@ -168,39 +168,8 @@ export default function CourseView({ product, course, refetch }) {
   const readOnly = !product.canEdit || product.busy;
   const modules = course?.modules || [];
 
-  const [editing, setEditing] = useState(null); // { type: module | lesson | addLesson | addModule | question | addQuestion, id }
-  const dirtyRef = useRef(false);
-  const setDirty = useCallback((d) => {
-    dirtyRef.current = d;
-  }, []);
-
-  // Leaving the page with unsaved changes asks the browser's own question
-  useEffect(() => {
-    const warn = (e) => {
-      if (!dirtyRef.current) return;
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, []);
-
-  const guard = (then) => {
-    if (!dirtyRef.current) return then();
-    modal.confirm({
-      title: 'Leave without saving?',
-      content: 'Your changes are not saved yet.',
-      okText: 'Leave without saving',
-      cancelText: 'Keep editing',
-      onOk: () => {
-        dirtyRef.current = false;
-        then();
-      },
-    });
-  };
-  const open = (next) => guard(() => setEditing(next));
-  const close = () => guard(() => setEditing(null));
-  const stopEditing = () => setEditing(null); // only inside guard()
+  // { type: module | lesson | addLesson | addModule | question | addQuestion | objection | buyer, id }
+  const { editing, setEditing, setDirty, guard, open, close, stopEditing, saved } = useEditing();
 
   const refresh = () =>
     Promise.all([
@@ -214,8 +183,7 @@ export default function CourseView({ product, course, refetch }) {
 
   /** Every editor reports here. keepOpen: the editor stays open (a lesson draft, a lesson waiting for Approve). */
   const onSaved = async (_saved, text, { keepOpen } = {}) => {
-    dirtyRef.current = false;
-    if (!keepOpen) setEditing(null);
+    saved(keepOpen);
     message.success(text);
     await refresh();
   };

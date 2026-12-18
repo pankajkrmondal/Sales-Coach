@@ -70,8 +70,8 @@ test.describe('F-17: Tracks pilot', () => {
   test('move a Sales module up sends one move call and the first row has no Up', async ({ page }) => {
     const calls = await boot(page);
     await open(page);
-    await expect(page.getByRole('button', { name: 'Move Discovery up' })).toBeDisabled();
-    await page.getByRole('button', { name: 'Move Objections up' }).click();
+    await expect(page.getByRole('button', { name: 'Move module 1, Discovery, up' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Move module 2, Objections, up' }).click();
     await expect(page.locator('tbody tr').first()).toContainText('Objections');
     expect(calls).toEqual([{ key: 'POST /admin/modules/s2/move', body: { direction: 'up' } }]);
   });
@@ -80,7 +80,7 @@ test.describe('F-17: Tracks pilot', () => {
     await boot(page);
     await open(page, 'product');
     await expect(page.getByRole('heading', { name: 'Product knowledge track' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Move Basics up' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Move module 1, Basics, up' })).toBeDisabled();
     await page.getByRole('button', { name: 'Add a module' }).click();
     await expect(page.getByRole('heading', { name: 'Add a module to the Product knowledge track' })).toBeVisible();
     await expect(page.getByLabel(/The AI drafts it/)).toBeDisabled();

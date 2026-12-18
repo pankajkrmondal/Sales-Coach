@@ -225,6 +225,19 @@ export default function BuildView({ product, setup, modules, goTo }) {
         footer={
           <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
             <Button onClick={() => setPlanOpen(false)}>{canEdit ? 'Not yet' : 'Close'}</Button>
+            {/* F-19 step 3d: change the plan first, in Edit course; its "Approve plan" approves it there */}
+            {canEdit && (
+              <Button
+                icon="pencil"
+                onClick={() => {
+                  setPlanOpen(false);
+                  goTo('course');
+                }}
+                disabled={approve.isPending}
+              >
+                Edit the plan
+              </Button>
+            )}
             {canEdit && (
               <Button kind="primary" onClick={() => approve.mutate()} disabled={approve.isPending}>
                 {approve.isPending ? 'Approving…' : 'Approve course plan'}

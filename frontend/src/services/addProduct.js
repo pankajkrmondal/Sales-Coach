@@ -125,16 +125,21 @@ export async function saveProduct(product, values, { hasCourse, onProgress = () 
   for (const id of values.remove) await attempt('A document', 'Removing a document', () => api.delete(`/admin/documents/${id}`));
 
   const result = { problems, reading: false, checking: false };
-  const read = async (url, flag) => {
+  const read = async (url, flag, payload = {}) => {
     onProgress('Starting to read');
     try {
-      await api.post(url, {});
+      await api.post(url, payload);
       result[flag] = true;
     } catch (err) {
       problems.push(`Saved, but the new material was not read: ${errorMessage(err)}`);
     }
   };
   if (!hasCourse && (websiteChanged || documentsChanged)) await read(`${path}/onboarding/ingest`, 'reading');
-  if (hasCourse && websiteChanged && (body.website_url || body.sitemap_url)) await read(`${path}/sync`, 'checking');
+  if (hasCourse && websiteChanged && (body.website_url || body.sitemap_url)) {
+    // The same website at a new address: the check renames its pages instead of adding them again (F-19 step 4)
+    const moved = values.website_move === 'same' && product.website_url && body.website_url && body.website_url !== product.website_url;
+    await read(`${path}/sync`, 'checking', moved ? { moved_from: product.website_url } : {});
+    result.moved = Boolean(moved && result.checking);
+  }
   return result;
 }

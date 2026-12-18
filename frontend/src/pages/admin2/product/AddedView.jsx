@@ -26,9 +26,10 @@ export default function AddedView({ product, setup, goTo }) {
   const save = useMutation({
     mutationFn: (values) => saveProduct(saved, values, { hasCourse, onProgress: setProgress }),
     onMutate: () => setError(''),
-    onSuccess: async ({ problems, reading, checking }) => {
+    onSuccess: async ({ problems, reading, checking, moved }) => {
       if (problems.length) message.warning({ content: `Saved, with a problem. ${problems.join(' ')}`, duration: 12 });
       else if (reading) message.success('Saved. The AI is reading the new material now.');
+      else if (moved) message.success('Saved. The new address is being read; pages that only moved keep their lessons.');
       else if (checking) message.success('Saved. The website is being checked: what changed will wait for you in Keep up to date.');
       else message.success('Saved.');
     },
@@ -93,6 +94,7 @@ export default function AddedView({ product, setup, goTo }) {
           companies={product.companies.map((c) => c.name).join(', ')}
           busy={save.isPending}
           locked={locked && !save.isPending}
+          hasCourse={hasCourse}
           submitLabel="Save changes"
           busyLabel="Saving…"
           cancel={() => setVersion((v) => v + 1)}

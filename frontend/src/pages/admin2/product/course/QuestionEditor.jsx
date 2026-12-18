@@ -132,8 +132,11 @@ function QuestionFields({ idp, v, set, errors, concepts, trueFalse, disabled }) 
   );
 }
 
-/** Edits every field of one question. After Save it stays open so the question can be approved. */
-export default function QuestionEditor({ question, module, lessonTitle, canApprove, onSaved, onCancel, onDirty }) {
+/**
+ * Edits every field of one question. After Save it stays open so the question can be approved.
+ * savedText: the message after a save when the question cannot be approved yet (Review says it goes with the module).
+ */
+export default function QuestionEditor({ question, module, lessonTitle, canApprove, savedText, onSaved, onCancel, onDirty }) {
   const concepts = module.outline?.concepts || [];
   const trueFalse = question.type === 'true_false';
   const initial = useMemo(
@@ -159,7 +162,8 @@ export default function QuestionEditor({ question, module, lessonTitle, canAppro
   const save = useMutation({
     mutationFn: async (body) => (await api.patch(`/admin/questions/${question.id}`, body)).data.question,
     onMutate: () => setServerError(''),
-    onSuccess: (saved) => onSaved(saved, canApprove ? 'Saved. Approve it to put it in the quiz.' : 'Saved. It can be approved once the module is live.', { keepOpen: canApprove }),
+    onSuccess: (saved) =>
+      onSaved(saved, canApprove ? 'Saved. Approve it to put it in the quiz.' : savedText || 'Saved. It can be approved once the module is live.', { keepOpen: canApprove }),
     onError: (err) => setServerError(apiMessage(err, 'The question was not saved.')),
   });
   const approve = useMutation({

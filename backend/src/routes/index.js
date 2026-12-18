@@ -15,6 +15,7 @@ import * as admin from '../controllers/admin.controller.js';
 import * as users from '../controllers/users.controller.js';
 import * as content from '../controllers/content.controller.js';
 import * as products from '../controllers/products.controller.js';
+import * as salesInputs from '../controllers/salesInputs.controller.js';
 import { SEGMENT_DIMENSIONS } from '../services/segments/segmentRegistry.js';
 import * as course from '../controllers/course.controller.js';
 import * as personas from '../controllers/persona.controller.js';
@@ -87,7 +88,9 @@ const inProduct = [...contentAdmins, scopeTo('product', 'productId')];
 const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
 router.get('/admin/overview', ...contentAdmins, validate(z.object({ orgId: z.string().uuid().optional() }), 'query'), admin.overview);
 router.get('/admin/ai/usage', ...superAdmin, validate(z.object({ from: isoDay.optional(), to: isoDay.optional() }), 'query'), admin.aiUsage);
-router.post('/admin/products/:productId/sync', ...inProduct, admin.runSyncNow);
+// moved_from: the old address of a website that moved (F-19 step 4), so its pages are renamed, not added again
+const syncNowSchema = z.object({ moved_from: z.string().trim().url().max(2000).optional() }).default({});
+router.post('/admin/products/:productId/sync', ...inProduct, validate(syncNowSchema), admin.runSyncNow);
 router.get('/admin/users/pending', ...orgAdmins, admin.pendingUsers);
 router.post('/admin/users/:userId/approve', ...orgAdmins, admin.approveUser);
 router.get('/admin/content-updates', ...contentAdmins, validate(z.object({ status: z.enum(['pending', 'approved', 'rejected', 'superseded']).optional(), productId: z.string().uuid().optional() }), 'query'), admin.contentUpdates);
@@ -285,6 +288,28 @@ const objectionReview = z.object({
   ids: z.array(z.string().uuid()).min(1).max(500),
   decision: z.enum(['approved', 'rejected']),
 });
+// Sales training input: call transcripts, recordings, Q&A and notes that train the AI buyers
+const salesInputKind = z.enum(['transcript', 'recording', 'qa', 'notes']);
+const salesInputBody = z.object({
+  kind: salesInputKind,
+  title: z.string().trim().max(200).optional(),
+  text: z.string().max(200000).optional(),
+  // A JSON string when sent as a multipart form
+  qa: z.union([z.array(z.object({ question: z.string().max(4000), answer: z.string().max(8000).optional() })).max(200), z.string().max(400000)]).optional(),
+  externalId: z.string().max(200).optional(),
+});
+router.get('/admin/products/:productId/sales-inputs', ...inProduct, salesInputs.list);
+router.post('/admin/products/:productId/sales-inputs', ...inProduct, salesInputs.receiveFile, validate(salesInputBody), salesInputs.create);
+router.get('/admin/sales-inputs/:id', ...contentAdmins, scopeTo('salesInput'), salesInputs.get);
+router.put('/admin/sales-inputs/:id/transcript', ...contentAdmins, scopeTo('salesInput'), validate(z.object({ text: z.string().min(1).max(200000) })), salesInputs.transcript);
+router.post('/admin/sales-inputs/:id/retry', ...contentAdmins, scopeTo('salesInput'), salesInputs.retry);
+router.delete('/admin/sales-inputs/:id', ...contentAdmins, scopeTo('salesInput'), salesInputs.remove);
+router.get('/admin/products/:productId/api-keys', ...inProduct, salesInputs.listKeys);
+router.post('/admin/products/:productId/api-keys', ...inProduct, validate(z.object({ name: z.string().trim().min(2).max(100) })), salesInputs.createKey);
+router.delete('/admin/api-keys/:id', ...contentAdmins, scopeTo('apiKey'), salesInputs.revokeKey);
+// Another system sends material with a product's API key (no user sign-in)
+router.post('/integrations/v1/sales-inputs', salesInputs.apiKeyAuth, salesInputs.receiveFile, validate(salesInputBody), salesInputs.receiveFromApi);
+
 router.get('/admin/products/:productId/objections', ...inProduct, validate(objectionFilter, 'query'), content.listObjections);
 router.patch('/admin/objections/:id', ...contentAdmins, scopeTo('objection'), validate(objectionEdit), content.updateObjection);
 router.post('/admin/objections/review', ...contentAdmins, validate(objectionReview), scopeObjectionIds, content.reviewObjections);
@@ -484,6 +509,18 @@ const submitSchema = z.object({ answers: z.record(z.string().uuid(), z.number().
 router.get('/learn/modules/:moduleId/quiz', ...learnerAuth, learner.quizOverview);
 router.post('/learn/modules/:moduleId/quiz/attempts', ...learnerAuth, learner.startQuiz);
 router.post('/learn/quiz/attempts/:attemptId/submit', ...learnerAuth, validate(submitSchema), learner.submitQuiz);
+
+// Sales training (stage 2 of 4): Learn it, See it, Try it and a quiz per topic; no AI
+const salesTrySchema = z.object({
+  choice: z.number().int().min(0).max(5).optional(),
+  reply: z.string().trim().max(1200, 'Keep your reply under 1,200 characters').optional(),
+}).refine((b) => b.choice !== undefined || (b.reply && b.reply.length >= 3), { message: 'Pick a reply or write your own' });
+const salesQuizSchema = z.object({ answers: z.array(z.number().int().min(0).max(5).nullable()).min(1).max(20) });
+router.get('/learn/programs/:programId/sales', ...learnerAuth, learner.salesView);
+const salesStepSchema = z.object({ step: z.enum(['learn', 'see']) });
+router.post('/learn/programs/:programId/sales/topics/:topicId/step', ...learnerAuth, validate(salesStepSchema), learner.salesStep);
+router.post('/learn/programs/:programId/sales/topics/:topicId/try', ...learnerAuth, validate(salesTrySchema), learner.salesTry);
+router.post('/learn/programs/:programId/sales/topics/:topicId/quiz', ...learnerAuth, validate(salesQuizSchema), learner.salesQuiz);
 
 // AI buyer roleplay (doc 09 phase 5): practice on Tier 1, certification on Tier 2
 const segmentName = z.string().trim().min(1).max(100);

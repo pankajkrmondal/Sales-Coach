@@ -43,11 +43,12 @@ const EMPTY = { name: '', website_url: '', sitemap_url: '', exclude_paths: [] };
  * @param {string} props.companies - the companies it is for, as text
  * @param {boolean} props.busy - saving: nothing can be changed
  * @param {boolean} [props.locked] - may be read, not changed
+ * @param {boolean} [props.hasCourse] - there is a course: a new website address asks whether the website moved
  * @param {(values) => void} props.onSubmit - values: name, website_url, sitemap_url, exclude_paths[], documents[]
- *   (new files), texts[], replace[{id, file}], remove[id]
+ *   (new files), texts[], replace[{id, file}], remove[id], and website_move ('same' | 'different') when asked
  * @param {(draft) => void} [props.onChange] - { name, website_url, documents, pasted } as typed so far
  */
-export default function ProductForm({ product, documents = [], companies, busy, locked, submitLabel, busyLabel, cancel, error, help, onSubmit, onChange }) {
+export default function ProductForm({ product, documents = [], companies, busy, locked, hasCourse, submitLabel, busyLabel, cancel, error, help, onSubmit, onChange }) {
   const adding = !product;
   const start = product || EMPTY;
   const fileInput = useRef(null);
@@ -64,7 +65,10 @@ export default function ProductForm({ product, documents = [], companies, busy, 
   const [pasted, setPasted] = useState('');
   const [errors, setErrors] = useState({});
   const [over, setOver] = useState(false);
+  // F-19 step 4: with a course, a new address is the same website moved (pages keep their lessons) or another one
+  const [move, setMove] = useState('same');
   const off = busy || locked;
+  const asksMove = Boolean(hasCourse && !adding && start.website_url && website.trim() && website.trim() !== start.website_url);
 
   useEffect(() => {
     onChange?.({ name, website_url: website, documents: files.length, pasted: Boolean(pasted.trim()) });
@@ -122,6 +126,7 @@ export default function ProductForm({ product, documents = [], companies, busy, 
       texts: pasted.trim() ? [{ title: 'Pasted text', content: pasted.trim() }] : [],
       replace: documents.filter((d) => changes[d.id] instanceof File).map((d) => ({ id: d.id, file: changes[d.id] })),
       remove: documents.filter((d) => changes[d.id] === 'remove').map((d) => d.id),
+      ...(asksMove ? { website_move: move } : {}),
     });
   };
 
@@ -148,6 +153,26 @@ export default function ProductForm({ product, documents = [], companies, busy, 
             aria-invalid={!!errors.website}
           />
         </Field>
+
+        {asksMove && (
+          <fieldset className="tq-group">
+            <legend>Is this the same website?</legend>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {[
+                ['same', 'The same website at a new address', 'Pages that only moved keep their lessons. Only pages whose text changed wait for your approval.'],
+                ['different', 'A different website', 'Every page will need review and may use AI credit.'],
+              ].map(([key, label, note]) => (
+                <label key={key} className={`tq-choice${move === key ? ' on' : ''}`}>
+                  <input type="radio" name="pmove" value={key} checked={move === key} onChange={() => setMove(key)} />
+                  <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <span style={{ fontWeight: 600 }}>{label}</span>
+                    <span className="tq-li-detail">{note}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
 
         <div className="tq-field">
           <span className="tq-label">

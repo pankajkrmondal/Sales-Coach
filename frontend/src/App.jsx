@@ -14,6 +14,9 @@ import QuizPage from './pages/learner/QuizPage.jsx';
 import RoleplayHub from './pages/learner/RoleplayHub.jsx';
 import RoleplaySession from './pages/learner/RoleplaySession.jsx';
 import ReadinessPage from './pages/learner/ReadinessPage.jsx';
+import SalesHome from './pages/learner/sales/SalesHome.jsx';
+import SalesTopic from './pages/learner/sales/SalesTopic.jsx';
+import SalesMore from './pages/learner/sales/SalesMore.jsx';
 import SignupPage from './pages/SignupPage.jsx';
 import TeamReadiness from './pages/manager/TeamReadiness.jsx';
 import VerifyCertificate from './pages/verify/VerifyCertificate.jsx';
@@ -68,6 +71,9 @@ export default function App() {
         <Route path="/learn/programs/:programId/roleplay" element={<RoleplayHub />} />
         <Route path="/learn/roleplay/:sessionId" element={<RoleplaySession />} />
         <Route path="/learn/programs/:programId/readiness" element={<ReadinessPage />} />
+        <Route path="/learn/programs/:programId/sales" element={<SalesHome />} />
+        <Route path="/learn/programs/:programId/sales/topics/:topicId/:step?" element={<SalesTopic />} />
+        <Route path="/learn/programs/:programId/sales/more/:categoryId" element={<SalesMore />} />
         <Route
           path="/manager"
           element={

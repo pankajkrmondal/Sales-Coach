@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { App } from 'antd';
 import api from '../../../services/api.js';
-import { IconTile } from '../../../tq/ui.jsx';
 import { useAuth } from '../../../context/AuthContext.jsx';
+import Icon from '../../../tq/icons.jsx';
+import { ArrowLink, BetaTag, Card, CardHead, IconTile, Pill, TBox } from '../../../tq/ui.jsx';
 
 /**
  * F-17 tracks pilot. Every product has Product knowledge and Sales.
@@ -12,7 +13,8 @@ import { useAuth } from '../../../context/AuthContext.jsx';
  * Sales modules only, so a Product knowledge module is written by hand.
  * "Add a track" and "From a template" are January.
  */
-const STATUS = { draft: 'Draft', outline_approved: 'Plan approved', published: 'Live' };
+// Real module status → the board's pill
+const STATUS = { published: ['good', 'Live'], draft: ['warn', 'To review'], outline_approved: ['new', 'Not written yet'] };
 const apiMessage = (err, fallback) => err?.response?.data?.message || err?.message || fallback;
 
 export function trackSummary(mods) {
@@ -30,7 +32,7 @@ export function useTracks(programId) {
   });
 }
 
-/** Each track's icon and colour, as in the prototype (prototype/selectors.js TRACK_LOOK). */
+/** Icon and colour of each track, as on the prototype (prototype/selectors.js TRACK_LOOK). */
 const TRACK_LOOK = { product: { icon: 'products', tone: 'learn' }, sales: { icon: 'target', tone: 'cert' } };
 
 /** The two tracks, one link each, under the step tracker. */
@@ -38,18 +40,23 @@ export function TrackStrip({ programId, current }) {
   const { data: tracks } = useTracks(programId);
   if (!tracks) return null;
   return (
-    <nav aria-label="Tracks of this product" className="tq-tracks" style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-      {tracks.map((t) => (
-        <Link key={t.id} to={{ search: `?view=tracks&track=${t.id}` }} className="tq-tracktab" aria-current={current === t.id ? 'page' : undefined}>
-          <IconTile {...(TRACK_LOOK[t.id] ?? TRACK_LOOK.product)} size={36} />
-          <span className="tq-tracktab-text">
-            <span className="t">{t.name}</span>
-            <span className="s">{trackSummary(t.modules)}</span>
-          </span>
-        </Link>
-      ))}
-      <span className="tq-tracktab soon" aria-disabled="true">
-        Add a track <span className="tq-pill tq-pill-info">January</span>
+    <nav aria-label="Tracks of this product" className="tq-tracks">
+      {tracks.map((t) => {
+        const look = TRACK_LOOK[t.id] || { icon: 'learn', tone: 'plum' };
+        return (
+          <Link key={t.id} to={{ search: `?view=tracks&track=${t.id}` }} className="tq-tracktab" aria-current={current === t.id ? 'page' : undefined}>
+            <IconTile icon={look.icon} tone={look.tone} size={36} />
+            <span className="tq-tracktab-text">
+              <span className="t">{t.name}</span>
+              <span className="s">{trackSummary(t.modules)}</span>
+            </span>
+          </Link>
+        );
+      })}
+      <span className="tq-tracktab soon" aria-disabled="true" title="Adding tracks comes in a later release">
+        <Icon name="plus" size={16} width={2} />
+        Add a track
+        <BetaTag />
       </span>
     </nav>
   );
@@ -138,8 +145,72 @@ export function AddModule({ programId, kind = 'skills', onDone, onAdded }) {
   );
 }
 
+const STAGE_CHIPS = [
+  ['learning', 'Learning', ''],
+  ['practise', 'Practise', 'st-practise'],
+  ['cert', 'Certification', 'st-cert'],
+];
+// Which stages each track has on: Product knowledge is learning only; the Sales track leads to Practise and the certificate
+const TRACK_STAGES = {
+  product: { learning: true, practise: false, cert: false },
+  sales: { learning: true, practise: true, cert: true },
+};
+
+function StageChips({ stages }) {
+  return (
+    <div className="tq-stagechips" aria-label="Stages of this track">
+      {STAGE_CHIPS.map(([k, name, cls], idx) => (
+        <Fragment key={k}>
+          {idx > 0 && <Icon name="right" size={14} width={2} style={{ color: '#B5B3C7' }} />}
+          {stages[k] ? (
+            <span className={`tq-pill ${cls}`}>
+              <span className="pdot" />
+              {name}
+            </span>
+          ) : (
+            <span className="tq-pill locked">{name} off</span>
+          )}
+        </Fragment>
+      ))}
+    </div>
+  );
+}
+
+/** The learner's Product learning in small. The Sales track is not in it: Sales training is its own stage. */
+function LearnersSee({ modules }) {
+  const shown = modules.length > 4 ? modules.slice(0, 2) : modules;
+  const rest = modules.length > 4 ? modules.length - 2 : 0;
+  return (
+    <Card as="aside" style={{ flex: '2 1 280px' }} aria-labelledby="ls-h">
+      <CardHead id="ls-h" icon="learn" tone="mist" title="What learners see" sub="Product learning, before Sales training" />
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <p className="tq-cs-group" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Icon name="products" size={13} width={2} />
+          Product knowledge
+        </p>
+        <ol className="tq-minirows">
+          {shown.map((m, i) => (
+            <li key={m.id}>
+              <span style={{ flex: 1, minWidth: 0 }}>{i + 1}. {m.title}</span>
+              {m.status !== 'published' && <Pill tone="new" sm>Coming soon</Pill>}
+            </li>
+          ))}
+          {rest > 0 && <li><span style={{ flex: 1, minWidth: 0 }}>Modules 3 to {modules.length}</span></li>}
+        </ol>
+      </div>
+      <div className="tq-infonote">
+        <Icon name="info" size={18} />
+        <p>
+          Sales training opens when every quiz in Product knowledge is passed. A module that is not live yet shows as coming soon.
+          Learners do not see the Sales track here: Sales training is a separate part now.
+        </p>
+      </div>
+    </Card>
+  );
+}
+
 /** One track: its modules in order, with Add and Move when the user is a Super Admin. */
-export default function TracksView({ programId, trackId }) {
+export default function TracksView({ programId, trackId, goTo }) {
   const { user } = useAuth();
   const { message } = App.useApp();
   const queryClient = useQueryClient();
@@ -157,47 +228,72 @@ export default function TracksView({ programId, trackId }) {
   const track = tracks.find((t) => t.id === trackId) || tracks[0];
   const canEdit = track.editable && user?.role === 'super_admin';
   const mods = track.modules;
+  const look = TRACK_LOOK[track.id] || { icon: 'learn', tone: 'plum' };
+  const stages = TRACK_STAGES[track.id] || TRACK_STAGES.product;
+  const sub = [
+    'Required',
+    track.id === 'sales' && 'opens after Product knowledge',
+    stages.cert ? 'ends in the certificate' : 'no certificate of its own',
+  ].filter(Boolean).join(' · ');
+  const action = (m) => {
+    if (m.status === 'published') return <ArrowLink onClick={() => goTo?.('course')}>Edit text</ArrowLink>;
+    return <ArrowLink onClick={() => goTo?.('review')}>Review</ArrowLink>;
+  };
+  const product = tracks.find((t) => t.id === 'product');
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <TrackStrip programId={programId} current={track.id} />
-      <section className="tq-card" aria-labelledby="tr-h">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-          <h2 id="tr-h" className="tq-h2">{track.name} track</h2>
-          {canEdit && !adding && <button className="tq-btn tq-btn-primary" onClick={() => setAdding(true)}>Add a module</button>}
+    <div className="tq-wrap">
+      <Card style={{ flex: '5 1 600px' }} aria-labelledby="tr-h">
+        <CardHead id="tr-h" icon={look.icon} tone={look.tone} title={`${track.name} track`} sub={sub} />
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <StageChips stages={stages} />
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {track.id === 'sales' && <Link to={{ search: '?view=inputs' }} className="tq-btn outline">Sales training</Link>}
+            {canEdit && !adding && <button type="button" className="tq-btn primary" onClick={() => setAdding(true)}><Icon name="plus" size={16} />Add a module</button>}
+          </div>
         </div>
         {adding && <AddModule programId={programId} kind={track.id === 'sales' ? 'skills' : 'product'} onDone={() => setAdding(false)} />}
         {mods.length === 0 ? (
           <p className="tq-small">{track.editable ? 'This track has no modules yet. Add the first one.' : 'This track has no modules.'}</p>
         ) : (
-          <table className="tq-table" aria-label={`Modules of the ${track.name} track`}>
-            <thead>
-              <tr><th scope="col">Module</th><th scope="col">Lessons</th><th scope="col">Status</th></tr>
-            </thead>
-            <tbody>
-              {mods.map((m, idx) => (
+          <TBox
+            label={`Modules of the ${track.name} track`}
+            minWidth={620}
+            cols={[{ label: 'Module' }, { label: 'Lessons', num: true }, { label: 'Quiz' }, { label: 'Status' }, { label: 'Action' }]}
+          >
+            {mods.map((m, idx) => {
+              const [tone, label] = STATUS[m.status] || ['mist', m.status];
+              return (
                 <tr key={m.id}>
                   <th scope="row">
-                    {canEdit && (
-                      <span style={{ marginRight: 8 }}>
-                        <button type="button" aria-label={`Move ${m.title} up`} disabled={idx === 0 || move.isPending} onClick={() => move.mutate({ id: m.id, direction: 'up' })}>↑</button>
-                        <button type="button" aria-label={`Move ${m.title} down`} disabled={idx === mods.length - 1 || move.isPending} onClick={() => move.mutate({ id: m.id, direction: 'down' })}>↓</button>
-                      </span>
-                    )}
-                    {idx + 1}. {m.title}
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      {canEdit && (
+                        <span className="tq-movebtns">
+                          <button type="button" className="tq-iconbtn" aria-label={`Move module ${idx + 1}, ${m.title}, up`} disabled={idx === 0 || move.isPending} onClick={() => move.mutate({ id: m.id, direction: 'up' })}>
+                            <Icon name="up" size={16} width={2} />
+                          </button>
+                          <button type="button" className="tq-iconbtn" aria-label={`Move module ${idx + 1}, ${m.title}, down`} disabled={idx === mods.length - 1 || move.isPending} onClick={() => move.mutate({ id: m.id, direction: 'down' })}>
+                            <Icon name="down" size={16} width={2} />
+                          </button>
+                        </span>
+                      )}
+                      <span>{idx + 1}. {m.title}</span>
+                    </span>
                   </th>
-                  <td>{m.lessons}</td>
-                  <td>{STATUS[m.status] || m.status}</td>
+                  <td className="num">{m.lessons}</td>
+                  <td className="nowrap">{m.questions ? `${m.questions} questions` : 'Not written yet'}</td>
+                  <td><Pill tone={tone} sm>{label}</Pill></td>
+                  <td className="nowrap">{action(m)}</td>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              );
+            })}
+          </TBox>
         )}
-        <p className="tq-small">
+        <p className="tq-help">
           Every new module goes through Review: learners see it only after you approve it. A live module cannot be moved. To change the text, use Edit course.
         </p>
-        <p className="tq-small">Learners see one Learn course with a group for each track.</p>
-      </section>
+      </Card>
+      {product && <LearnersSee modules={product.modules} />}
     </div>
   );
 }

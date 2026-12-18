@@ -7,6 +7,7 @@ import AppError from '../utils/AppError.js';
 import catchAsync from '../utils/catchAsync.js';
 import { reviewContentUpdate as reviewUpdate } from '../services/sync/syncChanges.service.js';
 import * as keepUpToDate from '../services/sync/updateRevisions.service.js';
+import { setPendingMove } from '../services/sync/pageMoves.service.js';
 import { enqueue } from '../queues/enqueue.js';
 import { capture } from '../services/activity-log/activity-log.service.js';
 import { accessibleProductIds } from '../services/users/access.service.js';
@@ -141,6 +142,8 @@ async function usageInRange({ from, to }) {
 export const runSyncNow = catchAsync(async (req, res) => {
   const product = await prisma.products.findFirst({ where: { id: req.params.productId, ...orgWhere(req.user) } });
   if (!product) throw new AppError('Product not found.', 404);
+  // Kept on the product until a check finishes, so a retry at night still pairs the pages
+  if (req.body?.moved_from) await setPendingMove(product.id, req.body.moved_from);
   const job = await getQueue(QUEUES.WEBSITE_SYNC).add(
     'website-sync',
     { productId: product.id, initial: false, requestedBy: req.user.id },

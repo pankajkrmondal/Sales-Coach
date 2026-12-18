@@ -94,7 +94,8 @@ export default function AdminHome() {
   });
   const stages = dash.learnersByStage || {};
   const STAGES = [
-    { k: 'learning', label: 'Learning', note: 'Reading modules and taking quizzes' },
+    { k: 'learning', label: 'Product learning', note: 'Reading modules and taking quizzes' },
+    { k: 'sales', label: 'Sales training', note: 'Learning how to sell, topic by topic' },
     { k: 'practicing', label: 'Practise', note: 'Practising with AI buyers' },
     { k: 'certified', label: 'Certified', note: 'Certificate issued' },
   ];

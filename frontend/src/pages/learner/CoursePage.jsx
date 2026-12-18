@@ -8,6 +8,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import api, { errorMessage } from '../../services/api.js';
 import AssistantDrawer from '../../components/AssistantDrawer.jsx';
 import { moduleAction } from './courseNav.js';
+import { salesPath, useSales } from './sales/useSales.js';
 import { sectionOf } from '../../constants/courseSections.js';
 import CourseTree from './CourseTree.jsx';
 
@@ -17,6 +18,7 @@ import CourseTree from './CourseTree.jsx';
  */
 export default function CoursePage() {
   const { programId } = useParams();
+  const sales = useSales(programId);
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -44,15 +46,17 @@ export default function CoursePage() {
     <div className="mw-learn">
       <aside className="mw-learn-side"><CourseTree view={view} focusId={mod.id} /></aside>
       <Card className="mw-learn-main" styles={{ body: { padding: '24px 32px 28px' } }}>
-        <div className="mw-learn-crumb">Learn / {view.program.name}</div>
+        <div className="mw-learn-crumb">Product learning / {view.program.name}</div>
         {courseDone && !asked && (
           <div className="mw-learn-done">
             <TrophyOutlined />
             <div>
-              <b>Learning is finished: every module quiz is passed.</b>
-              <span>Practise is open. Read any module again from the list on the left.</span>
+              <b>Product learning is finished: every module quiz is passed.</b>
+              <span>{sales.available ? 'Sales training' : 'Practise'} is open. Read any module again from the list on the left.</span>
             </div>
-            <Button type="primary" onClick={() => navigate(`/learn/programs/${programId}/roleplay`)}>Go to Practise <ArrowRightOutlined /></Button>
+            <Button type="primary" onClick={() => navigate(sales.available ? salesPath(programId) : `/learn/programs/${programId}/roleplay`)}>
+              Go to {sales.available ? 'Sales training' : 'Practise'} <ArrowRightOutlined />
+            </Button>
           </div>
         )}
         <div className="mw-learn-meta">

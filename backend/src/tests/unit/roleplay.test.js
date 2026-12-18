@@ -110,7 +110,7 @@ test('normaliseSpec and combinationHash: defaults by size, same combination → 
 test('roleplayGates: practice and certification open when every module is complete; admins always', () => {
   const partial = { modules: 15, modulesComplete: 14 };
   const full = { modules: 15, modulesComplete: 15 };
-  assert.deepEqual(roleplayGates({ totals: partial }), { courseComplete: false, practiceOpen: false, certificationOpen: false, certRequired: 1 });
+  assert.deepEqual(roleplayGates({ totals: partial }), { courseComplete: false, salesComplete: true, practiceOpen: false, certificationOpen: false, certRequired: 1 });
   assert.equal(roleplayGates({ totals: full }).practiceOpen, true);
   assert.equal(roleplayGates({ totals: partial, admin: true }).practiceOpen, true);
   assert.equal(roleplayGates({ totals: partial, settings: { practice_requires_course: false } }).practiceOpen, true);
@@ -134,4 +134,17 @@ test('systemMessage: prompt caching marker only for Anthropic models', () => {
   assert.equal(systemMessage('rules', 'anthropic/claude-haiku-5.5', true).content[0].cache_control.type, 'ephemeral');
   assert.equal(systemMessage('rules', 'openai/gpt-4.1-nano', true).content, 'rules');
   assert.equal(systemMessage('rules', 'anthropic/claude-haiku-5.5', false).content, 'rules');
+});
+
+test('roleplayGates: with Sales training, practice and certification also wait for it', () => {
+  const full = { modules: 3, modulesComplete: 3 };
+  const left = { topics: 5, passed: 4, complete: false };
+  const done = { topics: 5, passed: 5, complete: true };
+  assert.equal(roleplayGates({ totals: full, sales: left }).practiceOpen, false);
+  assert.equal(roleplayGates({ totals: full, sales: left }).certificationOpen, false);
+  assert.equal(roleplayGates({ totals: full, sales: left }).salesComplete, false);
+  assert.equal(roleplayGates({ totals: full, sales: done }).practiceOpen, true);
+  assert.equal(roleplayGates({ totals: full, sales: left, admin: true }).practiceOpen, true);
+  assert.equal(roleplayGates({ totals: full, sales: left, settings: { practice_requires_course: false } }).practiceOpen, true);
+  assert.equal(roleplayGates({ totals: full, sales: null }).salesComplete, true);
 });

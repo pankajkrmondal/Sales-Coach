@@ -142,7 +142,8 @@ export async function learnerReadiness(learner, programId) {
     practiceResults: evaluations.filter((e) => e.session.mode === 'practice').map(toResult),
     required: Number(settings.cert_required_personas) || 1,
     passMark: Number(settings.overall_pass_mark) || 80,
-    courseComplete: view.totals.modules > 0 && view.totals.modulesComplete === view.totals.modules,
+    // Product learning and, where the product has it, Sales training
+    courseComplete: view.totals.modules > 0 && view.totals.modulesComplete === view.totals.modules && (!view.sales || view.sales.complete),
   });
   // Recommended modules from the scorecards behind the readiness, most frequent first
   const usedIds = new Set(readiness.used.map((u) => u.evaluationId));

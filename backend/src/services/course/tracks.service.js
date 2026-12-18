@@ -52,7 +52,7 @@ export async function listTracks(programId) {
   const modules = await prisma.modules.findMany({
     where: { program_id: programId },
     orderBy: { sort_order: 'asc' },
-    select: { id: true, title: true, kind: true, status: true, sort_order: true, _count: { select: { lessons: true } } },
+    select: { id: true, title: true, kind: true, status: true, sort_order: true, _count: { select: { lessons: true, questions: { where: { status: 'verified' } } } } },
   });
   return TRACKS.map((t) => ({
     id: t.id,
@@ -60,7 +60,7 @@ export async function listTracks(programId) {
     editable: t.editable,
     modules: modules
       .filter((m) => trackOfKind(m.kind) === t.id)
-      .map((m) => ({ id: m.id, title: m.title, kind: m.kind, status: m.status, sort_order: m.sort_order, lessons: m._count.lessons })),
+      .map((m) => ({ id: m.id, title: m.title, kind: m.kind, status: m.status, sort_order: m.sort_order, lessons: m._count.lessons, questions: m._count.questions })),
   }));
 }
 

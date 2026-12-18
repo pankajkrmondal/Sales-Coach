@@ -66,7 +66,7 @@ export default function LessonPage() {
       <div className="mw-learn">
         <aside className="mw-learn-side"><TreeFor programId={program.id} moduleId={module.id} lessonId={lesson.id} /></aside>
         <Card className="mw-learn-main" styles={{ body: { padding: '24px 32px 28px' } }}>
-          <div className="mw-learn-crumb"><Link to={coursePath(program.id)}>Learn</Link> / Module {module.sort_order}: {module.title}</div>
+          <div className="mw-learn-crumb"><Link to={coursePath(program.id)}>Product learning</Link> / Module {module.sort_order}: {module.title}</div>
           <div className="mw-learn-meta">
             <span>Lesson {lesson.sort_order} of {module.lessonsTotal} · about {minutes} minute{minutes === 1 ? '' : 's'}{lesson.completed && <Tag color="green" style={{ marginLeft: 8 }}>Read</Tag>}</span>
             <Button icon={<MessageOutlined />} onClick={() => setAssistantOpen(true)}>Ask about this lesson</Button>

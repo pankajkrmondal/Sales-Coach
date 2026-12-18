@@ -20,6 +20,7 @@ import { rewriteRevisionWithAI } from '../services/course/lessonRevision.service
 import { buildModulePool } from '../services/quiz/questionPool.service.js';
 import { runAcademyJob } from '../services/course/academy.service.js';
 import { runOnboardingJob } from '../services/products/onboarding.service.js';
+import { extractInput } from '../services/salesInputs/salesInputs.service.js';
 
 /** A replaced document: propose the change for review (diff, classification, flagged lessons). */
 async function runDocumentChange({ sourceId, oldText }) {
@@ -54,6 +55,8 @@ async function runGenerateJob(job) {
       return draftModule({ moduleId: job.data.moduleId, userId });
     case 'academy':
       return runAcademyJob(job);
+    case 'sales-input':
+      return extractInput({ inputId: job.data.inputId, userId });
     default:
       throw new Error(`Unknown generate job: ${job.name}`);
   }

@@ -14,6 +14,7 @@ import { DimensionRow } from '../../components/Scorecard.jsx';
 import { BuyerAvatar } from '../../components/RoleArt.jsx';
 import { RoleBrief } from './RoleplayHub.jsx';
 import StageLocked from '../../components/StageLocked.jsx';
+import { salesPath, stageLabel, useSales } from './sales/useSales.js';
 
 /** Downloads a certificate PDF with the login token (a plain link would not send it). */
 export async function downloadCertificate(cert, message) {
@@ -80,6 +81,8 @@ export default function ReadinessPage() {
     queryKey: ['roleplay-hub', programId],
     queryFn: () => api.get(`/learn/programs/${programId}/roleplay`).then((r) => r.data),
   });
+  // Sales training (when the course has it) must be finished first; its progress is in this browser
+  const sales = useSales(programId);
   const start = useMutation({
     mutationFn: (personaId) => api.post('/learn/roleplay/sessions', { personaId, mode: 'certification' }).then((r) => r.data),
     onSuccess: (d) => navigate(`/learn/roleplay/${d.sessionId}`),
@@ -96,11 +99,22 @@ export default function ReadinessPage() {
   const practiceCount = r.scorecards?.practice ?? 0;
   const certChats = data.scorecards.filter((s) => s.mode === 'certification');
 
+  if (!hub.certificationOpen && !hub.preview && !cert && hub.courseComplete && hub.salesComplete === false) {
+    return (
+      <StageLocked
+        stage={`${stageLabel(sales, 'certification')} · Certification`}
+        title="Certification opens when Sales training is finished"
+        text={`You have finished ${sales.state?.doneCount ?? 0} of ${sales.state?.total ?? 5} Sales training topics. Finish Sales training, practise with AI buyers, and certification opens by itself.`}
+        cta="Continue Sales training"
+        to={salesPath(programId)}
+      />
+    );
+  }
   if (!hub.certificationOpen && !cert) {
     return (
       <StageLocked
-        stage="Stage 3 of 3 · Certification"
-        title="Certification opens when Learning is finished"
+        stage={`${stageLabel(sales, 'certification')} · Certification`}
+        title="Certification opens when Product learning is finished"
         text={`You have finished ${totals.modulesComplete} of ${totals.modules} modules. Pass the rest of the module quizzes, practise with AI buyers, and certification opens by itself.`}
         cta="Continue learning"
         to={`/learn/programs/${programId}`}
@@ -174,7 +188,7 @@ export default function ReadinessPage() {
   return (
     <>
       <header className="mw-home-head">
-        <div className="mw-eyebrow">Stage 3 of 3 · Certification</div>
+        <div className="mw-eyebrow">{stageLabel(sales, 'certification')} · Certification</div>
         <h1 className="mw-page-title">Your certification conversation</h1>
         <p className="mw-page-sub">
           {req.required === 1 ? 'One scored conversation with a certification buyer.' : `Scored conversations with ${req.required} certification buyers.`} Pass it and your certificate is issued straight away.

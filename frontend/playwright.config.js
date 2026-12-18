@@ -77,8 +77,19 @@ export default defineConfig({
     // F-19: stubbed API, no backend needed
     {
       name: 'f19-stubbed',
-      testMatch: 'e2e/F-19-*.spec.js',
+      testMatch: 'e2e/F-19-edit-course.spec.js',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    // F-19 live run: real API and database, one throw-away product in E2E Test Co, no AI (needs frontend/.env.e2e and a running `npm run dev`)
+    {
+      name: 'f19-live',
+      testMatch: 'e2e/F-19-edit-course-live.spec.js',
+      workers: 1,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        storageState: 'e2e/.auth/super-admin.json',
+      },
     },
     // F-18: the prototype, no backend needed
     {

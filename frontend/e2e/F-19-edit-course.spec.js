@@ -207,6 +207,7 @@ test.describe('F-19: Edit course, the quiz', () => {
     await page.getByLabel('Question', { exact: true }).fill('Which plan suits a team of six people?');
     await page.getByRole('form', { name: 'Edit question' }).getByRole('button', { name: 'Close' }).click();
     await page.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(page.getByRole('dialog', { name: 'Leave without saving?' })).toHaveCount(0);
     await expect(page.getByLabel('Question', { exact: true })).toHaveValue('Which plan suits a team of six people?');
     await page.getByRole('button', { name: 'Hide the quiz of Meet the product' }).click();
     await page.getByRole('button', { name: 'Leave without saving' }).click();
@@ -419,6 +420,7 @@ test.describe('F-19: Edit course', () => {
     await page.getByLabel('Module title').fill('Changed');
     await page.getByRole('button', { name: 'Cancel' }).click();
     await page.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(page.getByRole('dialog', { name: 'Leave without saving?' })).toHaveCount(0);
     await expect(page.getByLabel('Module title')).toHaveValue('Changed');
     await page.getByRole('button', { name: 'Edit lesson What it does' }).click();
     await page.getByRole('button', { name: 'Leave without saving' }).click();
@@ -669,5 +671,149 @@ test.describe('F-19: Edit course, objections and AI buyers', () => {
     await page.getByRole('button', { name: 'Edit buyer Asha Rao' }).click();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
+  });
+});
+
+// ── Step 3d: Edit links from Review and Build ────────────────────────
+const openReview = (page) => page.goto(`/admin/products/${PID}?view=review`);
+/** Review reads the course, the objections, the AI buyers and the selected module's quiz. */
+const reviewRoutes = (questions = quiz(), extra = {}) => ({
+  ...libraryRoutes(),
+  ...quizRoutes(questions),
+  'GET /admin/modules/m2/questions': { success: true, counts: {}, questions: [] },
+  ...extra,
+});
+const ON_M1 = 'Fix question: Which teams is the product made for?';
+
+test.describe('F-19: Edit links from Review and Build', () => {
+  test('Fix opens the full question editor in Review; the saved question goes with the module', async ({ page, consoleErrors }) => {
+    const { calls } = await stubAdmin(page, { modules: written(), routes: reviewRoutes() });
+    await openReview(page);
+    await expect(page.getByText('Needs a look first (1)')).toBeVisible();
+    await page.getByRole('button', { name: ON_M1 }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const form = page.getByRole('form', { name: 'Edit question' });
+    await expect(form).toContainText('The check found: The lesson does not say Finance.');
+    await expect(form.getByRole('button', { name: 'Save question' })).toBeDisabled();
+    await form.getByLabel('Option C', { exact: true }).fill('Operations teams');
+    await form.getByRole('button', { name: 'Save question' }).click();
+    await expect(page.getByText('Saved. It is approved with the module.')).toBeVisible();
+    await expect(form).toHaveCount(0);
+    await expect(page.getByText('Needs a look first')).toHaveCount(0);
+    expect(writes(calls)).toEqual([
+      { key: 'PATCH /admin/questions/q1', body: { options: ['Sales teams', 'Support teams', 'Operations teams', 'Every team'], correct_option_text: 'Every team' } },
+    ]);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('Fix on a live module: Save, then Approve question, in Review', async ({ page }) => {
+    const { calls } = await stubAdmin(page, { products: [product('live')], modules: liveModules(), routes: reviewRoutes() });
+    await openReview(page);
+    await page.getByRole('button', { name: ON_M1 }).click();
+    const form = page.getByRole('form', { name: 'Edit question' });
+    await form.getByLabel('Option B is correct').check();
+    await form.getByRole('button', { name: 'Save question' }).click();
+    await expect(page.getByText('Saved. Approve it to put it in the quiz.')).toBeVisible();
+    await expect(page.getByText('Saved. It passed your check.')).toBeVisible();
+    await form.getByRole('button', { name: 'Approve question' }).click();
+    await expect(page.getByText('Question approved. It is in the quiz.')).toBeVisible();
+    await expect(form).toHaveCount(0);
+    expect(writes(calls)).toEqual([
+      { key: 'PATCH /admin/questions/q1', body: { correct_option_text: 'Support teams', options: ['Sales teams', 'Support teams', 'Finance teams', 'Every team'] } },
+      { key: 'POST /admin/questions/q1/status', body: { status: 'verified' } },
+    ]);
+  });
+
+  test('a lesson and the module are edited from Review', async ({ page }) => {
+    const { calls } = await stubAdmin(page, {
+      modules: written(),
+      routes: reviewRoutes(quiz(), {
+        'PATCH /admin/lessons/m1-0': (body, state) => (Object.assign(find(state, 'm1-0'), body, { status: 'draft' }), { lesson: find(state, 'm1-0') }),
+        'PATCH /admin/modules/m1': { module: {} },
+      }),
+    });
+    await openReview(page);
+    await page.getByRole('button', { name: 'Edit lesson What it does' }).click();
+    await page.getByLabel('Lesson text', { exact: true }).fill('# What it does\n\nIt keeps the whole team on one plan.');
+    await page.getByRole('button', { name: 'Save lesson' }).click();
+    await expect(page.getByText('Saved. Approve the lesson when it is ready.')).toBeVisible();
+    await page.getByRole('button', { name: 'Edit module Meet the product' }).click();
+    await page.getByLabel('Module title').fill('Meet Demo');
+    await page.getByRole('button', { name: 'Save module' }).click();
+    await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
+    expect(writes(calls).map((c) => c.key)).toEqual(['PATCH /admin/lessons/m1-0', 'PATCH /admin/modules/m1']);
+    expect(writes(calls)[0].body).toEqual({ content_md: '# What it does\n\nIt keeps the whole team on one plan.' });
+    expect(writes(calls)[1].body.title).toBe('Meet Demo');
+  });
+
+  test('an objection and an AI buyer are edited from Review', async ({ page }) => {
+    const { calls } = await stubAdmin(page, { modules: written(), routes: reviewRoutes() });
+    await openReview(page);
+    await page.getByRole('button', { name: /2\. Customers and objections/ }).click();
+    await page.getByRole('button', { name: 'Edit objection: It costs too much for a small team.' }).click();
+    const obj = page.getByRole('form', { name: 'Edit objection' });
+    await obj.getByLabel('Suggested answer').fill('Most small teams earn it back in the first month.');
+    await obj.getByRole('button', { name: 'Save objection' }).click();
+    await expect(page.getByText('Saved. Approve it to use it in training again.')).toBeVisible();
+    await page.getByRole('button', { name: /4\. AI buyers/ }).click();
+    await page.getByRole('button', { name: 'Edit buyer Asha Rao' }).click();
+    const buyer = page.getByRole('form', { name: 'Edit AI buyer Asha Rao' });
+    await buyer.getByLabel('Employees').fill('45');
+    await buyer.getByRole('button', { name: 'Save buyer' }).click();
+    await expect(page.getByText('Saved. Approve the buyer so learners can meet them.')).toBeVisible();
+    expect(writes(calls).map((c) => c.key)).toEqual(['PATCH /admin/objections/o1', 'PATCH /admin/personas/b1']);
+    expect(writes(calls)[0].body).toEqual({ response: 'Most small teams earn it back in the first month.' });
+    expect(writes(calls)[1].body.card.company.employees).toBe(45);
+  });
+
+  test('another module with unsaved changes asks first, and Keep editing keeps them', async ({ page }) => {
+    await stubAdmin(page, { modules: written(), routes: reviewRoutes() });
+    await openReview(page);
+    await page.getByRole('button', { name: ON_M1 }).click();
+    const optionC = page.getByRole('form', { name: 'Edit question' }).getByLabel('Option C', { exact: true });
+    await optionC.fill('Operations teams');
+    const select = page.getByLabel('Module to review');
+    await select.selectOption('m2');
+    await page.getByRole('button', { name: 'Keep editing' }).click();
+    // The first question fades out before it is removed: wait, so the second one is the only one.
+    await expect(page.getByRole('dialog', { name: 'Leave without saving?' })).toHaveCount(0);
+    await expect(optionC).toHaveValue('Operations teams');
+    await expect(select).toHaveValue('m1');
+    await select.selectOption('m2');
+    await page.getByRole('button', { name: 'Leave without saving' }).click();
+    await expect(page.getByRole('heading', { name: 'Plans and prices' })).toBeVisible();
+    await expect(page.getByRole('form', { name: 'Edit question' })).toHaveCount(0);
+  });
+
+  test('read only: Review shows no Fix or Edit links', async ({ page }) => {
+    await stubAdmin(page, { products: [product('review', { canEdit: false })], modules: written(), role: 'company_admin', routes: reviewRoutes() });
+    await openReview(page);
+    await expect(page.getByText('Needs a look first (1)')).toBeVisible();
+    await expect(page.getByRole('button', { name: ON_M1 })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Edit (module|lesson)/ })).toHaveCount(0);
+    await page.getByRole('button', { name: /2\. Customers and objections/ }).click();
+    await expect(page.getByRole('button', { name: /^Edit objection/ })).toHaveCount(0);
+  });
+
+  test('Build: "Edit the plan" opens Edit course with Approve plan', async ({ page, consoleErrors }) => {
+    const { calls } = await stubAdmin(page, { products: [product('plan_ready')] });
+    await page.goto(`/admin/products/${PID}`);
+    await page.getByRole('button', { name: 'Review the course plan' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Edit the plan' }).click();
+    await expect(page).toHaveURL(/view=course/);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByText('3 modules have a plan', { exact: false })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Approve plan' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit module Meet the product' })).toBeVisible();
+    expect(writes(calls)).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('Build: someone who cannot edit the product gets no "Edit the plan"', async ({ page }) => {
+    await stubAdmin(page, { products: [product('plan_ready', { canEdit: false })], role: 'company_admin' });
+    await page.goto(`/admin/products/${PID}`);
+    await page.getByRole('button', { name: 'Review the course plan' }).click();
+    await expect(page.getByRole('dialog').getByText('Sales track')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit the plan' })).toHaveCount(0);
   });
 });

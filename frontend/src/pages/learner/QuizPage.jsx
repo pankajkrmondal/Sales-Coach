@@ -12,7 +12,7 @@ import CourseTree from './CourseTree.jsx';
 function Crumb({ data }) {
   return (
     <div className="mw-learn-crumb">
-      <Link to={coursePath(data.program.id)}>Learn</Link> / Module {data.module.sort_order}: {data.module.title}
+      <Link to={coursePath(data.program.id)}>Product learning</Link> / Module {data.module.sort_order}: {data.module.title}
     </div>
   );
 }

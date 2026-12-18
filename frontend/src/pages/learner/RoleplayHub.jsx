@@ -12,6 +12,7 @@ import api, { errorMessage } from '../../services/api.js';
 import { IconTile, PageHeader } from '../../components/ui.jsx';
 import { BuyerAvatar, BuyerBanner, RoleArt } from '../../components/RoleArt.jsx';
 import StageLocked from '../../components/StageLocked.jsx';
+import { salesPath, stageLabel, useSales } from './sales/useSales.js';
 
 export const END_REASON = {
   next_step: { color: 'green', text: 'next step agreed' },
@@ -271,6 +272,8 @@ export default function RoleplayHub() {
   // Practice buyer mood; kept for the browser session so a learner's choice sticks between chats
   const [difficulty, setDifficulty] = useState(() => window.sessionStorage.getItem('rp-difficulty') || 'realistic');
   const pickDifficulty = (v) => { setDifficulty(v); window.sessionStorage.setItem('rp-difficulty', v); };
+  // Sales training (when the course has it) must be finished first; its progress is in this browser
+  const sales = useSales(programId);
   const { data, isLoading, error } = useQuery({
     queryKey: ['roleplay-hub', programId],
     queryFn: () => api.get(`/learn/programs/${programId}/roleplay`).then((r) => r.data),
@@ -318,11 +321,22 @@ export default function RoleplayHub() {
   };
   const practise = (p) => openBrief({ roleName: p.role, buyer: p });
 
+  if (!data.preview && !data.practiceOpen && data.courseComplete && data.salesComplete === false) {
+    return (
+      <StageLocked
+        stage={`${stageLabel(sales, 'practise')} · Practise`}
+        title="Practise opens when Sales training is finished"
+        text={`You have finished ${sales.state?.doneCount ?? 0} of ${sales.state?.total ?? 5} Sales training topics. Pass the rest of the topic quizzes and Practise opens by itself.`}
+        cta="Continue Sales training"
+        to={salesPath(programId)}
+      />
+    );
+  }
   if (!data.practiceOpen && !data.preview) {
     return (
       <StageLocked
-        stage="Stage 2 of 3 · Practise"
-        title="Practise opens when Learning is finished"
+        stage={`${stageLabel(sales, 'practise')} · Practise`}
+        title="Practise opens when Product learning is finished"
         text={`You have finished ${data.totals.modulesComplete} of ${data.totals.modules} modules. Pass the rest of the module quizzes and Practise opens by itself.`}
         cta="Continue learning"
         to={`/learn/programs/${programId}`}
@@ -333,7 +347,7 @@ export default function RoleplayHub() {
   return (
     <>
       <PageHeader
-        eyebrow="Stage 2 of 3 · Practise"
+        eyebrow={`${stageLabel(sales, 'practise')} · Practise`}
         title="Practise"
         accent="selling"
         subtitle={`Practise with AI buyers as you would with real customers: understand their needs, answer their questions, address their concerns and agree a clear next step. Each conversation allows up to ${data.turnCap} messages.`}

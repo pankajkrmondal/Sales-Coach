@@ -29,7 +29,7 @@ One feature per chat, in this order. Pick the first **Open** feature whose depen
 | F-15 | Go live and certification rules | F-12, F-11 | Parked: built and unit-tested (16 Dec); real-API run, full Playwright suite and email check pending | [features/F-15-go-live-and-certification-rules.md](features/F-15-go-live-and-certification-rules.md) |
 | F-16 | Keep it up to date | F-06 | Built and tested with the API stubbed (16 Dec); live run pending | [features/F-16-keep-it-up-to-date.md](features/F-16-keep-it-up-to-date.md) |
 | F-17 | Tracks pilot (Product knowledge × Sales) | F-14 | Built (16 Dec, Option A; stubbed Playwright 6 of 6). Live run, AI-draft run and Rohit's lock answer pending | [features/F-17-tracks-pilot.md](features/F-17-tracks-pilot.md) |
-| F-19 | Add page like the Open page, and full course editing | F-05, F-14, F-17 | **In progress** (plan approved 17 Dec; progress is in the doc) | [features/F-19-edit-course.md](features/F-19-edit-course.md) |
+| F-19 | Add page like the Open page, and full course editing | F-05, F-14, F-17 | **Done** (18 Dec; unit 189 of 189, stubbed 109 tests, live run 10 of 10 in E2E Test Co without AI; moved website unit-tested only; not committed) | [features/F-19-edit-course.md](features/F-19-edit-course.md) |
 | F-20 | Review, Go live and Keep up to date in the prototype's look | F-14, F-15, F-16 | Built (17 Dec; stubbed specs 76 of 76); real-data check pending | [features/F-20-match-prototype-review-golive-update.md](features/F-20-match-prototype-review-golive-update.md) |
 | L-01 | TrainIQ name in backend strings and emails | Trademark check | Parked: waits for the trademark check | |
 | L-02 | Retire the old ("classic") admin screens | F-06 to F-17 | Parked: January | |

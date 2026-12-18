@@ -14,6 +14,7 @@ export function menuFor(role) {
         label: 'Manage',
         items: [
           { to: '/admin/products', icon: 'products', label: 'Products', match: (p) => p.startsWith('/admin/products') },
+          { to: '/admin/tracks', icon: 'list', label: 'Tracks', match: (p) => p.startsWith('/admin/tracks') },
           { to: '/admin/people', icon: 'people', label: 'People', match: (p) => p.startsWith('/admin/people') },
           { to: '/admin/companies', icon: 'companies', label: 'Companies', match: (p) => p.startsWith('/admin/companies') },
         ],

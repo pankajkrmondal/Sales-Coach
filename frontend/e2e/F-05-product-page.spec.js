@@ -166,6 +166,7 @@ test.describe('F-05: Edit a product', () => {
     const { calls } = await stubAdmin(page, { products: [product('reading', { problem: { step: 'ingest', error: 'No readable pages found.' } })], modules: [], setups: noCourse, routes: writes });
     await open(page, 'added');
     await website(page).fill('https://right.com');
+    await expect(page.getByRole('group', { name: 'Is this the same website?' })).toHaveCount(0); // F-19 step 4: no course, no question
     await save(page).click();
     await expect(page).toHaveURL(/view=build/);
     expect(calls.map((c) => c.key)).toEqual([PATCH, READ]);
@@ -177,8 +178,45 @@ test.describe('F-05: Edit a product', () => {
     await open(page, 'added');
     await website(page).fill('https://new.com');
     await save(page).click();
+    // F-19 step 4: the default answer is "the same website at a new address"
+    await expect(page.getByText(/The new address is being read/)).toBeVisible();
+    expect(calls.map((c) => c.key)).toEqual([PATCH, SYNC]);
+  });
+
+  test('F-19 step 4: the moved-website question shows only with a course and a new address', async ({ page }) => {
+    const question = page.getByRole('group', { name: 'Is this the same website?' });
+    await stubAdmin(page, { products: [product('live')], routes: writes });
+    await open(page, 'added');
+    await expect(question).toHaveCount(0);
+    await page.getByLabel('Product name').fill('Demo Pro');
+    await expect(question).toHaveCount(0); // a new name is not a move
+    await website(page).fill('https://new.com');
+    await expect(question).toBeVisible();
+    await expect(page.getByRole('radio', { name: /The same website at a new address/ })).toBeChecked();
+    await website(page).fill('https://demo.com');
+    await expect(question).toHaveCount(0);
+  });
+
+  test('F-19 step 4: the same website at a new address sends the old address with the check', async ({ page }) => {
+    const { calls } = await stubAdmin(page, { products: [product('live')], routes: writes });
+    await open(page, 'added');
+    await website(page).fill('https://new.com');
+    await save(page).click();
+    await expect(page.getByText('Saved. The new address is being read; pages that only moved keep their lessons.')).toBeVisible();
+    expect(calls.map((c) => c.key)).toEqual([PATCH, SYNC]);
+    expect(calls[1].body).toEqual({ moved_from: 'https://demo.com' });
+  });
+
+  test('F-19 step 4: a different website is checked as today, with the note about review', async ({ page }) => {
+    const { calls } = await stubAdmin(page, { products: [product('live')], routes: writes });
+    await open(page, 'added');
+    await website(page).fill('https://other.com');
+    await page.getByRole('radio', { name: /A different website/ }).check();
+    await expect(page.getByText('Every page will need review and may use AI credit.')).toBeVisible();
+    await save(page).click();
     await expect(page.getByText(/what changed will wait for you in Keep up to date/)).toBeVisible();
     expect(calls.map((c) => c.key)).toEqual([PATCH, SYNC]);
+    expect(calls[1].body).toEqual({});
   });
 
   test('documents: replace one, remove one and undo, nothing sent before saving', async ({ page }) => {

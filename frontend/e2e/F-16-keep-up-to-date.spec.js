@@ -19,7 +19,7 @@ const base = (id, summary) => ({
   lessons: [{ id: LESSON, title: 'Pricing basics', status: 'approved', module: { status: 'published' } }], questions: 3, revisions: [], created_at: '2026-12-15T10:00:00Z',
 });
 
-async function boot(page, { updates, role = 'super_admin' }) {
+async function boot(page, { updates, role = 'super_admin', lastRun = { started_at: '2026-12-16T01:00:00Z', pages_changed: 1 } }) {
   const calls = [];
   await page.addInitScript(() => localStorage.setItem('sc_token', 'stub'));
   await page.route('**/api/**', async (route) => {
@@ -33,7 +33,7 @@ async function boot(page, { updates, role = 'super_admin' }) {
     if (key === `GET /admin/products/${PID}/setup`) return json(setup(product('live'), { counts: { modules: { published: 3 } } }));
     if (key === `GET /admin/products/${PID}/course`) return json({ program: { modules: courseModules('published', 3) } });
     if (key === `GET /admin/products/${PID}/updates`) {
-      return json({ sources: { websitePages: 12, documents: [{ id: 'd1', title: 'Price list' }], lastRun: { started_at: '2026-12-16T01:00:00Z', pages_changed: 1 } }, updates });
+      return json({ sources: { websitePages: 12, documents: [{ id: 'd1', title: 'Price list' }], lastRun }, updates });
     }
     if (key === `POST /admin/content-updates/${U1}/revisions`) return json({ revisions: [{ id: R1 }], skipped: [] }, 202);
     if (key === `POST /admin/content-updates/${U1}/approve` || key === `POST /admin/content-updates/${U2}/approve`) return json({ approvedRevisions: 0, recheckFailed: [] });
@@ -52,6 +52,15 @@ test.describe('F-16: Keep it up to date', () => {
     await expect(page.getByText('Plan now costs 499')).toBeVisible();
     await expect(page.getByText('Learners keep the current text until you approve.')).toBeVisible();
     await expect(page.getByTestId('decided')).toHaveCount(0); // F-20: Decided shows once something is decided
+    await expect(page.getByTestId('last-check-failed')).toHaveCount(0);
+  });
+
+  test('F-19 step 4: a check that could not read the website says why', async ({ page }) => {
+    const lastRun = { started_at: '2026-12-16T01:00:00Z', pages_changed: 0, status: 'failed', error: 'No readable pages found on https://new.com (ENOTFOUND).' };
+    await boot(page, { updates: [], lastRun });
+    await page.goto(`/admin/products/${PID}?view=update`);
+    await expect(page.getByTestId('last-check-failed')).toContainText('could not read the website, so no page or lesson was changed. No readable pages found on https://new.com (ENOTFOUND).');
+    await expect(page.getByTestId('sources')).not.toContainText('change found');
   });
 
   test('a preset and a note start the AI rewrite for the flagged lessons', async ({ page }) => {
