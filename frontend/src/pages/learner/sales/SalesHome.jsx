@@ -1,13 +1,19 @@
-import { Button, Card, Result, Spin, Tag } from 'antd';
+import { Button, Result, Spin, Tag } from 'antd';
 import {
-  AimOutlined, ArrowRightOutlined, CheckCircleFilled, CheckOutlined, FlagOutlined, LockOutlined, MailOutlined, PhoneOutlined,
+  CheckOutlined, LockOutlined, MailOutlined, PhoneOutlined,
 } from '@ant-design/icons';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { IconTile } from '../../../components/ui.jsx';
 import StageLocked from '../../../components/StageLocked.jsx';
 import { useRememberProgram } from '../../../context/ProgramContext.jsx';
 import { errorMessage } from '../../../services/api.js';
-import { STEPS, salesPath, useSales } from './useSales.js';
+import { STEPS, salesPath, stageLabel, useSales } from './useSales.js';
+import '../../../tq/fonts.js';
+import '../../../tq/tq.css';
+import Icon from '../../../tq/icons.jsx';
+import {
+  ArrowLink, Bar2, BetaTag, CardHead, CheckItem, Hl, IconTile as TqTile, LinkButton, PageHead, StatusPill, TBox,
+} from '../../../tq/ui.jsx';
 
 export const BETA_ICON = { phone: <PhoneOutlined />, mail: <MailOutlined /> };
 const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
@@ -69,35 +75,117 @@ export function salesNext(programId, data, state) {
   };
 }
 
-/** "More ways to sell": the optional Beta categories. */
-function MoreWays({ programId, beta }) {
-  if (!beta?.length) return null;
+/** The dark band (as the prototype): next topic and step, the step dashes, one button. */
+function NextBand({ band }) {
   return (
-    <>
-      <h2 className="mw-section-title" style={{ marginTop: 8 }}>More ways to sell</h2>
-      <p className="mw-section-sub">Early previews. The final list comes from the MeraWork sales team.</p>
-      <div className="tq-more-grid">
-        {beta.map((c) => (
-          <div key={c.id} className="tq-more-card">
-            <div className="tq-more-head">
-              <IconTile small icon={BETA_ICON[c.icon] || <AimOutlined />} color="violet" />
-              <h3>{c.name}</h3>
-              <span className="tq-beta">Beta</span>
-            </div>
-            <p>{c.text}</p>
-            <div className="tq-more-tags">{(c.short || []).map((t) => <span key={t}>{t}</span>)}</div>
-            <div className="tq-more-foot">
-              <span>Optional. Not needed to open Practise.</span>
-              <Link to={`${salesPath(programId)}/more/${c.id}`} className="mw-path-link" aria-label={`Preview ${c.name}`}>Preview <ArrowRightOutlined /></Link>
-            </div>
-          </div>
-        ))}
+    <section className="tq-dark" aria-labelledby="next-h">
+      <div className="tq-dark-text">
+        <p className="tq-label-caps light">Your next step</p>
+        <h2 id="next-h">{band.title}</h2>
+        <p className="line">{band.line}</p>
       </div>
-    </>
+      <div className="tq-dark-side">
+        {band.dots}
+        <LinkButton to={band.to} kind="white" size="lg" arrow={!band.icon}>
+          {band.cta}
+          {band.icon && <Icon name={band.icon} size={16} width={2} />}
+        </LinkButton>
+      </div>
+    </section>
   );
 }
 
-/** Sales training (stage 2 of 4): next step, the topics, what you learn, and the Beta previews. */
+/** The band's content for the current topic. */
+function salesBand(programId, data, state) {
+  const i = state.currentIdx;
+  const topic = data.basics.topics[i];
+  const s = state.topics[i];
+  const now = Math.max(0, STEPS.findIndex((x) => x.key === s.next));
+  const step = data.steps[now] || {};
+  const length = step.minutes ? `about ${step.minutes} minutes` : `${topic.quiz.length} questions`;
+  const left = state.total - state.doneCount - 1;
+  let after = 'This is the last topic before Practise opens.';
+  if (i === 0 && !s.stepsDone) after = 'Then an example, a try of your own, and a quiz.';
+  else if (left === 1) after = 'After this topic, only one is left.';
+  else if (left > 1) after = `After this topic, ${WORDS[left] ?? left} are left.`;
+  return {
+    title: topic.title,
+    line: `Topic ${i + 1} of ${state.total}, step ${now + 1} of ${STEPS.length}: ${STEPS[now].label} · ${length}. ${after}`,
+    cta: s.stepsDone ? 'Continue the topic' : 'Start the topic',
+    to: salesPath(programId, topic.id, s.next),
+    dots: (
+      <div className="tq-dark-steps" role="img" aria-label={`Step ${now + 1} of ${STEPS.length} now: ${STEPS[now].label}`}>
+        {STEPS.map((x, k) => <span key={x.key} className={`s${k < now ? ' on' : k === now ? ' half' : ''}`} />)}
+      </div>
+    ),
+  };
+}
+
+function quizCell(s) {
+  if (s.complete) return `${s.quiz?.best ?? 100}%`;
+  if (!s.open) return <span className="tq-muted">Not yet</span>;
+  if (s.quiz?.tries) return <span className="tq-muted">{s.quiz.best}%, not passed</span>;
+  return <span className="tq-muted">{s.next === 'quiz' ? 'Open now' : 'After Try it'}</span>;
+}
+
+/** The topics of Sales basics with quiz and status (as the prototype); an open topic links to its next step. */
+function Topics({ programId, data, state, short }) {
+  return (
+    <TBox label="Sales basics topics" minWidth={460} cols={[{ label: 'Topic', width: '54%' }, { label: 'Quiz', width: '20%' }, { label: 'Status', width: '26%' }]}>
+      {data.basics.topics.map((t, i) => {
+        const s = state.topics[i];
+        const status = s.complete ? 'done' : s.open ? 'here' : 'locked';
+        const label = status === 'here' ? (i === state.currentIdx ? (s.stepsDone || s.quiz ? 'In progress' : 'Start here') : 'Open') : undefined;
+        return (
+          <tr key={t.id}>
+            <th scope="row">
+              <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                {s.open ? <Link to={salesPath(programId, t.id, s.next || 'learn')} className="tq-topic-link">{i + 1}. {t.title}</Link> : <span>{i + 1}. {t.title}</span>}
+                {!short && <span style={{ fontSize: 13, fontWeight: 400, color: '#5B5773' }}>{t.note}</span>}
+              </span>
+            </th>
+            <td className="nowrap">{quizCell(s)}</td>
+            <td><StatusPill status={status}>{label}</StatusPill></td>
+          </tr>
+        );
+      })}
+    </TBox>
+  );
+}
+
+/** Calling and Emails, Beta: previews that are never needed for Practise. */
+function BetaCards({ programId, beta }) {
+  if (!beta?.length) return null;
+  return (
+    <section aria-labelledby="more-h" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <h2 id="more-h" className="tq-sec">More ways to sell</h2>
+        <p className="tq-sub">Early previews. The final list comes from the MeraWork sales team.</p>
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20 }}>
+        {beta.map((c) => (
+          <section key={c.id} className="tq-card tq-betacard" style={{ flex: '1 1 300px' }} aria-labelledby={`beta-${c.id}`}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <TqTile icon={c.icon} tone="mist" size={40} />
+                <h3 id={`beta-${c.id}`} className="tq-h2">{c.name}</h3>
+              </span>
+              <BetaTag />
+            </div>
+            <p className="tq-p">{c.text}</p>
+            <div className="tq-facts">{(c.short || []).map((x) => <span key={x} className="tq-fact">{x}</span>)}</div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginTop: 'auto' }}>
+              <span className="tq-small">Optional. Not needed to open Practise.</span>
+              <ArrowLink to={`${salesPath(programId)}/more/${c.id}`} aria-label={`Preview ${c.name}`}>Preview</ArrowLink>
+            </div>
+          </section>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** Sales training (stage 2 of 4), as the prototype: next step, Sales basics, how a topic works, Beta previews. */
 export default function SalesHome() {
   const { programId } = useParams();
   const navigate = useNavigate();
@@ -110,10 +198,11 @@ export default function SalesHome() {
   if (!data.available) {
     return <Result status="info" title="No Sales training for this course yet" extra={<Button onClick={() => navigate('/learn')}>Back to Home</Button>} />;
   }
+  const kicker = `${stageLabel(sales, 'sales')} · Sales training`;
   if (!sales.open) {
     return (
       <StageLocked
-        stage="Stage 2 of 4 · Sales training"
+        stage={kicker}
         title="Sales training opens when Product learning is finished"
         text={`You have finished ${learning.done} of ${learning.total} modules. Pass the rest of the module quizzes and Sales training opens by itself.`}
         cta="Continue learning"
@@ -123,75 +212,67 @@ export default function SalesHome() {
     );
   }
 
-  const finished = state.complete;
-  const next = finished ? null : salesNext(programId, data, state);
   const { basics } = data;
+  if (state.complete) {
+    return (
+      <div className="tq tq-in-app">
+        <PageHead kicker={kicker} title={<>Sales training is <Hl>finished</Hl></>} pill={<StatusPill status="done" />} lead={`You passed all ${state.total} ${basics.name} quizzes. Practise is open.`} />
+        <NextBand band={{ title: 'Make your first practice call', line: 'Talk to an AI buyer and use what you learned. Your first call sets your readiness on six skills.', cta: 'Go to Practise', icon: 'phone', to: `/learn/programs/${programId}/roleplay` }} />
+        <div className="tq-wrap stretch">
+          <section className="tq-card" style={{ flex: '1 1 520px' }} aria-labelledby="basics-h">
+            <CardHead icon="check" tone="done" id="basics-h" title={basics.name} sub={`${state.doneCount} of ${state.total} topics done · pass mark ${basics.passMark}%`} />
+            <Topics programId={programId} data={data} state={state} short />
+            <p className="tq-small">Every topic stays open. Read or try any of them again. Your best quiz score counts.</p>
+          </section>
+          <section className="tq-card tq-sidecard" aria-labelledby="learned-h">
+            <CardHead icon="flag" id="learned-h" title="What you learned" />
+            <ul className="tq-checks" style={{ gap: 18 }}>
+              {basics.topics.map((t) => <CheckItem key={t.id} done title={t.learned} />)}
+            </ul>
+          </section>
+        </div>
+        <BetaCards programId={programId} beta={data.beta} />
+      </div>
+    );
+  }
 
+  const pct = Math.round((state.doneCount / state.total) * 100);
   return (
-    <>
-      <header className="mw-home-head">
-        <div className="mw-eyebrow">Stage 2 of 4 · Sales training</div>
-        <h1 className="mw-page-title">
-          {finished
-            ? <>Sales training is <span className="mw-gradient-text">finished</span> <Tag color="green" icon={<CheckOutlined />} className="tq-title-tag">Done</Tag></>
-            : <>Sales <span className="mw-gradient-text">training</span></>}
-        </h1>
-        <p className="mw-page-sub">
-          {finished
-            ? `You passed all ${WORDS[state.total] || state.total} ${basics.name} quizzes. Practise is open.`
-            : `Learn how to sell: see it, try it, then pass the quiz. Finish ${basics.name} to open Practise.`}
-        </p>
-      </header>
-
-      <section className="mw-next">
-        <div className="mw-next-text">
-          <div className="mw-next-eyebrow">Your next step</div>
-          <h2>{finished ? 'Make your first practice call' : next.title}</h2>
-          <p>{finished ? 'Talk to an AI buyer and use what you learned. Your first call sets your readiness on six skills.' : next.text}</p>
-        </div>
-        <div className="mw-next-side">
-          {finished ? (
-            <Button size="large" className="mw-next-btn" onClick={() => navigate(`/learn/programs/${programId}/roleplay`)}>Go to Practise <PhoneOutlined /></Button>
-          ) : (
-            <Button size="large" className="mw-next-btn" onClick={() => navigate(next.to)}>{next.cta} <ArrowRightOutlined /></Button>
-          )}
-        </div>
-      </section>
-
-      <div className="mw-home-grid">
-        <Card className="mw-home-card">
-          <div className="mw-home-card-head">
-            <div className="mw-home-card-title">
-              <IconTile small icon={finished ? <CheckOutlined /> : <AimOutlined />} color={finished ? 'green' : 'violet'} />
-              <div>
-                <h3>{basics.name}</h3>
-                <span>{state.doneCount} of {state.total} topics done · pass mark {basics.passMark}%</span>
-              </div>
+    <div className="tq tq-in-app">
+      <PageHead
+        kicker={kicker}
+        title={<>Learn how to <Hl>sell</Hl></>}
+        lead={`You know the product. Now learn how to talk about it with a customer. Finish ${basics.name} and Practise opens.`}
+      />
+      <NextBand band={salesBand(programId, data, state)} />
+      <div className="tq-wrap stretch">
+        <section className="tq-card here" style={{ flex: '1 1 520px', gap: 18 }} aria-labelledby="basics-h">
+          <CardHead icon="target" tone="pink" id="basics-h" title={basics.name} sub={`${state.total} topics · for everyone`} extra={<span className="tq-pill">Needed for Practise</span>} />
+          <div className="tq-stage-prog">
+            <div className="row">
+              <b>{state.doneCount} of {state.total} topics done</b>
+              <span>{pct}%</span>
             </div>
-            {!finished && <Tag color="purple" style={{ borderRadius: 999 }}>Needed for Practise</Tag>}
+            <Bar2 percent={pct} label={`${state.doneCount} of ${state.total} topics done`} />
           </div>
-          <TopicTable programId={programId} data={data} state={state} />
-          <p className="mw-home-foot">
-            {finished ? 'Every topic stays open. Read or try any of them again. Your best quiz score counts.' : 'Topics open one by one as you pass each quiz. Your best quiz score counts.'}
-          </p>
-        </Card>
-        <Card className="mw-home-card">
-          <div className="mw-home-card-title" style={{ marginBottom: 14 }}>
-            <IconTile small icon={<FlagOutlined />} color="violet" />
-            <h3>{finished ? 'What you learned' : 'What you will learn'}</h3>
-          </div>
-          <ul className="tq-learned">
-            {basics.topics.map((t, i) => (
-              <li key={t.id} className={state.topics[i].complete ? 'done' : ''}>
-                {state.topics[i].complete ? <CheckCircleFilled /> : <span className="tq-learned-dot" />}
-                {t.learned}
+          <Topics programId={programId} data={data} state={state} />
+        </section>
+        <section className="tq-card tq-sidecard" aria-labelledby="how-h">
+          <CardHead icon="list" id="how-h" title="How a topic works" />
+          <ol className="tq-vsteps">
+            {(data.steps || []).map((x, i) => (
+              <li key={x.key}>
+                <span className="tq-dot todo">{i + 1}</span>
+                <span style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  <b style={{ fontSize: 15 }}>{x.name}</b>
+                  <span className="tq-small">{x.note}</span>
+                </span>
               </li>
             ))}
-          </ul>
-        </Card>
+          </ol>
+        </section>
       </div>
-
-      <MoreWays programId={programId} beta={data.beta} />
-    </>
+      <BetaCards programId={programId} beta={data.beta} />
+    </div>
   );
 }

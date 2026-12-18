@@ -854,3 +854,12 @@ a.tq-small-row:hover { background: #f7f4fe; }
 .tq .tq-minirows li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; border: 1px solid #efebfb; font-size: 13px; color: var(--tq-plum); }
 .tq .tq-infonote { display: flex; gap: 10px; align-items: flex-start; background: var(--tq-mist); border-radius: 14px; padding: 14px 16px; color: var(--tq-violet-dark); }
 .tq .tq-infonote p { margin: 0; font-size: 13px; line-height: 1.5; }
+
+/* Learner Sales training (from the prototype's tq.css) */
+.tq .tq-topic-link { color: var(--tq-plum) !important; text-decoration: none; }
+.tq .tq-topic-link:hover { color: var(--tq-violet) !important; text-decoration: underline; }
+.tq .tq-sidecard { flex: 0 1 320px; }
+.tq .tq-betacard { border-style: dashed !important; border-color: #c5bce4 !important; gap: 14px; }
+@media (max-width: 1147px) { .tq .tq-sidecard { flex-grow: 1; } }
+/* A TrainIQ page inside the learner app's layout (the prototype's .tq-col and .tq-app text) */
+.tq.tq-in-app { display: flex; flex-direction: column; gap: 28px; font-family: var(--tq-font); color: var(--tq-plum); line-height: normal; }

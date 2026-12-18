@@ -356,3 +356,48 @@ export function StepTracker({ steps, active, onPick }) {
     </ol>
   );
 }
+
+/** A topic's or stage's status: Done (tick), Locked (padlock), or a violet dot with a label. */
+export function StatusPill({ status, children }) {
+  if (status === 'done') {
+    return (
+      <span className="tq-pill good">
+        <Icon name="check" size={12} width={2.5} />
+        {children ?? 'Done'}
+      </span>
+    );
+  }
+  if (status === 'locked') {
+    return (
+      <span className="tq-pill locked">
+        <Icon name="lock" size={12} width={2} />
+        {children ?? 'Locked'}
+      </span>
+    );
+  }
+  return (
+    <span className="tq-pill">
+      <span className="pdot" />
+      {children ?? 'You are here'}
+    </span>
+  );
+}
+
+/** A checklist row: a tick when done, an empty ring otherwise. */
+export function CheckItem({ done, title, note }) {
+  return (
+    <li>
+      {done ? (
+        <span className="tq-check done">
+          <Icon name="check" size={13} width={2.5} />
+        </span>
+      ) : (
+        <span className="tq-check now" role="img" aria-label="Not yet" />
+      )}
+      <span className="tq-check-text">
+        <b>{title}</b>
+        {note && <span>{note}</span>}
+      </span>
+    </li>
+  );
+}
