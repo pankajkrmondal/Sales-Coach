@@ -955,3 +955,6 @@ a.tq-small-row:hover { background: #f7f4fe; }
 @media (max-width: 1147px) { .tq .tq-sidecard { flex-grow: 1; } }
 @media (max-width: 1000px) { .tq .tq-fourup { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 800px) { .tq .tq-replies, .tq .tq-fb { grid-template-columns: minmax(0, 1fr); } }
+
+/* A TrainIQ page inside the learner app's layout (the prototype's .tq-col and .tq-app text) */
+.tq.tq-in-app { display: flex; flex-direction: column; gap: 28px; font-family: var(--tq-font); color: var(--tq-plum); line-height: normal; }

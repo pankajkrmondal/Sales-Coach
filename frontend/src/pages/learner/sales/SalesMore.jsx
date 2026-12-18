@@ -1,34 +1,44 @@
 import { Button, Result, Spin } from 'antd';
-import { CheckCircleFilled, ExperimentOutlined, MailOutlined, MessageOutlined } from '@ant-design/icons';
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
-import { IconTile } from '../../../components/ui.jsx';
+import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useRememberProgram } from '../../../context/ProgramContext.jsx';
 import { errorMessage } from '../../../services/api.js';
+import { Band, BetaTag, CardHead, CheckItem, Crumbs, PageHead, Pill } from '../../../tq/ui.jsx';
 import { salesPath, useSales } from './useSales.js';
-import { BETA_ICON } from './SalesHome.jsx';
+import '../../../tq/fonts.js';
+import '../../../tq/tq.css';
 
-function CallExample({ lines }) {
+function ExampleCall({ lines }) {
   return (
-    <div className="tq-call">
+    <div className="tq-chat" style={{ maxHeight: 'none', gap: 12 }}>
       {lines.map(([who, text], i) => (
-        <div key={i} className={`tq-bubble ${who === 'buyer' ? 'customer' : 'salesperson'}`}>
-          <span>{who === 'buyer' ? 'Customer' : 'Salesperson'}</span>
-          <p>{text}</p>
+        <div key={i} className={`tq-bubble ${who === 'you' ? 'you' : 'buyer'}`}>
+          <span className="who">{who === 'you' ? 'Salesperson' : 'Customer'}</span>
+          {text}
         </div>
       ))}
     </div>
   );
 }
 
-function EmailExample({ mail }) {
+function ExampleEmail({ email }) {
   return (
-    <div className="tq-email">
-      <div className="tq-email-head">
-        {mail.to && <div>To: {mail.to}</div>}
-        <div>Subject: <b>{mail.subject}</b></div>
+    <div className="tq-box" style={{ padding: 0, overflow: 'hidden' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '14px 20px', background: '#FBFAFF', borderBottom: '1px solid #E5E1F3', fontSize: 14 }}>
+        {email.to && (
+          <span>
+            <span className="tq-muted">To:</span> {email.to}
+          </span>
+        )}
+        <span>
+          <span className="tq-muted">Subject:</span> <b>{email.subject}</b>
+        </span>
       </div>
-      <div className="tq-email-body">
-        {mail.lines.map((p, i) => <p key={i}>{p.split('\n').map((line, j) => <span key={j}>{j > 0 && <br />}{line}</span>)}</p>)}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '18px 20px', fontSize: 15, lineHeight: 1.6 }}>
+        {email.lines.map((l, i) => (
+          <span key={i} style={{ whiteSpace: 'pre-line' }}>
+            {l}
+          </span>
+        ))}
       </div>
     </div>
   );
@@ -45,51 +55,50 @@ export default function SalesMore() {
   if (sales.error) return <Result status="warning" title={errorMessage(sales.error)} extra={<Button onClick={() => navigate('/learn')}>Back to Home</Button>} />;
   if (sales.isLoading || !data) return <Spin />;
   if (!data.available || !sales.open) return <Navigate to={salesPath(programId)} replace />;
-  const cat = data.beta.find((c) => c.id === categoryId);
-  if (!cat) return <Result status="404" title="This page is not here" extra={<Button onClick={() => navigate(salesPath(programId))}>Back to Sales training</Button>} />;
-  const ex = cat.example;
-  const isMail = !!ex?.email;
+  const c = data.beta.find((x) => x.id === categoryId);
+  if (!c) return <Result status="404" title="This page is not here" extra={<Button onClick={() => navigate(salesPath(programId))}>Back to Sales training</Button>} />;
+  const example = c.example;
 
   return (
-    <>
-      <div className="tq-crumb"><Link to={salesPath(programId)}>Sales training</Link> / {cat.name}</div>
-      <h1 className="mw-page-title tq-more-title">{cat.name} <span className="tq-beta big">Beta</span></h1>
-      <p className="mw-page-sub">{cat.text}</p>
-      <div className="tq-preview-note">
-        <ExperimentOutlined />
-        <span><b>This is an early preview.</b> You do not need it to open Practise. Topics and examples will change with input from the MeraWork sales team.</span>
-      </div>
-      <div className="tq-more-page">
-        <section className="card tq-more-topics">
-          <div className="tq-card-head">
-            <IconTile small icon={BETA_ICON[cat.icon]} color="violet" />
-            <div><b>Topics</b><span>{cat.topics.length} topics · example list</span></div>
-          </div>
-          <ol>
-            {cat.topics.map((t, i) => (
-              <li key={t.title} className={t.title === ex?.title ? 'on' : ''}>
-                <div className="tq-more-topic">
-                  <span className="tq-topic-num">{i + 1}</span>
-                  <div><b>{t.title}</b><span>{t.note}</span></div>
-                </div>
+    <div className="tq tq-in-app">
+      <PageHead
+        crumbs={<Crumbs items={[{ label: 'Sales training', to: salesPath(programId) }, { label: c.name }]} />}
+        title={c.name}
+        pill={<BetaTag sm={false} />}
+        lead={c.text}
+      />
+      <Band icon="beta">
+        <p>
+          <strong>This is an early preview.</strong> You do not need it to open Practise. Topics and examples will change with input from the MeraWork sales team.
+        </p>
+      </Band>
+      <div className="tq-wrap stretch">
+        <section className="tq-card" style={{ flex: '1 1 300px' }} aria-labelledby="topics-h">
+          <CardHead icon={c.icon} id="topics-h" title="Topics" sub={`${c.topics.length} topics · example list`} />
+          <ol className="tq-list">
+            {c.topics.map((t, i) => (
+              <li key={t.title} className="tq-li" style={{ justifyContent: 'flex-start', alignItems: 'flex-start' }}>
+                <span className="tq-cs-badge ring">{i + 1}</span>
+                <span className="tq-li-text">
+                  <span className="tq-li-title">{t.title}</span>
+                  <span className="tq-li-detail" style={{ lineHeight: 1.45 }}>
+                    {t.note}
+                  </span>
+                </span>
               </li>
             ))}
           </ol>
         </section>
-        {ex && (
-          <section className="card tq-more-example">
-            <div className="tq-card-head">
-              <span className="tq-pink-tile">{isMail ? <MailOutlined /> : <MessageOutlined />}</span>
-              <div><b>{ex.title}</b><span>{ex.sub}</span></div>
-              <em className="tq-chip">Example</em>
-            </div>
-            {isMail ? <EmailExample mail={ex.email} /> : <CallExample lines={ex.call} />}
-            {ex.why?.length > 0 && (
-              <div className="tq-why">
-                <b>Why it works</b>
-                <ul>
-                  {ex.why.map(([point, detail]) => (
-                    <li key={point}><CheckCircleFilled /><div><b>{point}</b><span>{detail}</span></div></li>
+        {example && (
+          <section className="tq-card" style={{ flex: '2 1 460px' }} aria-labelledby="ex-h">
+            <CardHead icon={example.icon} tone="pink" id="ex-h" title={example.title} sub={example.sub} extra={<Pill tone="new">Example</Pill>} />
+            {example.call ? <ExampleCall lines={example.call} /> : <ExampleEmail email={example.email} />}
+            {example.why?.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12, background: '#F3F0FF', borderRadius: 14, padding: '16px 18px' }}>
+                <b style={{ fontSize: 14 }}>Why it works</b>
+                <ul className="tq-checks" style={{ gap: 10 }}>
+                  {example.why.map(([title, note]) => (
+                    <CheckItem key={title} done title={title} note={note} />
                   ))}
                 </ul>
               </div>
@@ -97,6 +106,6 @@ export default function SalesMore() {
           </section>
         )}
       </div>
-    </>
+    </div>
   );
 }
