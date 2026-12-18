@@ -1,232 +1,279 @@
 import { useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
-import api from '../../../services/api.js';
+import { App, Modal } from 'antd';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import api, { errorMessage } from '../../../services/api.js';
+import { Bar, Button, Dot, Pill } from '../../../tq/ui.jsx';
+import Icon from '../../../tq/icons.jsx';
+import { isWritten, sourceCounts, total } from './sources.js';
 
-function Dot({ state }) {
-  const stateClass = {
-    done: 'tq-dot-done',
-    current: 'tq-dot-current',
-    working: 'tq-dot-working',
-    todo: 'tq-dot-todo',
-  }[state] || 'tq-dot-todo';
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-  return <div className={`tq-dot ${stateClass}`} />;
-}
-
-function ProgressBar({ percent, label }) {
-  return (
-    <div className="tq-progress">
-      <div className="tq-progress-bar">
-        <div className="tq-progress-fill" style={{ width: `${percent}%` }} />
-      </div>
-      <span className="tq-progress-label">{label}</span>
-    </div>
-  );
-}
-
+/** One row of "Building …'s training". */
 function Row({ state, title, detail, children }) {
+  const cls = state === 'action' || state === 'working' ? state : undefined;
   return (
-    <li className={`tq-build-row tq-build-row-${state}`}>
-      <Dot state={state === 'todo' ? 'todo' : state} />
-      <div className="tq-build-text">
-        {typeof title === 'string' ? <span className="tq-build-title">{title}</span> : title}
-        {detail && <span className="tq-build-detail">{detail}</span>}
+    <li className={cls}>
+      <Dot state={state} />
+      <div className="tq-build-text" style={cls ? { gap: 8 } : undefined}>
+        {typeof title === 'string' ? <span className="tq-build-title" style={state === 'todo' ? { color: '#222222' } : undefined}>{title}</span> : title}
+        {detail && <span className="tq-build-detail" style={state === 'action' ? { color: '#222222' } : undefined}>{detail}</span>}
         {children}
       </div>
     </li>
   );
 }
 
-function ApprovePlanModal({ open, onClose, onApprove, modules, tracks }) {
-  if (!open) return null;
-
+/** A row that needs you: the plan to approve, or a step that stopped. */
+function ActionRow({ title, pill, detail, children }) {
   return (
-    <div className="tq-modal-overlay" onClick={onClose}>
-      <div className="tq-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="tq-modal-header">
-          <h2 className="tq-modal-title">Course plan: {modules?.length || 0} modules</h2>
-          <button className="tq-modal-close" onClick={onClose}>×</button>
+    <Row
+      state="action"
+      title={
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <span className="tq-build-title" style={{ fontWeight: 700 }}>
+            {title}
+          </span>
+          <Pill tone="warn">{pill}</Pill>
         </div>
-        <div className="tq-modal-body">
-          <p className="tq-p">
-            Then the AI writes every lesson and quiz by itself and checks each question. We email you when the review is ready.
-          </p>
-          {tracks?.map((track) => (
-            <div key={track.id} className="tq-track-section">
-              <span className="tq-eyebrow">{track.name} track</span>
-              <ul className="tq-list">
-                {track.modules?.map((m) => (
-                  <li key={m.id} className="tq-li">
-                    <div className="tq-li-text">
-                      <div className="tq-li-title">{m.title}</div>
-                      <div className="tq-li-detail">{m.lessonCount} lessons · quiz</div>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-          <p className="tq-help">In the app you can rename, add or remove a module here before you approve.</p>
-        </div>
-        <div className="tq-modal-footer">
-          <button className="tq-btn tq-btn-secondary" onClick={onClose}>Not yet</button>
-          <button className="tq-btn tq-btn-primary" onClick={onApprove}>Approve course plan</button>
-        </div>
-      </div>
-    </div>
+      }
+      detail={detail}
+    >
+      {children && <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 4 }}>{children}</div>}
+    </Row>
   );
 }
 
-export default function BuildView({ product, setup, academy, stage, goTo, onApprove }) {
+/** Build: laid out as in the prototype. Runs by itself, with one pause: the course plan. */
+export default function BuildView({ product, setup, modules, goTo }) {
+  const { message } = App.useApp();
+  const queryClient = useQueryClient();
   const [planOpen, setPlanOpen] = useState(false);
-  const programId = product?.program_id;
+  const [notStarted, setNotStarted] = useState('');
 
-  // Mutation for approving the course plan
-  const approvePlanMutation = useMutation({
-    mutationFn: async () => {
-      await api.post(`/admin/programs/${programId}/outline/approve`);
-    },
-    onSuccess: () => {
-      setPlanOpen(false);
-      onApprove?.();
-    },
-  });
-
-  const modules = setup?.modules || [];
-  const moduleCount = modules.length;
-  const reading = stage === 'reading';
+  const { stage, canEdit } = product;
+  const problem = product.problem && { ...product.problem, error: notStarted || product.problem.error };
+  const starting = product.step === 'add';
+  const reading = starting || stage === 'reading';
+  const planning = stage === 'planning';
   const planReady = stage === 'plan_ready';
   const writing = stage === 'writing';
-  const done = stage === 'done' || product?.step !== 'build';
+  const done = !starting && product.step !== 'build';
 
-  const written = modules.filter((m) => !['planned', 'writing'].includes(m?.status)).length;
-  const inHand = Math.min(written + 1, moduleCount);
-  const writeProgress = moduleCount > 0 ? (written / moduleCount) * 100 : 0;
+  const n = modules.length;
+  const tracks = [
+    { id: 'product', name: 'Product knowledge', modules: modules.filter((m) => m.kind !== 'skills') },
+    { id: 'sales', name: 'Sales', modules: modules.filter((m) => m.kind === 'skills') },
+  ];
+  const { pages, docs } = sourceCounts(setup);
+  const objections = total(setup.counts.objections, ['retired']);
+  const buyers = total(setup.counts.personas, ['retired', 'auto']);
+  const lessons = total(setup.counts.lessons, ['planned']);
+  const written = modules.filter(isWritten).length;
 
-  // Group modules by track (simple version; F-17 will have better track handling)
-  const trackMap = {};
-  modules.forEach((m) => {
-    const track = m.track || 'other';
-    if (!trackMap[track]) trackMap[track] = [];
-    trackMap[track].push(m);
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['product', product.id] }),
+      queryClient.invalidateQueries({ queryKey: ['product-setup', product.id] }),
+      queryClient.invalidateQueries({ queryKey: ['course', product.id] }),
+      queryClient.invalidateQueries({ queryKey: ['tracks', product.program_id] }),
+      queryClient.invalidateQueries({ queryKey: ['admin-products'] }),
+    ]);
+
+  // Starts the build, or carries on from the step that stopped
+  const start = useMutation({
+    mutationFn: () => api.post(`/admin/products/${product.id}/learning`),
+    onSuccess: () => {
+      setNotStarted('');
+      return refresh();
+    },
   });
-  const tracks = Object.entries(trackMap).map(([id, mods]) => ({
-    id,
-    name: id === 'other' ? 'Main' : id,
-    modules: mods,
-  }));
 
-  const docs = setup?.sources?.documents?.length || 0;
-  const pages = setup?.sources?.pages || 0;
-  const objections = setup?.objections?.count || 0;
+  const approve = useMutation({
+    mutationFn: async () => (await api.post(`/admin/programs/${product.program_id}/outline/approve`)).data,
+    onSuccess: async ({ academy }) => {
+      if (academy?.started) message.success('Course plan approved. The lessons and quizzes are being written now.');
+      else {
+        setNotStarted(academy?.reason || '');
+        message.warning('Course plan approved, but the writing has not started.');
+      }
+      await refresh();
+      setPlanOpen(false);
+    },
+  });
 
-  const byTrack = tracks.map((t) => `${t.modules.length} in ${t.name}`).join(', ');
+  const startButton = (label) => (
+    <>
+      {canEdit && (
+        <Button kind="primary" onClick={() => start.mutate()} disabled={start.isPending}>
+          {start.isPending ? 'Starting…' : label}
+        </Button>
+      )}
+      {start.isError && (
+        <p className="tq-error" role="alert">
+          {errorMessage(start.error)}
+        </p>
+      )}
+    </>
+  );
+  const stopped = (title) => (
+    <ActionRow title={title} pill="Stopped" detail={problem.error}>
+      {startButton('Try again')}
+    </ActionRow>
+  );
+
+  const readText = [
+    product.website_url ? `${plural(pages, 'web page')} read` : 'No website',
+    docs ? `${plural(docs, 'document')} read` : 'No documents added',
+  ].join('. ');
 
   return (
     <div className="tq-wrap">
-      <section className="tq-card" style={{ flex: '3 1 520px' }}>
-        <h2 className="tq-h2">Building {product?.name}'s training</h2>
-        <ul className="tq-build-list">
-          <Row
-            state={reading ? 'working' : 'done'}
-            title={reading ? 'Reading the website and documents' : 'Read the website and documents'}
-            detail={
-              reading
-                ? `Reading ${pages} web pages and ${docs} document${docs === 1 ? '' : 's'}. A few minutes.`
-                : `${pages} web pages read. ${docs ? `${docs} document${docs === 1 ? '' : 's'} read.` : 'No documents added.'}`
-            }
-          />
-          <Row
-            state={reading ? 'todo' : 'done'}
-            title="Learned the customers and their objections"
-            detail={
-              reading
-                ? 'Drafted after the reading.'
-                : `${objections} common objections drafted, each with a suggested answer. You approve them in the review.`
-            }
-          />
-          {planReady ? (
-            <Row
-              state="action"
-              title={
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <span className="tq-build-title" style={{ fontWeight: 700 }}>
-                    Course plan ready for you
-                  </span>
-                  <span className="tq-pill tq-pill-warn">Needs your review</span>
-                </div>
-              }
-              detail={`${moduleCount} modules in ${tracks.length} learning track${tracks.length === 1 ? '' : 's'}: ${byTrack}. Approve it, or change it first. Then the AI writes the lessons and quizzes on its own.`}
-            >
-              <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 4 }}>
-                <button className="tq-btn tq-btn-primary" onClick={() => setPlanOpen(true)}>
-                  Review the course plan
-                </button>
-              </div>
-            </Row>
+      <section className="tq-card" style={{ flex: '3 1 520px', gap: 4 }} aria-labelledby="build-h">
+        <h2 id="build-h" className="tq-h2" style={{ margin: '0 0 8px' }}>
+          {done ? `How ${product.name}'s training was built` : `Building ${product.name}'s training`}
+        </h2>
+        <ul className="tq-build">
+          {starting ? (
+            <ActionRow title="The build has not started" pill="Waiting for you" detail="The AI reads the website and documents, then writes a course plan for you to approve.">
+              {startButton('Start the build')}
+            </ActionRow>
+          ) : reading && problem ? (
+            stopped('Reading the website and documents')
           ) : (
             <Row
-              state={reading ? 'todo' : 'done'}
-              title={reading ? 'Course plan' : 'Course plan approved'}
-              detail={reading ? 'Drafted after the reading. You approve it before any lesson is written.' : `${moduleCount} modules.`}
+              state={reading ? 'working' : 'done'}
+              title={reading ? 'Reading the website and documents' : 'Read the website and documents'}
+              detail={reading ? `${pages || docs ? `${plural(pages, 'web page')} and ${plural(docs, 'document')} so far. ` : ''}This takes a few minutes.` : `${readText}.`}
             />
           )}
-          {writing ? (
-            <Row state="working" title={`Writing module ${inHand} of ${moduleCount}`}>
-              <ProgressBar percent={writeProgress} label={`${written} of ${moduleCount} modules written and checked`} />
+          <Row
+            state={objections ? 'done' : 'todo'}
+            title="Customers and their objections"
+            detail={objections ? `${plural(objections, 'common objection')} drafted, each with a suggested answer. You approve them in the review.` : 'None drafted yet.'}
+          />
+          {planReady ? (
+            <ActionRow
+              title="Course plan ready for you"
+              pill="Needs your review"
+              detail={`${plural(n, 'module')}: ${tracks.map((t) => `${t.modules.length} in ${t.name}`).join(', ')}. Approve it, then the AI writes the lessons and quizzes on its own.`}
+            >
+              <Button kind="primary" onClick={() => setPlanOpen(true)} style={{ padding: '0 18px' }}>
+                Review the course plan
+              </Button>
+            </ActionRow>
+          ) : planning && problem ? (
+            stopped('Writing the course plan')
+          ) : (
+            <Row
+              state={reading ? 'todo' : planning ? 'working' : 'done'}
+              title={reading ? 'Course plan' : planning ? 'Writing the course plan' : 'Course plan approved'}
+              detail={
+                reading
+                  ? 'Drafted after the reading. You approve it before any lesson is written.'
+                  : planning
+                    ? 'This takes a few minutes. You approve it before any lesson is written.'
+                    : `${plural(n, 'module')}.`
+              }
+            />
+          )}
+          {writing && problem ? (
+            stopped('Writing the lessons and quizzes')
+          ) : writing ? (
+            <Row
+              state="working"
+              title={<span className="tq-build-title">{written < n ? `Writing module ${written + 1} of ${n}` : 'Writing and checking the quizzes'}</span>}
+            >
+              <Bar percent={n ? (written / n) * 100 : 0} label="Modules with their lessons written" />
               <span className="tq-build-detail">
-                Each quiz question is checked against the product information. You can leave this page.
+                {written} of {n} modules have their lessons. Each quiz question is checked against the product information. You can leave this page.
               </span>
             </Row>
           ) : (
             <Row
               state={done ? 'done' : 'todo'}
               title="Lessons and quizzes"
-              detail={
-                done
-                  ? `${moduleCount * 4} lessons and ${moduleCount * 40} quiz questions written and checked.`
-                  : 'Written after the plan is approved. Each quiz question is checked against the product information.'
-              }
+              detail={done ? `${plural(lessons, 'lesson')} in ${plural(n, 'module')} written.` : 'Written after the plan is approved. Each quiz question is checked against the product information.'}
             />
           )}
           <Row
-            state={done ? 'done' : 'todo'}
+            state={buyers ? 'done' : 'todo'}
             title="AI buyers"
-            detail={
-              done
-                ? '5 buyers built from the objections, for practice and the certification call. You try and approve them in the review.'
-                : '5 buyers for practice and the certification call, built from the approved objections.'
-            }
-          >
-            {done && (
-              <div style={{ marginTop: 12 }}>
-                <button className="tq-btn tq-btn-primary" onClick={() => goTo('review')}>
-                  Go to the review →
-                </button>
-              </div>
-            )}
-          </Row>
+            detail={buyers ? `${plural(buyers, 'buyer')} for practice and the certification call. You try and approve them in the review.` : 'None yet. They are for practice and the certification call.'}
+          />
         </ul>
+        {done && (
+          <div style={{ marginTop: 12 }}>
+            <Button kind="primary" arrow onClick={() => goTo('review')}>
+              Go to the review
+            </Button>
+          </div>
+        )}
       </section>
 
       <aside style={{ flex: '1 1 280px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <div className="tq-card" style={{ padding: '20px 24px', gap: 12 }}>
-          <h2 className="tq-h2 md">Ask a colleague to review</h2>
-          <p className="tq-p">This feature comes in a later release.</p>
-        </div>
         <div className="tq-card" style={{ padding: '20px 24px', flexDirection: 'row', gap: 12, alignItems: 'flex-start' }}>
-          <span className="tq-icon">✉️</span>
+          <Icon name="mail" size={20} stroke="#5B5773" style={{ marginTop: 2, flex: 'none' }} />
           <p className="tq-p">We email you when the course plan is ready, and again when the review is ready. You can leave this page.</p>
         </div>
       </aside>
 
-      <ApprovePlanModal
+      <Modal
         open={planOpen}
-        onClose={() => setPlanOpen(false)}
-        onApprove={() => approvePlanMutation.mutate()}
-        modules={modules}
-        tracks={tracks}
-      />
+        title={`Course plan: ${plural(n, 'module')}`}
+        onCancel={() => setPlanOpen(false)}
+        width={720}
+        footer={
+          <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+            <Button onClick={() => setPlanOpen(false)}>{canEdit ? 'Not yet' : 'Close'}</Button>
+            {/* F-19 step 3d: change the plan first, in Edit course; its "Approve plan" approves it there */}
+            {canEdit && (
+              <Button
+                icon="pencil"
+                onClick={() => {
+                  setPlanOpen(false);
+                  goTo('course');
+                }}
+                disabled={approve.isPending}
+              >
+                Edit the plan
+              </Button>
+            )}
+            {canEdit && (
+              <Button kind="primary" onClick={() => approve.mutate()} disabled={approve.isPending}>
+                {approve.isPending ? 'Approving…' : 'Approve course plan'}
+              </Button>
+            )}
+          </div>
+        }
+      >
+        <div className="tq-panel" style={{ gap: 16, maxHeight: '60vh', overflowY: 'auto' }}>
+          <p className="tq-p">Then the AI writes every lesson and quiz by itself and checks each question. We email you when the review is ready.</p>
+          {approve.isError && (
+            <p className="tq-error" role="alert">
+              {errorMessage(approve.error)}
+            </p>
+          )}
+          {tracks
+            .filter((t) => t.modules.length)
+            .map((track) => (
+              <div key={track.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span className="tq-eyebrow">{track.name} track</span>
+                <ul className="tq-list">
+                  {track.modules.map((m) => (
+                    <li key={m.id} className="tq-li p12" style={{ alignItems: 'flex-start' }}>
+                      <span className="tq-li-text">
+                        <span style={{ fontSize: 14, fontWeight: 600 }}>
+                          {modules.indexOf(m) + 1}. {m.title}
+                        </span>
+                        <span className="tq-li-detail">{[...m.lessons.map((l) => l.title), 'quiz'].join(' · ')}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+        </div>
+      </Modal>
     </div>
   );
 }

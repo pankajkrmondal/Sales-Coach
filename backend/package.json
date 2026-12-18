@@ -24,6 +24,8 @@
     "db:seed:prod": "cross-env NODE_ENV=production node prisma/seed.js",
     "e2e:seed": "node scripts/e2e-seed.mjs seed",
     "e2e:clean": "node scripts/e2e-seed.mjs clean",
+    "e2e:reset-passwords": "node scripts/e2e-seed.mjs reset-passwords",
+    "e2e:f19-fixture": "node scripts/e2e-f19-fixture.mjs",
     "user:superadmin": "node scripts/create-superadmin.mjs",
     "prisma:generate": "prisma generate",
     "prisma:studio": "node scripts/run-prisma.mjs studio",

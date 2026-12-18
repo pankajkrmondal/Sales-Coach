@@ -142,13 +142,11 @@ test.describe('F-06: Review on existing APIs', () => {
         if (await fixButton.isVisible()) {
           await fixButton.click();
 
-          // Modal should open
-          const modal = page.locator('.tq-modal-overlay, [role="dialog"]').first();
-          expect(modal).toBeVisible();
-
-          // Modal should have a text input for the question
-          const textarea = modal.locator('textarea').first();
-          expect(textarea).toBeVisible();
+          // F-19 step 3d: Fix opens the full question editor inline, not a window
+          const form = page.getByRole('form', { name: 'Edit question' });
+          await expect(form).toBeVisible();
+          await expect(form.getByLabel('Question')).toBeVisible();
+          await expect(form.getByRole('button', { name: 'Save question' })).toBeDisabled();
         }
       }
     }

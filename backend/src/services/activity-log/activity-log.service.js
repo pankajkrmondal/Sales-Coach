@@ -1,4 +1,5 @@
 import prisma from '../../config/database.js';
+import logger from '../../config/logger.js';
 import { AccessDenied } from '../../utils/errors.js';
 
 export async function list(user, filters) {
@@ -52,22 +53,30 @@ export async function getDetail(user, id) {
   return { activity };
 }
 
-export async function capture(organizationId, userId, action, resourceType, resourceId, resourceName, beforeState, afterState) {
-  const changesSummary = beforeState && afterState ? summarizeChanges(beforeState, afterState) : null;
-
-  return prisma.activity_log.create({
-    data: {
-      organization_id: organizationId,
-      user_id: userId,
-      action,
-      resource_type: resourceType,
-      resource_id: resourceId,
-      resource_name: resourceName,
-      before_state: beforeState,
-      after_state: afterState,
-      changes_summary: changesSummary,
-    },
-  });
+/**
+ * Writes one entry. The action it records has already happened, so a failed write is logged
+ * on the server and never fails that action (returns null).
+ */
+export async function capture(organizationId, userId, action, resourceType, resourceId, resourceName, beforeState, afterState, db = prisma) {
+  try {
+    const changesSummary = beforeState && afterState ? summarizeChanges(beforeState, afterState) : null;
+    return await db.activity_log.create({
+      data: {
+        organization_id: organizationId,
+        user_id: userId,
+        action,
+        resource_type: resourceType,
+        resource_id: resourceId,
+        resource_name: resourceName,
+        before_state: beforeState,
+        after_state: afterState,
+        changes_summary: changesSummary,
+      },
+    });
+  } catch (err) {
+    logger.warn('Activity log entry not written', { action, resourceType, resourceId, error: err.message });
+    return null;
+  }
 }
 
 function summarizeChanges(before, after) {

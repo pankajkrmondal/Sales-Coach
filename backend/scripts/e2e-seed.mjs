@@ -1,6 +1,6 @@
 /**
  * E2E test data seeding and cleanup.
- * Usage: node scripts/e2e-seed.mjs [seed|clean]
+ * Usage: node scripts/e2e-seed.mjs [seed|clean|reset-passwords]
  *
  * - `seed`: Creates "E2E Test Co" organization with test users and a test product.
  *   Passwords come from env vars: E2E_SUPERADMIN_PASSWORD, E2E_ADMIN_PASSWORD,
@@ -9,11 +9,25 @@
  * - `clean`: Deletes only the E2E Test Co organization and all related data.
  *   Safe to run repeatedly; non-E2E rows are never touched.
  *
+ * - `reset-passwords`: Sets new passwords for the 4 existing E2E users, from the same env vars.
+ *   Only these 4 emails, and only when the user belongs to E2E Test Co. `seed` cannot do this,
+ *   because it leaves users that already exist unchanged.
+ *
+ * The database comes from backend/.env.<NODE_ENV> (development by default), as in the app.
+ *
  * Database is shared with staging. The seed script is finalized after a human review.
  */
 
+import path from 'path';
+import { fileURLToPath } from 'url';
+import dotenv from 'dotenv';
 import bcrypt from 'bcryptjs';
 import { PrismaClient } from '@prisma/client';
+
+// Same env files as src/config/index.js; variables already set win.
+const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+dotenv.config({ path: path.join(backendRoot, `.env.${process.env.NODE_ENV || 'development'}`), quiet: true });
+dotenv.config({ path: path.join(backendRoot, '.env'), quiet: true });
 
 const prisma = new PrismaClient();
 const command = process.argv[2] || 'seed';
@@ -312,15 +326,56 @@ async function clean() {
   console.log('✅ Clean complete!\n');
 }
 
+/** The 4 E2E users and the env var that holds each password. */
+const E2E_USERS = [
+  ['e2e-superadmin', 'E2E_SUPERADMIN_PASSWORD'],
+  ['e2e-admin', 'E2E_ADMIN_PASSWORD'],
+  ['e2e-learner1', 'E2E_LEARNER1_PASSWORD'],
+  ['e2e-learner2', 'E2E_LEARNER2_PASSWORD'],
+];
+
+async function resetPasswords() {
+  console.log('🔑 Setting new passwords for the E2E users...');
+  const org = await prisma.organizations.findUnique({ where: { slug: E2E_ORG_SLUG } });
+  if (!org) throw new Error(`No organization with slug ${E2E_ORG_SLUG}: run seed first`);
+
+  // Check all 4 before changing any
+  const plan = [];
+  for (const [name, envVar] of E2E_USERS) {
+    const email = `${name}@${E2E_EMAIL_DOMAIN}`;
+    const password = await getEnvPassword(envVar);
+    if (password.length < 12) throw new Error(`${envVar} is shorter than 12 characters`);
+    const user = await prisma.users.findUnique({ where: { email } });
+    if (!user) throw new Error(`No user ${email}: run seed first`);
+    if (user.organization_id !== org.id) throw new Error(`${email} is not in ${E2E_ORG_NAME}: not changed`);
+    plan.push({ user, password });
+  }
+
+  const hashes = await Promise.all(plan.map(({ password }) => hashPassword(password)));
+  const now = new Date();
+  await prisma.$transaction(
+    plan.map(({ user }, i) =>
+      prisma.users.update({
+        where: { id: user.id },
+        data: { password_hash: hashes[i], must_change_password: false, password_changed_at: now },
+      })
+    )
+  );
+  plan.forEach(({ user }) => console.log(`✓ ${user.email} (${user.role}, ${user.status})`));
+  console.log(`✅ ${plan.length} passwords set. Nothing else changed.\n`);
+}
+
 async function main() {
   try {
     if (command === 'seed') {
       await seed();
     } else if (command === 'clean') {
       await clean();
+    } else if (command === 'reset-passwords') {
+      await resetPasswords();
     } else {
       console.error(`Unknown command: ${command}`);
-      console.error('Usage: node scripts/e2e-seed.mjs [seed|clean]');
+      console.error('Usage: node scripts/e2e-seed.mjs [seed|clean|reset-passwords]');
       process.exit(1);
     }
   } catch (error) {

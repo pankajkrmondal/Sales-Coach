@@ -2,9 +2,14 @@ import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Modal } from 'antd';
 import api from '../../../services/api.js';
-import { Button, Card, CardHead, Field, Note, Pill } from '../../../tq/ui.jsx';
+import { Band, Button, Card, CardHead, Field, Note, Pill } from '../../../tq/ui.jsx';
 import Icon from '../../../tq/icons.jsx';
 
+/**
+ * Keep it up to date (F-16), laid out as the prototype's UpdateView (F-20): sources and "Change text yourself"
+ * side by side, then one card of proposed updates, each a compact row with the change shown side by side.
+ * The real data is a change to a source (website page or document); the AI rewrites the lessons it affects.
+ */
 const PRESETS = [
   ['shorter', 'Shorter'],
   ['simpler', 'Simpler words'],
@@ -16,6 +21,8 @@ const apiMessage = (e, fallback) => e?.response?.data?.details?.[0]?.message || 
 const when = (d) => (d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '');
 const running = (r) => r.status === 'draft' && r.ai_status === 'running';
 const drafts = (u) => u.revisions.filter((r) => r.status === 'draft');
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const row = { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' };
 
 function Revision({ r, picked, onPick, onSaved }) {
   const { message } = App.useApp();
@@ -28,29 +35,48 @@ function Revision({ r, picked, onPick, onSaved }) {
     onError: (e) => message.error(apiMessage(e, 'Could not save.')),
   });
   return (
-    <li className="tq-card-row" data-testid="revision">
-      <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-        <input type="checkbox" checked={picked} disabled={running(r)} onChange={(e) => onPick(e.target.checked)} aria-label={`Approve the new text of ${r.lesson_title}`} />
-        <strong>{r.lesson_title}</strong>
-        {running(r) && <Pill tone="info" sm>Writing…</Pill>}
-        {r.ai_status === 'failed' && <Pill tone="warn" sm>AI failed: edit by hand</Pill>}
-      </label>
+    <li className="tq-box" data-testid="revision" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ ...row, justifyContent: 'space-between' }}>
+        <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}>
+          <input type="checkbox" checked={picked} disabled={running(r)} onChange={(e) => onPick(e.target.checked)} aria-label={`Approve the new text of ${r.lesson_title}`} />
+          <strong>{r.lesson_title}</strong>
+          {running(r) && <Pill tone="info" sm>Writing…</Pill>}
+          {r.ai_status === 'failed' && <Pill tone="warn" sm>AI failed: edit by hand</Pill>}
+        </label>
+        {!running(r) && <Button size="sm" onClick={() => setOpen((o) => !o)}>{open ? 'Hide the text' : 'Edit the text'}</Button>}
+      </div>
       {r.error && <p className="tq-small">{r.error}</p>}
       {r.warnings?.map((w) => <p key={w} className="tq-small" role="note">{w}</p>)}
-      {!running(r) && (
+      {open && !running(r) && (
         <>
-          <Button size="sm" onClick={() => setOpen((o) => !o)}>{open ? 'Hide the text' : 'Edit the text'}</Button>
-          {open && (
-            <div>
-              <Field label="New lesson text" htmlFor={`rev-${r.id}`}>
-                <textarea id={`rev-${r.id}`} className="tq-input" rows={10} value={text} onChange={(e) => setText(e.target.value)} />
-              </Field>
-              <Button size="sm" kind="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>Save changes</Button>
-            </div>
-          )}
+          <Field label="New lesson text" htmlFor={`rev-${r.id}`} sm>
+            <textarea id={`rev-${r.id}`} className="tq-textarea" rows={10} value={text} onChange={(e) => setText(e.target.value)} />
+          </Field>
+          <div>
+            <Button size="sm" kind="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>Save changes</Button>
+          </div>
         </>
       )}
     </li>
+  );
+}
+
+/** What the source said before and says now, side by side (the prototype's Diff). */
+function SourceDiff({ u }) {
+  const { added, removed } = u.diff;
+  if (!added.length && !removed.length) return null;
+  const lines = (list, empty) => (list.length ? list.slice(0, 6).map((l) => <span key={l} className="v">{l}</span>) : <span className="v">{empty}</span>);
+  return (
+    <div className="tq-diffs">
+      <div className="tq-diff now">
+        <span className="k">{u.kind === 'document' ? 'The document said' : 'The page said'}</span>
+        {lines(removed, 'Nothing: this is new.')}
+      </div>
+      <div className="tq-diff new">
+        <span className="k">{u.kind === 'document' ? 'The document says now' : 'The page says now'}</span>
+        {lines(added, 'Nothing: it was removed.')}
+      </div>
+    </div>
   );
 }
 
@@ -59,6 +85,7 @@ function Proposed({ u, refresh }) {
   const [preset, setPreset] = useState('');
   const [note, setNote] = useState('');
   const [skip, setSkip] = useState([]);
+  const [rewriting, setRewriting] = useState(false);
   const ready = drafts(u).filter((r) => !running(r));
   const chosen = ready.filter((r) => !skip.includes(r.id));
   const fail = (fallback) => (e) => message.error(apiMessage(e, fallback));
@@ -67,6 +94,7 @@ function Proposed({ u, refresh }) {
     mutationFn: async () => (await api.post(`/admin/content-updates/${u.id}/revisions`, { preset: preset || undefined, note: note.trim() || undefined })).data,
     onSuccess: (d) => {
       message.success(d.skipped?.length ? `Started ${d.revisions.length}. ${d.skipped.length} could not be revised.` : `Started ${d.revisions.length} rewrite${d.revisions.length === 1 ? '' : 's'}.`);
+      setRewriting(false);
       refresh();
     },
     onError: fail('Could not start the rewrite.'),
@@ -85,55 +113,66 @@ function Proposed({ u, refresh }) {
     onError: fail('Could not reject.'),
   });
   const busy = draft.isPending || approve.isPending || reject.isPending;
+  const canRewrite = u.lessons.length > 0 && drafts(u).length === 0;
+  const title = u.summary || 'A source changed';
+  const affects = `affects ${plural(u.lessons.length, 'lesson')} and ${plural(u.questions, 'question')}`;
 
   return (
-    <Card title={u.summary || 'A source changed'} data-testid="proposed-update">
-      <p className="tq-small">
-        <Pill sm>{KIND[u.change_type] || u.change_type}</Pill> {u.kind === 'document' ? 'A document you replaced' : u.url} · {when(u.created_at)}
+    <div className="tq-update" data-testid="proposed-update" aria-label={title}>
+      <div style={{ ...row, justifyContent: 'space-between', gap: 12 }}>
+        <div style={{ ...row, gap: 10 }}>
+          <Pill tone={u.kind === 'document' ? 'mist' : 'info'}>{u.kind === 'document' ? 'Document changed' : 'Website changed'}</Pill>
+          <h3 style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>
+            {title} · {affects}
+          </h3>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {canRewrite && (
+            <Button size="sm" aria-expanded={rewriting} onClick={() => setRewriting((o) => !o)}>
+              Rewrite with the AI
+            </Button>
+          )}
+          <Button size="sm" disabled={busy} onClick={() => reject.mutate()}>Reject</Button>
+          <Button kind="primary" size="sm" disabled={busy || drafts(u).some(running)} onClick={() => approve.mutate()}>
+            {chosen.length ? `Approve with ${chosen.length} new lesson text${chosen.length === 1 ? '' : 's'}` : 'Approve'}
+          </Button>
+        </div>
+      </div>
+
+      <p className="tq-li-detail" style={row}>
+        <Pill sm>{KIND[u.change_type] || u.change_type}</Pill>
+        <span>{u.kind === 'document' ? 'A document you replaced' : u.url} · {when(u.created_at)}</span>
       </p>
       {u.error && <p className="tq-small" role="note">{u.error}</p>}
-      {(u.diff.added.length > 0 || u.diff.removed.length > 0) && (
-        <div className="tq-diff">
-          {u.diff.removed.slice(0, 6).map((l) => <p key={`r${l}`} className="tq-small"><s>{l}</s></p>)}
-          {u.diff.added.slice(0, 6).map((l) => <p key={`a${l}`} className="tq-small"><strong>{l}</strong></p>)}
-        </div>
-      )}
+      <SourceDiff u={u} />
       {u.chapter && <p className="tq-small">Suggested new chapter: {u.chapter.title}</p>}
-      <p className="tq-p">
-        {u.lessons.length} lesson{u.lessons.length === 1 ? '' : 's'} and {u.questions} question{u.questions === 1 ? '' : 's'} may need to change.
-        Learners keep the current text until you approve.
-      </p>
+      <p className="tq-small">Learners keep the current text until you approve.</p>
 
-      {u.lessons.length > 0 && drafts(u).length === 0 && (
-        <fieldset className="tq-fieldset">
+      {canRewrite && rewriting && (
+        <fieldset className="tq-fieldset" style={{ borderTop: '1px solid #ECE8FA', paddingTop: 12 }}>
           <legend><span className="tq-label-caps">Change the text with the AI</span></legend>
-          <div role="group" aria-label="Presets" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div role="group" aria-label="Presets" style={row}>
             {PRESETS.map(([key, label]) => (
-              <Button key={key} size="sm" kind={preset === key ? 'primary' : 'outline'} aria-pressed={preset === key} onClick={() => setPreset(preset === key ? '' : key)}>{label}</Button>
+              <Button key={key} size="chip" kind={preset === key ? 'primary' : 'outline'} aria-pressed={preset === key} onClick={() => setPreset(preset === key ? '' : key)}>{label}</Button>
             ))}
           </div>
-          <Field label="Anything else the AI should do (optional)" htmlFor={`note-${u.id}`}>
+          <Field label="Anything else the AI should do (optional)" htmlFor={`note-${u.id}`} sm>
             <input id={`note-${u.id}`} className="tq-input" value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />
           </Field>
-          <Button size="sm" disabled={busy} onClick={() => draft.mutate()}>Draft new text for {u.lessons.length} lesson{u.lessons.length === 1 ? '' : 's'}</Button>
+          <div>
+            <Button size="sm" kind="primary" disabled={busy} onClick={() => draft.mutate()}>Draft new text for {plural(u.lessons.length, 'lesson')}</Button>
+          </div>
         </fieldset>
       )}
 
       {drafts(u).length > 0 && (
-        <ul className="tq-list" aria-label="New lesson text">
+        <ul className="tq-list" aria-label="New lesson text" style={{ gap: 8 }}>
           {drafts(u).map((r) => (
             <Revision key={r.id} r={r} picked={!skip.includes(r.id)} onPick={(on) => setSkip((s) => (on ? s.filter((x) => x !== r.id) : [...s, r.id]))} onSaved={refresh} />
           ))}
         </ul>
       )}
-
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 12 }}>
-        <Button kind="primary" disabled={busy || drafts(u).some(running)} onClick={() => approve.mutate()}>
-          {chosen.length ? `Approve with ${chosen.length} new lesson text${chosen.length === 1 ? '' : 's'}` : 'Approve'}
-        </Button>
-        <Button disabled={busy} onClick={() => reject.mutate()}>Reject</Button>
-      </div>
-    </Card>
+    </div>
   );
 }
 
@@ -332,7 +371,7 @@ function SalesTrainingCard({ product, goTo }) {
 }
 
 export default function UpdateView({ product, goTo }) {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const qc = useQueryClient();
   const fileInput = useRef(null);
   const key = ['product-updates', product.id];
@@ -377,8 +416,8 @@ export default function UpdateView({ product, goTo }) {
   const proposed = updates.filter((u) => u.state === 'proposed');
   const decided = updates.filter((u) => u.state === 'decided');
   const approvable = proposed.filter((u) => !drafts(u).some(running));
-  const website = product.website_url?.replace(/^https?:\/\//, '').replace(/\/$/, '');
-  const changed = sources.lastRun?.pages_changed ?? 0;
+  const waiting = proposed.length + changes.length;
+  const site = product.website_url?.replace(/^https?:\/\//, '').replace(/\/$/, '');
 
   const approveAll = async () => {
     setApproving(true);
@@ -393,9 +432,18 @@ export default function UpdateView({ product, goTo }) {
       }
     }
     setApproving(false);
-    if (ok) message.success(`Approved ${ok} update${ok === 1 ? '' : 's'}.`);
+    if (ok) message.success(`Approved ${ok} update${ok === 1 ? '' : 's'}. Learners see the new text now.`);
     refresh();
   };
+
+  const confirmAll = () =>
+    modal.confirm({
+      title: `Approve all ${approvable.length} updates?`,
+      content: 'Learners see the new text straight away and keep their progress. Quiz questions on a changed topic are checked again.',
+      okText: `Approve all ${approvable.length}`,
+      cancelText: 'Cancel',
+      onOk: approveAll,
+    });
 
   return (
     <>
@@ -405,14 +453,19 @@ export default function UpdateView({ product, goTo }) {
             <h2 id="src-h" className="tq-h2">Your sources</h2>
             <p className="tq-sub">Checked every night. Only what changed turns into a proposed update.</p>
           </div>
-          <div className="tq-box" style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }} data-testid="sources">
+          <div className="tq-box" style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
             <Icon name="globe" size={20} stroke="#5B5773" style={{ marginTop: 2 }} />
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1 }}>
-              <span style={{ fontSize: 14, fontWeight: 600 }}>{website ? `Website: ${website}` : 'No website'}</span>
-              <span className="tq-li-detail">
-                {sources.websitePages} pages read
-                {sources.lastRun ? ` · last checked ${when(sources.lastRun.started_at)} · ${changed} change${changed === 1 ? '' : 's'} found` : ''}
+              <span style={{ fontSize: 14, fontWeight: 600 }}>{site ? `Website: ${site}` : 'Website'}</span>
+              <span className="tq-li-detail" data-testid="sources">
+                {plural(sources.websitePages, 'website page')} checked every night
+                {sources.lastRun && sources.lastRun.status !== 'failed' ? ` · last check ${when(sources.lastRun.started_at)} · ${plural(sources.lastRun.pages_changed, 'change')} found` : ''}
               </span>
+              {sources.lastRun?.status === 'failed' && (
+                <span className="tq-error" role="alert" data-testid="last-check-failed">
+                  The last check ({when(sources.lastRun.started_at)}) could not read the website, so no page or lesson was changed. {sources.lastRun.error || ''}
+                </span>
+              )}
             </div>
           </div>
           <div className="tq-box" style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
@@ -422,12 +475,12 @@ export default function UpdateView({ product, goTo }) {
               <span className="tq-li-detail">
                 {sources.documents.length
                   ? sources.documents.map((d) => d.title).join(', ')
-                  : 'None yet. Add a new brochure or price list, or replace an old one: it is read the same way as at the start.'}
+                  : 'None yet. Add a brochure or price list, or replace an old one: it is read the same way as at the start.'}
               </span>
             </div>
           </div>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-            {website && <Button disabled={checkNow.isPending} onClick={() => checkNow.mutate()}>Check the website now</Button>}
+            {site && <Button disabled={checkNow.isPending} onClick={() => checkNow.mutate()}>Check the website now</Button>}
             <Button disabled={upload.isPending} onClick={() => fileInput.current?.click()}>{upload.isPending ? 'Adding…' : 'Add or replace a document'}</Button>
             <input
               ref={fileInput}
@@ -450,17 +503,26 @@ export default function UpdateView({ product, goTo }) {
 
       <section className="tq-card" aria-labelledby="proposed-h">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
-          <h2 id="proposed-h" className="tq-h2">{proposed.length + changes.length ? `Proposed updates: ${proposed.length + changes.length} waiting for you` : 'Proposed updates'}</h2>
-          {approvable.length > 1 && <Button kind="primary" disabled={approving} onClick={approveAll}>Approve all {approvable.length}</Button>}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <h2 id="proposed-h" className="tq-h2">
+              {waiting ? `Proposed updates: ${waiting} waiting for you` : 'Proposed updates'}
+            </h2>
+            <p className="tq-small">From the nightly check of your website, documents you replaced and text you changed.</p>
+          </div>
+          {approvable.length > 1 && (
+            <Button kind="primary" disabled={approving} onClick={confirmAll}>
+              Approve all {approvable.length}
+            </Button>
+          )}
         </div>
-        {proposed.length + changes.length === 0 && <p className="tq-small">Nothing waiting. The website is checked every night.</p>}
-        <div style={{ display: 'grid', gap: 12 }}>
-          {changes.map((c) => <LessonChange key={c.rev.id} change={c} onEdit={(rev) => setEditing({ id: rev.id, text: rev.content_md })} refresh={refreshCourse} />)}
-          {proposed.map((u) => <Proposed key={u.id} u={u} refresh={refresh} />)}
-        </div>
+
+        {waiting === 0 && <Band><p>Up to date. Nothing is waiting for you.</p></Band>}
+        {changes.map((c) => <LessonChange key={c.rev.id} change={c} onEdit={(rev) => setEditing({ id: rev.id, text: rev.content_md })} refresh={refreshCourse} />)}
+        {proposed.map((u) => <Proposed key={u.id} u={u} refresh={refresh} />)}
+
         <Note>
           When you approve, learners see the new text straight away and keep their progress. Quiz questions on a changed topic are checked
-          again. Certificates already given stay valid.
+          again and wait for your approval. Certificates already given stay valid.
         </Note>
       </section>
 

@@ -5,6 +5,7 @@ The Super Admin part of the app (and the Company Admin screens that share it) is
 | File | What it is |
 |---|---|
 | [FEATURES.md](./FEATURES.md) | The backlog: every feature, its status, what it depends on and what "done" means |
+| [PLAN-prototype-screens-and-core.md](./PLAN-prototype-screens-and-core.md) | The plan to bring the prototype's screens into the real Super Admin, in five phases |
 | [features/](./features/) | One design-and-results doc per feature, made from [TEMPLATE.md](./features/TEMPLATE.md) |
 | [../WORK_LOG.md](../WORK_LOG.md) | One entry per closed feature, newest first |
 | [../Sales-Coach-Design-Summary.md](../Sales-Coach-Design-Summary.md) | What was agreed on the design canvas, and the 15 Dec scrum |
@@ -108,6 +109,17 @@ The approved design exists only as the prototype and on the canvas.
 ## Heads-up log
 
 Changes that other developers see: menu names, labels, routes, brand, shared files. Newest first.
+
+### 18 Dec 2026 · Course editing: new lesson routes, Product knowledge add and move, and a lookup fix (F-19, tell Rohit)
+
+- **New routes** (`routes/index.js`, `services/course/structure.service.js`): `POST /admin/modules/:id/lessons`, `DELETE /admin/lessons/:id`, `POST /admin/lessons/:id/move`. A live module refuses all three (409), and every structure change is refused while the AI is building.
+- **Learners (Rohit):** a module added at the end of a live course now also works for **Product knowledge** (before, only Sales). Learners who had finished get one more module to do. `tracks.service.js` now allows add and move inside each track; Super Admin only. New Product knowledge modules are written by hand.
+- `deleteModule` also allows a module with an approved plan that is not live (before: drafts only).
+- **Bug fix** in `course.controller.js`: `questionInOrg` and `revisionInOrg` now use `orgWhere(user)`, so a Super Admin can edit another company's questions and lesson drafts.
+- `websiteSync.service.js` and new `sync/pageMoves*.js`: a website that moved is paired page by page and renamed, not re-added (`settings.website.moved_from`; pending `content_updates.url` is renamed too).
+- Admin only: Add page has the Open page's header and step bar; new Edit course view (`?view=course`). The prototype, the old admin and learner screens are unchanged. No schema change.
+- Test helpers: `backend/scripts/e2e-f19-fixture.mjs`, `e2e-seed.mjs reset-passwords`.
+- Told: *(fill in: who and when)*.
 
 ### 16 Dec 2026 · Replaced documents keep their reference; questions go unverified after an update (F-16, tell Rohit)
 

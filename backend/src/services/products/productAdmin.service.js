@@ -12,6 +12,8 @@ import { isOrgAdmin, slugify, orgWhere } from '../users/policy.js';
 import { targetOrganization } from '../users/users.service.js';
 import { effectiveSettings, loadProductData, SETTINGS_KEYS } from './productData.js';
 import { capture } from '../activity-log/activity-log.service.js';
+import { isExcluded } from '../ingestion/sitemap.js';
+import { siteHost } from '../sync/websiteSync.service.js';
 import * as productStatus from '../admin/productStatus.service.js';
 import {
   courseReadiness, isStepBusy, objectionGroupsFor, ONBOARDING_STEPS, setStepState, STEP_COST_PER_ITEM, stepsBeforeCourse,
@@ -198,6 +200,15 @@ export async function createProduct(actor, body) {
   return { product, program };
 }
 
+/**
+ * The web pages read for a product that no longer belong to it: another website, or a path now left out.
+ * Pure; `product` has the new website_url, sitemap_url and exclude_paths.
+ */
+export function pagesToDrop(pages, product) {
+  const home = product.website_url || product.sitemap_url;
+  return pages.filter((p) => !home || siteHost(p.url) !== siteHost(home) || isExcluded(p.url, product.exclude_paths || []));
+}
+
 /** Name, website, sitemap and excluded paths. */
 export async function updateProduct(productId, body, actor) {
   const product = await prisma.products.findUniqueOrThrow({ where: { id: productId } });
@@ -217,6 +228,19 @@ export async function updateProduct(productId, body, actor) {
   if (body.sitemap_url !== undefined) data.sitemap_url = body.sitemap_url || null;
   if (body.exclude_paths !== undefined) data.exclude_paths = normalizePaths(body.exclude_paths);
   const updated = await prisma.products.update({ where: { id: product.id }, data });
+
+  // Before there is a course, pages of the old website must not end up in its plan. Once there is one,
+  // lessons cite these pages, so changes go through the sync and its approval instead.
+  if (['website_url', 'sitemap_url', 'exclude_paths'].some((k) => k in data) && !(await prisma.modules.count({ where: { program: { product_id: product.id } } }))) {
+    const pages = await prisma.kb_sources.findMany({ where: { product_id: product.id, source_type: 'website' }, select: { id: true, url: true } });
+    const ids = pagesToDrop(pages, updated).map((s) => s.id);
+    if (ids.length) {
+      await prisma.$transaction([
+        prisma.kb_chunks.deleteMany({ where: { source_id: { in: ids } } }),
+        prisma.kb_sources.deleteMany({ where: { id: { in: ids } } }),
+      ]);
+    }
+  }
 
   // Capture activity if any fields changed
   if (Object.keys(data).length > 0 && actor) {

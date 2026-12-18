@@ -88,7 +88,9 @@ const inProduct = [...contentAdmins, scopeTo('product', 'productId')];
 const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
 router.get('/admin/overview', ...contentAdmins, validate(z.object({ orgId: z.string().uuid().optional() }), 'query'), admin.overview);
 router.get('/admin/ai/usage', ...superAdmin, validate(z.object({ from: isoDay.optional(), to: isoDay.optional() }), 'query'), admin.aiUsage);
-router.post('/admin/products/:productId/sync', ...inProduct, admin.runSyncNow);
+// moved_from: the old address of a website that moved (F-19 step 4), so its pages are renamed, not added again
+const syncNowSchema = z.object({ moved_from: z.string().trim().url().max(2000).optional() }).default({});
+router.post('/admin/products/:productId/sync', ...inProduct, validate(syncNowSchema), admin.runSyncNow);
 router.get('/admin/users/pending', ...orgAdmins, admin.pendingUsers);
 router.post('/admin/users/:userId/approve', ...orgAdmins, admin.approveUser);
 router.get('/admin/content-updates', ...contentAdmins, validate(z.object({ status: z.enum(['pending', 'approved', 'rejected', 'superseded']).optional(), productId: z.string().uuid().optional() }), 'query'), admin.contentUpdates);
@@ -360,12 +362,21 @@ const inModuleSuper = [...superAdmin, scopeTo('module')];
 router.get('/admin/programs/:programId/tracks', ...inProgram, course.listTracks);
 router.post('/admin/programs/:programId/modules', ...inProgramSuper, validate(z.object({
   title: z.string().trim().min(3).max(200),
-  kind: z.literal('skills').default('skills'),
+  kind: z.enum(['skills', 'product']).default('skills'),
   how: z.enum(['ai', 'hand']),
   brief: z.string().trim().max(2000).default(''),
 })), course.addTrackModule);
 router.post('/admin/modules/:id/move', ...inModuleSuper, validate(z.object({ direction: z.enum(['up', 'down']) })), course.moveTrackModule);
 router.patch('/admin/lessons/:id', ...inLesson, validate(lessonEdit), course.updateLesson);
+// F-19: lesson structure, for the same people who edit lessons
+router.post('/admin/modules/:id/lessons', ...inModule, validate(z.object({
+  title: z.string().trim().min(2).max(200),
+  focus: z.string().trim().max(2000).default(''),
+  content_md: z.string().trim().min(20).max(60000).optional(),
+  key_points: z.array(z.string().trim().min(2).max(500)).max(10).default([]),
+})), course.addLesson);
+router.delete('/admin/lessons/:id', ...inLesson, course.deleteLesson);
+router.post('/admin/lessons/:id/move', ...inLesson, validate(z.object({ direction: z.enum(['up', 'down']) })), course.moveLesson);
 router.post('/admin/lessons/:id/regenerate', ...inLesson, validate(regenerateBody), course.regenerateLesson);
 router.post('/admin/lessons/:id/approve', ...inLesson, course.approveLesson);
 router.get('/admin/jobs/:jobId', ...contentAdmins, course.getJob);

@@ -3,6 +3,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Modal } from 'antd';
 import api from '../../../services/api.js';
 import Markdown from '../../../components/Markdown.jsx';
+import { Avatar, Band, Bar, Button, Pill, TextLink } from '../../../tq/ui.jsx';
+import Icon from '../../../tq/icons.jsx';
+import ModuleEditor from './course/ModuleEditor.jsx';
+import LessonEditor from './course/LessonEditor.jsx';
+import QuestionEditor from './course/QuestionEditor.jsx';
+import ObjectionEditor from './course/ObjectionEditor.jsx';
+import BuyerEditor from './course/BuyerEditor.jsx';
+import { canApproveQuestions } from './course/shared.js';
+import useEditing from './course/useEditing.js';
 
 const STATUS = {
   published: ['good', 'Approved'],
@@ -20,42 +29,33 @@ function moduleStatusKey(m) {
   return 'draft';
 }
 
-function Pill({ tone, children, sm }) {
-  const toneClass = {
-    good: 'tq-pill-good',
-    warn: 'tq-pill-warn',
-    info: 'tq-pill-info',
-  }[tone] || 'tq-pill-info';
+/** The two tracks of the course plan, as in the prototype's plan part. */
+const PLAN_TRACKS = [
+  ['Product knowledge', (m) => m.kind !== 'skills'],
+  ['Sales', (m) => m.kind === 'skills'],
+];
 
+/** An Edit link that opens one of the course editors inline (F-19 step 3d). */
+function EditLink({ label, onClick, children = 'Edit' }) {
   return (
-    <span className={`tq-pill ${toneClass}${sm ? ' tq-pill-sm' : ''}`}>
+    <TextLink onClick={onClick} aria-label={label}>
       {children}
-    </span>
+    </TextLink>
   );
 }
 
-function TextLink({ onClick, children }) {
-  return (
-    <button
-      type="button"
-      className="tq-link"
-      style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--tq-link)', textDecoration: 'none' }}
-      onClick={onClick}
-    >
-      {children}
-    </button>
-  );
-}
-
-export default function ReviewView({ product, programId, refetch }) {
+export default function ReviewView({ product, refetch, goTo }) {
   const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
   const productId = product?.id;
   const [moduleN, setModuleN] = useState(null);
   const [part, setPart] = useState('modules');
-  const [fixing, setFixing] = useState(null);
   const [showQuestions, setShowQuestions] = useState(false);
   const [preview, setPreview] = useState(null);
+  // F-19 step 3d: the Course view's editors open inline here. { type: module | lesson | question | objection | buyer, id, from? }
+  const { editing, setDirty, guard, open, close, stopEditing, saved } = useEditing();
+  const readOnly = !product?.canEdit || !!product?.busy;
+  const isEditing = (type, id) => editing?.type === type && editing.id === id;
 
   // Fetch course program data (modules, lessons)
   const { data: programData } = useQuery({
@@ -101,19 +101,25 @@ export default function ReviewView({ product, programId, refetch }) {
     enabled: !!selected?.id,
   });
 
-  // Mutation for fixing a question
-  const fixQuestionMutation = useMutation({
-    mutationFn: async ({ questionId, text }) => {
-      await api.patch(`/admin/questions/${questionId}`, { stem: text });
-    },
-    onSuccess: () => {
-      message.success('Question fixed. It is back in the quiz.');
-      setFixing(null);
-      queryClient.invalidateQueries({ queryKey: ['questions', selected?.id] });
-      refetch?.();
-    },
-    onError: (err) => message.error(apiMessage(err, 'Could not save the question.')),
-  });
+  /** Every inline editor reports here, as in the Course view. keepOpen: the editor stays open (to approve next). */
+  const onSaved = async (_saved, text, { keepOpen } = {}) => {
+    saved(keepOpen);
+    message.success(text);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['course', productId] }),
+      queryClient.invalidateQueries({ queryKey: ['questions', selected?.id] }),
+      queryClient.invalidateQueries({ queryKey: ['objections', productId] }),
+      queryClient.invalidateQueries({ queryKey: ['buyers', productId] }),
+      queryClient.invalidateQueries({ queryKey: ['tracks', product?.program_id] }),
+      refetch?.(),
+    ]);
+  };
+  /** Another module or part: an open editor closes, asking first if it has changes. */
+  const switchTo = (then) =>
+    guard(() => {
+      stopEditing();
+      then();
+    });
 
   // Mutation for removing a question
   const removeQuestionMutation = useMutation({
@@ -172,11 +178,16 @@ export default function ReviewView({ product, programId, refetch }) {
 
   if (product?.step === 'build') {
     return (
-      <div className="tq-card">
+      <Band>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
           <p>The review opens when the build has finished. We email you when it is ready.</p>
+          {goTo && (
+            <Button size="sm" w6 onClick={() => goTo('build')}>
+              See the build
+            </Button>
+          )}
         </div>
-      </div>
+      </Band>
     );
   }
 
@@ -193,8 +204,23 @@ export default function ReviewView({ product, programId, refetch }) {
 
   const approvedCount = modules.filter((m) => moduleStatusKey(m) === 'published').length;
   const allQuestions = (questionsData?.questions || []).filter((q) => q.status !== 'retired');
-  const flaggedQuestions = allQuestions.filter((q) => q.status === 'flagged');
-  const passedQuestions = allQuestions.filter((q) => q.status === 'checked' || q.status === 'verified');
+  // A question opened with Fix stays in "Needs a look" while its editor is open, even once saved (then "checked")
+  const fixingId = editing?.type === 'question' && editing.from === 'fix' ? editing.id : null;
+  const flaggedQuestions = allQuestions.filter((q) => q.status === 'flagged' || q.id === fixingId);
+  const passedQuestions = allQuestions.filter((q) => (q.status === 'checked' || q.status === 'verified') && q.id !== fixingId);
+  const canApprove = selected ? canApproveQuestions(selected, programData) : false;
+  const questionEditor = (q) => (
+    <QuestionEditor
+      question={q}
+      module={selected}
+      lessonTitle={selected.lessons?.find((l) => l.id === q.lesson_id)?.title}
+      canApprove={canApprove}
+      savedText="Saved. It is approved with the module."
+      onSaved={onSaved}
+      onCancel={close}
+      onDirty={setDirty}
+    />
+  );
   const passed = passedQuestions.length;
   const nextModule = toReview.find((m) => m.id !== selected?.id);
   const selectedKey = moduleStatusKey(selected);
@@ -239,17 +265,24 @@ export default function ReviewView({ product, programId, refetch }) {
   ];
 
   const reviewDone = modules.length > 0 && approvedCount === modules.length && objectionsApproved && buyersApproved;
+  const partsDone = [true, objectionsApproved, toReview.length === 0 && modules.length > 0, buyersApproved].filter(Boolean).length;
+  const isLive = product?.step === 'live';
 
   return (
     <>
-      {reviewDone && (
-        <div className="tq-card">
+      {reviewDone && !isLive && (
+        <Band>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
             <p>
               <strong>All 4 parts are approved.</strong> Set the rules and choose who learns it, then go live.
             </p>
+            {goTo && (
+              <Button kind="primary" size="sm" arrow onClick={() => goTo('golive')}>
+                Go to Go live
+              </Button>
+            )}
           </div>
-        </div>
+        </Band>
       )}
 
       <div className="tq-wrap">
@@ -266,7 +299,10 @@ export default function ReviewView({ product, programId, refetch }) {
                     aria-label="Module to review"
                     className="tq-select sm"
                     value={selected.id || ''}
-                    onChange={(e) => setModuleN(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      switchTo(() => setModuleN(next));
+                    }}
                   >
                     {modules.map((m) => {
                       const key = moduleStatusKey(m);
@@ -281,41 +317,45 @@ export default function ReviewView({ product, programId, refetch }) {
                 <div className="tq-titlerow">
                   <h2 className="tq-h2 lg">{selected.title}</h2>
                   <Pill tone={tone}>{label}</Pill>
+                  {!readOnly && !isEditing('module', selected.id) && (
+                    <EditLink label={`Edit module ${selected.title}`} onClick={() => open({ type: 'module', id: selected.id })}>
+                      Edit module
+                    </EditLink>
+                  )}
                 </div>
                 <p className="tq-sub">
                   {selected.lessons?.length || 0} lessons · {allQuestions.length} quiz questions · every question checked against its lesson
                 </p>
               </div>
 
+              {isEditing('module', selected.id) && <ModuleEditor module={selected} onSaved={onSaved} onCancel={close} onDirty={setDirty} />}
+
               {flaggedQuestions.length > 0 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <h3 className="tq-h3 w6">Needs a look first ({flaggedQuestions.length})</h3>
                   {flaggedQuestions.map((f) => (
-                    <div key={f.id} className="tq-issue">
-                      <div style={{ flex: '1 1 300px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                        <span style={{ fontSize: 14, fontWeight: 600 }}>{f.stem}</span>
-                        <span style={{ fontSize: 13, lineHeight: 1.5 }} className="tq-warn-text">
-                          {f.check_notes || 'Flagged by automatic check'}
-                        </span>
+                    <div key={f.id} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <div className="tq-issue">
+                        <div style={{ flex: '1 1 300px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          <span style={{ fontSize: 14, fontWeight: 600 }}>{f.stem}</span>
+                          <span style={{ fontSize: 13, lineHeight: 1.5 }} className="tq-warn-text">
+                            {f.status === 'flagged' ? f.check_notes || 'Flagged by automatic check' : 'Saved. It passed your check.'}
+                          </span>
+                        </div>
+                        {!isEditing('question', f.id) && (
+                          <div style={{ display: 'flex', gap: 8 }}>
+                            {!readOnly && (
+                              <Button onClick={() => open({ type: 'question', id: f.id, from: 'fix' })} aria-label={`Fix question: ${f.stem}`} style={{ padding: '0 14px' }}>
+                                Fix
+                              </Button>
+                            )}
+                            <Button onClick={() => handleRemoveQuestion(f)} style={{ padding: '0 14px' }}>
+                              Remove
+                            </Button>
+                          </div>
+                        )}
                       </div>
-                      <div style={{ display: 'flex', gap: 8 }}>
-                        <button
-                          type="button"
-                          className="tq-btn tq-btn-secondary"
-                          onClick={() => setFixing({ id: f.id, text: f.stem })}
-                          style={{ padding: '0 14px' }}
-                        >
-                          Fix
-                        </button>
-                        <button
-                          type="button"
-                          className="tq-btn tq-btn-secondary"
-                          onClick={() => handleRemoveQuestion(f)}
-                          style={{ padding: '0 14px' }}
-                        >
-                          Remove
-                        </button>
-                      </div>
+                      {isEditing('question', f.id) && questionEditor(f)}
                     </div>
                   ))}
                 </div>
@@ -324,7 +364,7 @@ export default function ReviewView({ product, programId, refetch }) {
               <div className="tq-box" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 14 }}>
-                    <span style={{ width: 18, height: 18, borderRadius: '50%', background: '#0F7A3D' }} />
+                    <Icon name="check" size={18} stroke="#0F7A3D" width={2} />
                     <span>
                       <span style={{ fontWeight: 600 }}>{passed} questions passed the check</span>
                       <span className="tq-muted">
@@ -332,7 +372,15 @@ export default function ReviewView({ product, programId, refetch }) {
                       </span>
                     </span>
                   </span>
-                  <TextLink onClick={() => setShowQuestions((v) => !v)}>
+                  <TextLink
+                    w5
+                    onClick={() =>
+                      showQuestions && editing?.type === 'question' && editing.id !== fixingId
+                        ? switchTo(() => setShowQuestions(false))
+                        : setShowQuestions((v) => !v)
+                    }
+                    aria-expanded={showQuestions}
+                  >
                     {showQuestions ? 'Hide the questions' : 'Show the questions'}
                   </TextLink>
                 </div>
@@ -341,11 +389,24 @@ export default function ReviewView({ product, programId, refetch }) {
                     {passedQuestions.slice(0, 5).map((q) => (
                       <li key={q.id}>
                         {q.stem} <span className="tq-muted">Answer: {q.correct_option_text}</span>
+                        {!readOnly && !isEditing('question', q.id) && (
+                          <>
+                            {' '}
+                            <EditLink label={`Edit question: ${q.stem}`} onClick={() => open({ type: 'question', id: q.id })} />
+                          </>
+                        )}
+                        {isEditing('question', q.id) && <div style={{ marginTop: 8 }}>{questionEditor(q)}</div>}
                       </li>
                     ))}
                     {passed > 5 && (
                       <li className="tq-muted" style={{ listStyle: 'none', marginLeft: -20 }}>
                         Showing 5 of {passed}.
+                        {goTo && (
+                          <>
+                            {' '}
+                            <TextLink onClick={() => guard(() => goTo('course'))}>See every question in Edit course</TextLink>
+                          </>
+                        )}
                       </li>
                     )}
                   </ol>
@@ -358,13 +419,23 @@ export default function ReviewView({ product, programId, refetch }) {
                 </h3>
                 <div>
                   {selected.lessons?.map((lesson, i) => (
-                    <div key={lesson.id || i} className="tq-rowline">
+                    <div key={lesson.id || i} className="tq-rowline" style={{ flexWrap: 'wrap' }}>
                       <span>
                         {i + 1}. {lesson.title}
                       </span>
-                      <TextLink onClick={() => setPreview({ moduleId: selected.id, lessonIndex: i, lesson })}>
-                        Preview as a learner
-                      </TextLink>
+                      <span style={{ display: 'flex', gap: 16 }}>
+                        <TextLink onClick={() => setPreview({ moduleId: selected.id, lessonIndex: i, lesson })}>
+                          Preview as a learner
+                        </TextLink>
+                        {!readOnly && !isEditing('lesson', lesson.id) && (
+                          <EditLink label={`Edit lesson ${lesson.title}`} onClick={() => open({ type: 'lesson', id: lesson.id })} />
+                        )}
+                      </span>
+                      {isEditing('lesson', lesson.id) && (
+                        <div style={{ flexBasis: '100%', minWidth: 0 }}>
+                          <LessonEditor lesson={lesson} module={selected} onSaved={onSaved} onCancel={close} onDirty={setDirty} />
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -373,14 +444,10 @@ export default function ReviewView({ product, programId, refetch }) {
               {selectedKey === 'review' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="tq-btn tq-btn-primary"
-                      onClick={approve}
-                      disabled={approveModuleMutation.isPending}
-                    >
+                    <Button kind="primary" onClick={approve} disabled={approveModuleMutation.isPending}>
                       Approve module {modules.indexOf(selected) + 1}
-                    </button>
+                      {isLive && ' and make it live'}
+                    </Button>
                   </div>
                   <p className="tq-help">
                     Approves the {selected.lessons?.length || 0} lessons and {passed} questions together.
@@ -389,6 +456,9 @@ export default function ReviewView({ product, programId, refetch }) {
                     {nextModule && ` Next: Module ${modules.indexOf(nextModule) + 1}, ${nextModule.title}.`}
                   </p>
                 </div>
+              )}
+              {selectedKey === 'published' && (
+                <p className="tq-help">This module is live to learners. Changes to it come back as proposed updates.</p>
               )}
             </>
           )}
@@ -406,24 +476,33 @@ export default function ReviewView({ product, programId, refetch }) {
               </p>
               <div>
                 {objections.map((obj) => (
-                  <div key={obj.id} className="tq-rowline" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 2 }}>
-                    <span style={{ fontWeight: 600 }}>{obj.objection}</span>
+                  <div key={obj.id} className="tq-rowline" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 2 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+                      <span style={{ fontWeight: 600 }}>{obj.objection}</span>
+                      {!readOnly && !isEditing('objection', obj.id) && (
+                        <EditLink label={`Edit objection: ${obj.objection}`} onClick={() => open({ type: 'objection', id: obj.id })} />
+                      )}
+                    </div>
                     <span className="tq-li-detail" style={{ color: '#222222' }}>
                       {obj.response}
                     </span>
+                    {isEditing('objection', obj.id) && (
+                      <div style={{ marginTop: 8 }}>
+                        <ObjectionEditor item={obj} onSaved={onSaved} onCancel={close} onDirty={setDirty} />
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
               {!objectionsApproved && pendingObjections.length > 0 && (
                 <div>
-                  <button
-                    type="button"
-                    className="tq-btn tq-btn-primary"
+                  <Button
+                    kind="primary"
                     onClick={() => approveObjectionsMutation.mutate(pendingObjections.map((o) => o.id))}
                     disabled={approveObjectionsMutation.isPending}
                   >
                     Approve customers and objections
-                  </button>
+                  </Button>
                 </div>
               )}
             </>
@@ -440,34 +519,33 @@ export default function ReviewView({ product, programId, refetch }) {
               <p className="tq-sub">Built from the approved objections. Learners practise with them, and one is the certification buyer.</p>
               <ul className="tq-list">
                 {buyers.map((b) => (
-                  <li key={b.id} className="tq-li">
-                    <span className="tq-who" style={{ alignItems: 'flex-start' }}>
-                      <span style={{ width: 32, height: 32, borderRadius: '50%', background: '#ccc', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        {b.name?.charAt(0)}
-                      </span>
-                      <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                        <span style={{ fontSize: 15, fontWeight: 600 }}>
-                          {b.name}{b.role ? `, ${b.role}` : ''}
+                  <li key={b.id} className="tq-li" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 12 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
+                      <span className="tq-who" style={{ alignItems: 'flex-start' }}>
+                        <Avatar name={b.name || '?'} />
+                        <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                          <span style={{ fontSize: 15, fontWeight: 600 }}>
+                            {b.name}{b.role ? `, ${b.role}` : ''}
+                          </span>
+                          <span className="tq-li-detail">{b.card?.bio || b.card?.summary || (b.is_certification ? 'Certification buyer' : 'Practice buyer')}</span>
                         </span>
-                        <span className="tq-li-detail">{b.card?.bio || b.card?.summary || (b.is_certification ? 'Certification buyer' : 'Practice buyer')}</span>
                       </span>
-                    </span>
-                    <Pill tone={b.status === 'approved' ? 'good' : 'info'} sm>
-                      {b.status === 'approved' ? 'Approved' : 'Draft'}
-                    </Pill>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 16, flex: 'none' }}>
+                        {!readOnly && !isEditing('buyer', b.id) && <EditLink label={`Edit buyer ${b.name}`} onClick={() => open({ type: 'buyer', id: b.id })} />}
+                        <Pill tone={b.status === 'approved' ? 'good' : 'info'} sm>
+                          {b.status === 'approved' ? 'Approved' : 'Draft'}
+                        </Pill>
+                      </span>
+                    </div>
+                    {isEditing('buyer', b.id) && <BuyerEditor persona={b} onSaved={onSaved} onCancel={close} onDirty={setDirty} />}
                   </li>
                 ))}
               </ul>
               {!buyersApproved && pendingBuyers.length > 0 && (
                 <div>
-                  <button
-                    type="button"
-                    className="tq-btn tq-btn-primary"
-                    onClick={() => approveBuyersMutation.mutate(pendingBuyers.map((b) => b.id))}
-                    disabled={approveBuyersMutation.isPending}
-                  >
+                  <Button kind="primary" onClick={() => approveBuyersMutation.mutate(pendingBuyers.map((b) => b.id))} disabled={approveBuyersMutation.isPending}>
                     Approve the AI buyers
-                  </button>
+                  </Button>
                 </div>
               )}
             </>
@@ -479,26 +557,30 @@ export default function ReviewView({ product, programId, refetch }) {
                 <h2 className="tq-h2 lg">Course plan</h2>
                 <Pill tone="good">Approved</Pill>
               </div>
-              {modules.length > 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <span className="tq-eyebrow">Modules</span>
-                  <div>
-                    {modules.map((m, idx) => {
-                      const key = moduleStatusKey(m);
-                      return (
-                        <div key={m.id} className="tq-rowline">
-                          <span>
-                            {idx + 1}. {m.title}
-                          </span>
-                          <Pill tone={STATUS[key]?.[0] || 'info'} sm>
-                            {STATUS[key]?.[1] || 'Unknown'}
-                          </Pill>
-                        </div>
-                      );
-                    })}
+              {PLAN_TRACKS.map(([name, inTrack]) => {
+                const mods = modules.filter(inTrack);
+                if (!mods.length) return null;
+                return (
+                  <div key={name} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <span className="tq-eyebrow">{name} track</span>
+                    <div>
+                      {mods.map((m) => {
+                        const key = moduleStatusKey(m);
+                        return (
+                          <div key={m.id} className="tq-rowline">
+                            <span>
+                              {modules.indexOf(m) + 1}. {m.title}
+                            </span>
+                            <Pill tone={STATUS[key]?.[0] || 'info'} sm>
+                              {STATUS[key]?.[1] || 'Unknown'}
+                            </Pill>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })}
             </>
           )}
         </section>
@@ -508,26 +590,8 @@ export default function ReviewView({ product, programId, refetch }) {
             <h2 id="chk-h" className="tq-h2 md">
               Review checklist
             </h2>
-            <div className="tq-progress">
-              <div className="tq-progress-bar">
-                <div className="tq-progress-fill" style={{ width: `${checklist.filter(c => {
-                  if (c.key === 'plan') return true;
-                  if (c.key === 'objections') return objectionsApproved;
-                  if (c.key === 'modules') return toReview.length === 0 && modules.length > 0;
-                  if (c.key === 'buyers') return buyersApproved;
-                  return false;
-                }).length / 4 * 100}%` }} />
-              </div>
-            </div>
-            <p className="tq-small">
-              {checklist.filter(c => {
-                if (c.key === 'plan') return true;
-                if (c.key === 'objections') return objectionsApproved;
-                if (c.key === 'modules') return toReview.length === 0 && modules.length > 0;
-                if (c.key === 'buyers') return buyersApproved;
-                return false;
-              }).length} of 4 parts done
-            </p>
+            <Bar percent={(partsDone / 4) * 100} label="Review parts done" />
+            <p className="tq-small">{partsDone} of 4 parts done</p>
           </div>
           <ul className="tq-list" style={{ gap: 4 }}>
             {checklist.map((c) => (
@@ -536,7 +600,7 @@ export default function ReviewView({ product, programId, refetch }) {
                   type="button"
                   className="tq-check-item"
                   aria-current={currentPart === c.key ? 'true' : undefined}
-                  onClick={() => setPart(c.key)}
+                  onClick={() => (c.key === currentPart ? undefined : switchTo(() => setPart(c.key)))}
                 >
                   <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
                     <span className="tq-check-title">{c.title}</span>
@@ -551,43 +615,6 @@ export default function ReviewView({ product, programId, refetch }) {
           </ul>
         </aside>
       </div>
-
-      <Modal
-        title="Fix the question"
-        open={!!fixing}
-        onCancel={() => setFixing(null)}
-        destroyOnHidden
-        footer={
-          <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
-            <button type="button" className="tq-btn tq-btn-secondary" onClick={() => setFixing(null)}>Cancel</button>
-            <button
-              type="button"
-              className="tq-btn tq-btn-primary"
-              disabled={!fixing?.text.trim() || fixQuestionMutation.isPending}
-              onClick={() => {
-                if (fixing?.text.trim()) {
-                  fixQuestionMutation.mutate({ questionId: fixing.id, text: fixing.text.trim() });
-                }
-              }}
-            >
-              Save and include it
-            </button>
-          </div>
-        }
-      >
-        <div className="tq-panel">
-          <label htmlFor="fix-q" className="tq-label sm">
-            Question
-          </label>
-          <textarea
-            id="fix-q"
-            className="tq-textarea"
-            rows={3}
-            value={fixing?.text ?? ''}
-            onChange={(e) => setFixing((f) => ({ ...f, text: e.target.value }))}
-          />
-        </div>
-      </Modal>
 
       <Modal
         title="Preview as a learner"

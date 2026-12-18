@@ -1,262 +1,161 @@
-import { useEffect, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import dayjs from 'dayjs';
-import api from '../../services/api.js';
-import { useAuth } from '../../context/AuthContext.jsx';
+import api, { errorMessage } from '../../services/api.js';
+import { Button, Crumbs, LinkButton, PageHead, Pill, StepTracker } from '../../tq/ui.jsx';
 import AddedView from './product/AddedView.jsx';
 import BuildView from './product/BuildView.jsx';
+import CourseView from './product/CourseView.jsx';
 import GoLiveView from './product/GoLiveView.jsx';
 import UpdateView from './product/UpdateView.jsx';
 import ReviewView from './product/ReviewView.jsx';
-import TracksView, { TrackStrip } from './product/TracksView.jsx';
 import SalesInputView from './product/SalesInputView.jsx';
-import { Crumbs, PageHead as Head, Pill, StepTracker } from '../../tq/ui.jsx';
+import TracksView, { TrackStrip } from './product/TracksView.jsx';
+import { STEP_PILL, stepsFor } from './product/steps.js';
 import './ProductPage.css';
 
-const DEFAULT_VIEW = { build: 'build', review: 'review', ready: 'golive', live: 'update' };
+const DEFAULT_VIEW = { add: 'build', build: 'build', review: 'review', ready: 'golive', live: 'update' };
+const VIEWS = ['added', 'build', 'review', 'golive', 'update', 'tracks', 'course', 'inputs'];
+const TRACK_NAMES = { product: 'Product knowledge', sales: 'Sales' };
+const POLL_MS = 5000;
 
-/** Derive the product step and stage from API data */
-function deriveProductState(product, setup, academy) {
-  if (!product) return { step: 'add', stage: 'unknown' };
-
-  // step: add, build, review, ready, live (from product.step or derived from module states)
-  // stage: reading, plan_ready, writing, done (from academy or setup)
-
-  return {
-    step: product.step || 'build',
-    stage: academy?.stage || setup?.stage || 'unknown',
-  };
+/** The one place where an item of GET /admin/products becomes what the views below read. */
+function toView(p) {
+  const { key, stage, busy, problem, detail, waiting } = p.step;
+  return { ...p, step: key, stage, busy, problem, detail, waiting, program_id: p.program?.id ?? null };
 }
 
-/** Build step tracker steps */
-function stepsFor(product, setup, academy) {
-  const { step, stage } = deriveProductState(product, setup, academy);
-
-  if (!product) return [];
-
-  const modules = setup?.modules || [];
-  const updates = product.updates || [];
-  const live = step === 'live';
-  const pending = updates.filter((u) => u.status === 'pending').length;
-  const finished = modules.filter((m) => !['planned', 'writing'].includes(m.status)).length;
-  const writing = Math.min(finished + 1, modules.length);
-  const added = product.added_at ? `Done, ${dayjs(product.added_at).format('D MMM')}` : 'Done';
-
-  const build =
-    step === 'build'
-      ? stage === 'plan_ready'
-        ? { state: 'current', note: 'Waiting for you', noteTone: 'warn' }
-        : stage === 'reading'
-          ? { state: 'current', note: 'Reading your material', noteTone: 'now' }
-          : { state: 'current', note: `Writing module ${writing} of ${modules.length}`, noteTone: 'now' }
-      : { state: 'done', note: 'Done' };
-
-  const reviewParts = setup?.reviewParts || 0;
-  const review =
-    step === 'build'
-      ? { state: 'todo', note: 'Next' }
-      : step === 'review'
-        ? { state: 'current', note: `${reviewParts} of 4 parts done`, noteTone: 'warn' }
-        : { state: 'done', note: live ? 'Done' : 'All 4 parts approved' };
-
-  const golive =
-    step === 'ready'
-      ? { state: 'current', note: 'Now', noteTone: 'now' }
-      : live
-        ? { state: 'done', note: 'Done' }
-        : { state: 'todo', note: step === 'build' ? 'Later' : 'After the review' };
-
-  const steps = [
-    { key: 'add', label: 'Add', state: 'done', note: added },
-    { key: 'build', label: 'Build', ...build },
-    { key: 'review', label: 'Review', ...review },
-    { key: 'golive', label: 'Go live', ...golive },
-  ];
-
-  if (live) {
-    steps.push({
-      key: 'update',
-      label: 'Keep up to date',
-      state: 'current',
-      icon: 'refresh',
-      note: pending ? `${pending} update${pending === 1 ? '' : 's'} to review` : 'Up to date',
-      noteTone: 'now',
-    });
+function subFor(p, view) {
+  if (view === 'update') {
+    return 'Keep the training in step with the product. Change any text yourself, or approve what the AI proposes when your website or documents change. Learners see a change only after you approve it.';
   }
-
-  return steps;
-}
-
-function PageHead({ product, step, view, setupData }) {
-  const STEP_PILL = {
-    build: ['info', 'Building'],
-    review: ['warn', 'In review'],
-    ready: ['info', 'Ready to go live'],
-    live: ['good', 'Live'],
-  };
-
-  const [tone, label] = STEP_PILL[step] || ['mist', 'Added'];
-
-  const subtext =
-    view === 'update'
-      ? 'Keep the training in step with the product. Change any text yourself, or approve what the AI proposes when your website or documents change. Learners see a change only after you approve it.'
-      : view === 'inputs'
-        ? 'Real calls, recordings and buyer questions train the AI buyers. The AI takes out the objections and good answers; you approve them.'
-      : view === 'tracks'
-        ? 'Every product has its learning tracks. Open one to see its modules; in the Sales track you can add and reorder them.'
-        : step === 'build'
-      ? setupData?.product?.website_url?.replace(/^https?:\/\//, '') || 'Documents only'
-      : step === 'review'
-        ? 'Approve a module at a time. Nothing reaches learners until you approve it.'
-        : step === 'ready'
-          ? 'Everything is approved. Check the rules, choose who learns it, and go live.'
-          : step === 'live'
-            ? `${product?.live_since ? `Live since ${dayjs(product.live_since).format('D MMM YYYY')}. ` : ''}Change the rules, or give more companies the course.`
-            : '';
-
-  const crumbs = [{ label: 'Products', to: '/admin/products' }, view === 'tracks' ? { label: product?.name, to: `/admin/products/${product?.id}` } : { label: product?.name }];
-  if (view === 'tracks') crumbs.push({ label: 'Tracks' });
+  if (view === 'golive') {
+    return p.step === 'live'
+      ? 'This course is live. Change the rules, or give more companies the course.'
+      : p.step === 'ready'
+        ? 'Everything is approved. Check the rules, choose who learns it, and go live.'
+        : 'Set the rules and choose who learns it, once the review is done.';
+  }
+  if (view === 'review') return 'Approve a module at a time. Nothing reaches learners until you approve it.';
+  if (view === 'added') return 'Where the product information comes from. Change it here; nothing reaches learners until you approve it.';
   if (view === 'inputs') {
-    crumbs[1] = { label: product?.name, to: `/admin/products/${product?.id}` };
-    crumbs.push({ label: 'Sales training' });
+    return 'Real calls, recordings and buyer questions train the AI buyers. The AI takes out the objections and good answers; you approve them.';
   }
-  return <Head crumbs={<Crumbs items={crumbs} />} title={product?.name} pill={<Pill tone={tone}>{label}</Pill>} sub={subtext} />;
+  if (view === 'tracks') return 'Every product has its learning tracks. Open one to see its modules; a Super Admin can add and reorder them.';
+  if (view === 'course') {
+    return 'Change the modules and lessons of both tracks. Nothing new reaches learners until you approve it; a live lesson changes through a draft.';
+  }
+  return p.website_url || 'Documents only';
+}
+
+function Notice({ title, children }) {
+  return (
+    <section className="tq-card" style={{ alignItems: 'flex-start' }}>
+      <h1 className="tq-h1">{title}</h1>
+      {children}
+    </section>
+  );
 }
 
 export default function ProductPage() {
   const { id: productId } = useParams();
   const [params, setParams] = useSearchParams();
-  const { user } = useAuth();
-  const [pollingInterval, setPollingInterval] = useState(null);
 
-  // Fetch product data
-  const { data: productData, isLoading: productLoading, refetch: refetchProduct } = useQuery({
+  const productQ = useQuery({
     queryKey: ['product', productId],
-    queryFn: async () => {
-      const res = await api.get(`/admin/products`);
-      const p = res.data.products.find((x) => x.id === productId);
-      // The list gives the step in words (`step`) and as a key (`stepKey`); the views read the key
-      return p ? { ...p, stepInfo: p.step, step: p.stepKey, program_id: p.program?.id || null, added_at: p.added_at || p.created_at } : p;
-    },
-    enabled: !!productId,
+    queryFn: async () => (await api.get('/admin/products')).data.products.find((p) => p.id === productId) ?? null,
+    // Follow a running build; a build that stopped or waits for you does not change by itself
+    refetchInterval: (q) => (q.state.data?.step?.busy ? POLL_MS : false),
   });
-
-  // Fetch product setup
-  const { data: setupData, isLoading: setupLoading, refetch: refetchSetup } = useQuery({
+  const product = productQ.data ? toView(productQ.data) : null;
+  const follow = product?.busy ? POLL_MS : false;
+  const setupQ = useQuery({
     queryKey: ['product-setup', productId],
-    queryFn: async () => {
-      const res = await api.get(`/admin/products/${productId}/setup`);
-      return res.data;
-    },
-    enabled: !!productId,
+    queryFn: async () => (await api.get(`/admin/products/${productId}/setup`)).data,
+    enabled: !!product,
+    refetchInterval: follow,
+  });
+  const courseQ = useQuery({
+    queryKey: ['course', productId],
+    queryFn: async () => (await api.get(`/admin/products/${productId}/course`)).data.program,
+    enabled: !!product?.program_id,
+    refetchInterval: follow,
   });
 
-  // Fetch academy data
-  const { data: academyData, isLoading: academyLoading, refetch: refetchAcademy } = useQuery({
-    queryKey: ['academy', productData?.program_id],
-    queryFn: async () => {
-      if (!productData?.program_id) return null;
-      const res = await api.get(`/admin/programs/${productData.program_id}/academy`);
-      return res.data;
-    },
-    enabled: !!productData?.program_id,
-  });
-
-  // Setup polling for academy data while building
-  useEffect(() => {
-    const { step, stage } = deriveProductState(productData, setupData, academyData);
-
-    if (step === 'build' && ['reading', 'plan_ready', 'writing'].includes(stage)) {
-      const interval = setInterval(() => {
-        refetchAcademy();
-      }, 3000);
-      setPollingInterval(interval);
-      return () => clearInterval(interval);
-    }
-
-    if (pollingInterval) {
-      clearInterval(pollingInterval);
-      setPollingInterval(null);
-    }
-
-    return () => {
-      if (pollingInterval) clearInterval(pollingInterval);
-    };
-  }, [productData, setupData, academyData, refetchAcademy, pollingInterval]);
-
-  const goTo = (key, extra = {}) => {
-    setParams({ view: key, ...extra });
-  };
-
-  if (productLoading || setupLoading) {
+  const failed = [productQ, setupQ, courseQ].find((q) => q.isError && !q.data);
+  if (failed) {
     return (
-      <div className="tq-page">
-        <div className="tq-spinner">Loading product...</div>
-      </div>
+      <Notice title="This page could not be loaded">
+        <p className="tq-lead">{errorMessage(failed.error)}</p>
+        <Button onClick={() => failed.refetch()}>Try again</Button>
+      </Notice>
+    );
+  }
+  if (productQ.isSuccess && !product) {
+    return (
+      <Notice title="This product is not here">
+        <p className="tq-lead">It may have been removed, or it belongs to another company.</p>
+        <LinkButton to="/admin/products">Back to products</LinkButton>
+      </Notice>
+    );
+  }
+  if (!product || !setupQ.data || (product.program_id && !courseQ.data)) {
+    return (
+      <p className="tq-small" role="status">
+        Loading…
+      </p>
     );
   }
 
-  if (!productData) {
-    return (
-      <div className="tq-page">
-        <section className="tq-card">
-          <h1 className="tq-h1">This product is not here</h1>
-          <p className="tq-lead">It may have been added before you started over.</p>
-          <a href="/admin/products" className="tq-link">Back to products</a>
-        </section>
-      </div>
-    );
-  }
-
-  const view = params.get('view') || DEFAULT_VIEW[productData.step] || 'build';
-  const { step, stage } = deriveProductState(productData, setupData, academyData);
-  const steps = stepsFor(productData, setupData, academyData);
+  const modules = courseQ.data?.modules || [];
+  const view = params.get('view') || DEFAULT_VIEW[product.step];
+  const trackId = params.get('track') || undefined;
+  const goTo = (key, extra = {}) => setParams({ view: key, ...extra });
+  const refetch = () => Promise.all([productQ.refetch(), setupQ.refetch(), courseQ.refetch()]);
+  const [tone, label] = STEP_PILL[product.step];
+  const inner = { tracks: `${TRACK_NAMES[trackId] ?? TRACK_NAMES.product} track`, course: 'Course', inputs: 'Sales training' }[view];
+  const crumbs = inner
+    ? [{ label: 'Products', to: '/admin/products' }, { label: product.name, to: `/admin/products/${product.id}` }, { label: inner }]
+    : [{ label: 'Products', to: '/admin/products' }, { label: product.name }];
+  // F-19: once there is a plan, the course can be opened at every step (read only while the AI works)
+  const canOpenCourse = modules.length > 0 && view !== 'course';
+  const canEditProduct = view !== 'added' && product.canEdit;
 
   return (
     <>
-      <PageHead product={productData} step={step} view={view} setupData={setupData} />
-      <StepTracker steps={steps} active={view === 'added' ? 'add' : view} onPick={(key) => goTo(key === 'add' ? 'added' : key)} />
+      <PageHead
+        crumbs={<Crumbs items={crumbs} />}
+        title={product.name}
+        pill={<Pill tone={tone}>{label}</Pill>}
+        sub={subFor(product, view)}
+        extra={
+          (canOpenCourse || canEditProduct) && (
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+              {canOpenCourse && (
+                <Button icon="pencil" onClick={() => goTo('course')}>
+                  {product.canEdit && !product.busy ? 'Edit course' : 'Open course'}
+                </Button>
+              )}
+              {canEditProduct && <Button onClick={() => goTo('added')}>Edit product</Button>}
+            </div>
+          )
+        }
+      />
+      <StepTracker steps={stepsFor(product, modules)} active={view === 'added' ? 'add' : view} onPick={(key) => goTo(key === 'add' ? 'added' : key)} />
+      {product.program_id && (
+        <TrackStrip programId={product.program_id} current={view === 'tracks' ? trackId || 'product' : view === 'inputs' ? 'sales' : undefined} />
+      )}
 
-      {productData?.program_id && <TrackStrip programId={productData.program_id} current={view === 'tracks' ? params.get('track') || 'product' : view === 'inputs' ? 'sales' : undefined} />}
-      {view === 'added' && <AddedView product={productData} />}
-      {view === 'build' && (
-        <BuildView
-          product={productData}
-          setup={setupData}
-          academy={academyData}
-          stage={stage}
-          goTo={goTo}
-          onApprove={() => refetchAcademy()}
-        />
-      )}
-      {view === 'review' && (
-        <ReviewView
-          product={productData}
-          programId={productData?.program_id}
-          refetch={() => {
-            refetchSetup();
-            refetchProduct();
-          }}
-        />
-      )}
-      {view === 'golive' && (
-        <GoLiveView
-          product={productData}
-          step={step}
-          goTo={goTo}
-          refetch={() => {
-            refetchSetup();
-            refetchProduct();
-          }}
-        />
-      )}
-      {view === 'update' && <UpdateView product={productData} setup={setupData} goTo={goTo} />}
-      {view === 'inputs' && <SalesInputView product={productData} />}
-      {view === 'tracks' && <TracksView programId={productData?.program_id} trackId={params.get('track') || undefined} goTo={goTo} />}
-      {!['added', 'build', 'review', 'golive', 'update', 'tracks', 'inputs'].includes(view) && (
+      {view === 'added' && <AddedView product={product} setup={setupQ.data} goTo={goTo} />}
+      {view === 'build' && <BuildView product={product} setup={setupQ.data} modules={modules} goTo={goTo} />}
+      {view === 'review' && <ReviewView product={product} refetch={refetch} goTo={goTo} />}
+      {view === 'golive' && <GoLiveView product={product} goTo={goTo} />}
+      {view === 'update' && <UpdateView product={product} goTo={goTo} />}
+      {view === 'tracks' && <TracksView programId={product.program_id} trackId={trackId} goTo={goTo} />}
+      {view === 'inputs' && <SalesInputView product={product} />}
+      {view === 'course' && <CourseView product={product} course={courseQ.data} refetch={refetch} />}
+      {!VIEWS.includes(view) && (
         <p className="tq-small">
-          Nothing to show here. <a href={`/admin/products/${productId}`} className="tq-link">Open the current step</a>
+          Nothing to show here. <Link to={`/admin/products/${product.id}`}>Open the current step</Link>
         </p>
       )}
     </>

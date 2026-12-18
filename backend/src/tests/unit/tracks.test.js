@@ -10,7 +10,7 @@ test('tracks (F-17): kinds product and segment are Product knowledge, skills is 
   assert.equal(trackOfKind('product'), 'product');
   assert.equal(trackOfKind('segment'), 'product');
   assert.equal(trackOfKind('skills'), 'sales');
-  assert.deepEqual(TRACKS.map((t) => t.editable), [false, true]);
+  assert.deepEqual(TRACKS.map((t) => t.editable), [true, true], 'F-19: both tracks can be edited');
 });
 
 test('tracks (F-17): a new module goes after the highest sort_order', () => {
@@ -19,12 +19,14 @@ test('tracks (F-17): a new module goes after the highest sort_order', () => {
   assert.equal(nextSortOrder([mod('x', 'skills', 9), mod('y', 'skills', 2)]), 10);
 });
 
-test('tracks (F-17): swap neighbours stay inside the Sales track', () => {
+test('tracks (F-17, F-19): swap neighbours stay inside their own track', () => {
   assert.equal(swapTarget(mods, 'd', 'up').id, 'c');
   assert.equal(swapTarget(mods, 'd', 'down').id, 'e');
   assert.equal(swapTarget(mods, 'c', 'up'), null, 'first Sales module does not swap into Product knowledge');
   assert.equal(swapTarget(mods, 'e', 'down'), null);
-  assert.equal(swapTarget(mods, 'a', 'down'), null, 'Product knowledge modules cannot be moved');
+  assert.equal(swapTarget(mods, 'a', 'down').id, 'b', 'F-19: Product knowledge modules move among themselves');
+  assert.equal(swapTarget(mods, 'b', 'down'), null, 'last Product knowledge module does not swap into Sales');
+  assert.equal(swapTarget(mods, 'a', 'up'), null);
   assert.equal(swapTarget(mods, 'zzz', 'up'), null);
 });
 

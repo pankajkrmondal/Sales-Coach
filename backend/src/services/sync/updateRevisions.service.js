@@ -181,7 +181,7 @@ export async function listProductUpdates(productId) {
   const byUpdate = new Map();
   for (const r of revisions) byUpdate.set(r.content_update_id, [...(byUpdate.get(r.content_update_id) || []), r]);
   return {
-    sources: { websitePages: sources, documents, lastRun: lastRun ? { started_at: lastRun.started_at, finished_at: lastRun.finished_at, pages_checked: lastRun.pages_checked, pages_changed: lastRun.pages_changed } : null },
+    sources: { websitePages: sources, documents, lastRun: lastRun ? { started_at: lastRun.started_at, finished_at: lastRun.finished_at, pages_checked: lastRun.pages_checked, pages_changed: lastRun.pages_changed, status: lastRun.status, error: lastRun.error } : null },
     updates: updates.map((u) => updateView(u, byUpdate.get(u.id))),
   };
 }

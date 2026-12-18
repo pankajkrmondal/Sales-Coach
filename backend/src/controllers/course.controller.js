@@ -15,6 +15,7 @@ import * as academy from '../services/course/academy.service.js';
 import { reviewModuleOutline } from '../services/course/outline.service.js';
 import { approveLesson as approveLessonService, approveOutline as approveOutlineService, publishModule as publishModuleService, approveModule as approveModuleService } from '../services/course/courseState.service.js';
 import * as tracks from '../services/course/tracks.service.js';
+import * as structure from '../services/course/structure.service.js';
 import { orgWhere, productOrgWhere } from '../services/users/policy.js';
 
 const GENERATE_JOB = { attempts: 1 }; // the gateway already retries provider errors
@@ -120,11 +121,30 @@ export const updateModule = catchAsync(async (req, res) => {
   res.json({ success: true, module: updated });
 });
 
+/** F-19: any module that is not live, while the AI is not building; a course keeps one module. */
 export const deleteModule = catchAsync(async (req, res) => {
   const module = await moduleInOrg(req.params.id, req.user);
-  if (module.status !== 'draft') throw new AppError('Only modules of a draft outline can be deleted.', 409);
-  await prisma.modules.delete({ where: { id: module.id } });
+  await structure.deleteModule({ moduleId: module.id, user: req.user });
   res.json({ success: true });
+});
+
+// ── Lesson structure (F-19) ───────────────────────────────────────────
+
+/** Adds a lesson at the end of a module that is not live. After plan approval it needs its text. */
+export const addLesson = catchAsync(async (req, res) => {
+  const module = await moduleInOrg(req.params.id, req.user);
+  const lesson = await structure.addLesson({ moduleId: module.id, user: req.user, ...req.body });
+  res.status(201).json({ success: true, lesson });
+});
+
+export const deleteLesson = catchAsync(async (req, res) => {
+  const lesson = await lessonInOrg(req.params.id, req.user);
+  res.json({ success: true, ...(await structure.deleteLesson({ lessonId: lesson.id, user: req.user })) });
+});
+
+export const moveLesson = catchAsync(async (req, res) => {
+  const lesson = await lessonInOrg(req.params.id, req.user);
+  res.json({ success: true, ...(await structure.moveLesson({ lessonId: lesson.id, direction: req.body.direction, user: req.user })) });
 });
 
 export const writeModuleLessons = catchAsync(async (req, res) => {
@@ -198,8 +218,9 @@ export const approveModule = catchAsync(async (req, res) => {
 
 // ── Lesson revisions (lessons of published modules) ───────────────────
 
-async function revisionInOrg(id, orgId) {
-  const r = await prisma.lesson_revisions.findFirst({ where: { id, lesson: { module: { organization_id: orgId } } } });
+// orgWhere: a Super Admin works on every company's courses (before F-19 this used the admin's own company)
+async function revisionInOrg(id, user) {
+  const r = await prisma.lesson_revisions.findFirst({ where: { id, lesson: { module: { ...orgWhere(user) } } } });
   if (!r) throw new AppError('Revision not found.', 404);
   return r;
 }
@@ -227,18 +248,18 @@ export const startRevision = catchAsync(async (req, res) => {
 });
 
 export const editRevision = catchAsync(async (req, res) => {
-  const r = await revisionInOrg(req.params.id, req.user.organization_id);
+  const r = await revisionInOrg(req.params.id, req.user);
   const revision = await revisions.editRevision({ revisionId: r.id, contentMd: req.body.content_md, keyPoints: req.body.key_points });
   res.json({ success: true, revision });
 });
 
 export const approveRevision = catchAsync(async (req, res) => {
-  const r = await revisionInOrg(req.params.id, req.user.organization_id);
+  const r = await revisionInOrg(req.params.id, req.user);
   res.json({ success: true, ...(await revisions.approveRevision({ revisionId: r.id, userId: req.user.id })) });
 });
 
 export const rejectRevision = catchAsync(async (req, res) => {
-  const r = await revisionInOrg(req.params.id, req.user.organization_id);
+  const r = await revisionInOrg(req.params.id, req.user);
   res.json({ success: true, revision: await revisions.rejectRevision({ revisionId: r.id, userId: req.user.id }) });
 });
 
@@ -290,15 +311,15 @@ export const approveQuestions = catchAsync(async (req, res) => {
   res.json({ success: true, ...(await pool.approvePool({ moduleId: module.id, userId: req.user.id })) });
 });
 
-async function questionInOrg(id, orgId) {
-  const q = await prisma.questions.findFirst({ where: { id, module: { organization_id: orgId } }, include: { module: true } });
+async function questionInOrg(id, user) {
+  const q = await prisma.questions.findFirst({ where: { id, module: { ...orgWhere(user) } }, include: { module: true } });
   if (!q) throw new AppError('Question not found.', 404);
   return q;
 }
 
 /** A reviewer's edit is a human check: the question becomes "checked" and can then be approved. */
 export const updateQuestion = catchAsync(async (req, res) => {
-  const q = await questionInOrg(req.params.id, req.user.organization_id);
+  const q = await questionInOrg(req.params.id, req.user);
   if (q.status === 'retired') throw new AppError('A retired question cannot be edited.', 409);
   const next = { ...q, ...req.body };
   const { kept, dropped } = pool.validateQuestions([next], {
@@ -315,7 +336,7 @@ export const updateQuestion = catchAsync(async (req, res) => {
 
 /** Approve one checked question (verified) or retire any question. */
 export const setQuestionStatus = catchAsync(async (req, res) => {
-  const q = await questionInOrg(req.params.id, req.user.organization_id);
+  const q = await questionInOrg(req.params.id, req.user);
   const { status } = req.body;
   if (status === 'verified' && q.status !== 'checked') throw new AppError('Only a checked question can be approved. Edit a flagged one first.', 409);
   if (status === 'verified' && q.module.status !== 'published' && !(await pool.programAllowsEarlyQuestions(q.module.program_id))) {
@@ -357,16 +378,17 @@ export const listTracks = catchAsync(async (req, res) => {
   res.json({ success: true, tracks: await tracks.listTracks(program.id) });
 });
 
-/** Adds a draft Sales module at the end; how "ai" also queues the draft job (202 with jobId). */
+/** Adds a draft module at the end of a track; how "ai" (Sales only) also queues the draft job (202 with jobId). */
 export const addTrackModule = catchAsync(async (req, res) => {
   const program = await programInOrg(req.params.programId, req.user);
-  const { title, how, brief } = req.body;
+  const { title, how, brief, kind } = req.body;
   const { module, jobId } = await tracks.addModule({
     program,
     user: req.user,
     title,
     how,
     brief,
+    kind,
     enqueueDraft: (moduleId) => enqueue(QUEUES.GENERATE, 'module-draft', { moduleId, userId: req.user.id }, GENERATE_JOB),
   });
   res.status(jobId ? 202 : 201).json({ success: true, module, jobId });

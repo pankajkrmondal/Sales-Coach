@@ -1,5 +1,4 @@
 import { chromium } from '@playwright/test';
-import authSetup from './auth.setup.js';
 
 /**
  * Global setup for all tests:
@@ -27,5 +26,9 @@ export default async function globalSetup(config) {
 
   // Step 2: Authenticate each role (creates .auth/<role>.json files)
   // E2E_STUBBED=1: a run of stubbed specs only (no API), so there is nothing to sign in to
-  if (process.env.E2E_STUBBED !== '1') await authSetup();
+  if (process.env.E2E_STUBBED !== '1') {
+    // Loaded here: it stops without .env.e2e, which a stubbed run does not need
+    const { default: authSetup } = await import('./auth.setup.js');
+    await authSetup();
+  }
 }

@@ -5,6 +5,280 @@ Phase 1 covers three roles: Super Admin, Company Admin and User (learner). Every
 
 ---
 
+## 18 Dec 2026 · F-19 step 7, close: F-19 is done
+
+**Why:** last step of the approved F-19 plan.
+
+**What changed (docs only)**
+- `super-admin/FEATURES.md`: F-19 is **Done** (18 Dec), with the test totals.
+- `super-admin/README.md`: new heads-up entry for F-19 (new lesson routes, Product knowledge add and move, `questionInOrg` / `revisionInOrg` fix, moved-website pairing, `deleteModule` rule). Its "Told" line is blank.
+- `super-admin/features/F-19-edit-course.md`: status Done, row 7 Done.
+
+**Open:** tell Rohit that adding a module at the end of a live course now also covers Product knowledge. Nothing is committed.
+
+**Tested:** no code changed. Totals from steps 5 and 6: unit 189 of 189; stubbed 109 tests; live 10 of 10.
+
+**Commit:** not committed.
+
+---
+
+## 18 Dec 2026 · F-19 step 6, live run in E2E Test Co (no AI)
+
+**Why:** step 6 of the approved F-19 plan: check Edit course against the real API and database, which the stubbed specs cannot do.
+
+**Plan and progress**
+
+| # | Step | Status |
+|---|---|---|
+| 1 | `backend/scripts/e2e-f19-fixture.mjs` (`create` / `remove`, npm script `e2e:f19-fixture`): one throw-away product "F19 Live Run" in E2E Test Co, written straight to the database (no AI, no queue): a Sales program with a live module (2 approved lessons, 2 verified questions) and a module with its plan approved (3 draft lessons, 2 questions). The program does not set `questions_before_live`, so Approve plan cannot start the AI. `remove` deletes only that product, found by its slug inside E2E Test Co | Done |
+| 2 | `frontend/e2e/F-19-edit-course-live.spec.js`, project `f19-live` (E2E Super Admin, one worker). It creates the product before the run and removes it after, even when a test fails | Done |
+| 3 | Run it against the running API and the shared staging database | Done |
+| 4 | Check the product is gone and nothing else changed | Done |
+
+**What the 10 tests cover (real API, real database)**
+- The course opens with both modules and their lessons; no console errors.
+- Module edit (title, objectives): saved, read back from the API.
+- Lesson edit, Save, Approve lesson: status `approved`, text stored.
+- Add a lesson with its text, move it, delete it: order read back from the API after each step.
+- Live module: no Delete or Add buttons; the API refuses lesson add, delete and move with 409; the lessons are unchanged.
+- Live lesson: Start a draft, Save draft (learners still see the old text), Approve draft, Put it live (text replaced).
+- Question in a module that is not live: edit and Save, no Approve button, stored.
+- Question in the live module: edit, Save (leaves the quiz), Approve question (back in the quiz).
+- Add a Product knowledge module by hand, Approve plan: module `outline_approved`, no academy run queued. Then delete it; the live module cannot be deleted.
+
+**Tested:** the 10 tests passed on 2 runs in a row (last run 2.4 min). After the run: 0 `f19-live-run` products; E2E Test Co has only its original `e2e-test-product`.
+
+**Found along the way (test errors, not app bugs):** the course API returns `{ program: { modules } }`; adding a lesson needs at least 20 characters of text; a question in a module that is not live has no Approve (the app already says so).
+
+**Not covered live, as planned:** the moved website (unit tests only), objections and AI buyers (no sample data without AI, covered by the stubbed spec), and anything that calls the AI.
+
+**Other changes:** `playwright.config.js`: `f19-stubbed` now matches only `F-19-edit-course.spec.js`, so it does not pick up the live spec.
+
+**Commit:** not committed.
+
+---
+
+## 18 Dec 2026 · New passwords for the four E2E test accounts (for F-19 step 6)
+
+**Why:** F-19 step 6, the live run, needs `frontend/.env.e2e`. The F-01 seed kept the E2E passwords out of every file, and the database holds only hashes, so the passwords could not be found. The seed's `seed` command leaves existing users unchanged, so running it again cannot set new ones. Harish chose new passwords (18 Dec).
+
+**Plan and progress**
+
+| # | Step | Status |
+|---|---|---|
+| 1 | `backend/scripts/e2e-seed.mjs`: new `reset-passwords` command. It changes only `password_hash` (and clears `must_change_password`) of the 4 `@e2e-test.com` users, and refuses a user outside E2E Test Co. It loads `backend/.env.<NODE_ENV>` like the app. npm script `e2e:reset-passwords` | Done |
+| 2 | Generate 4 random passwords into `frontend/.env.e2e` (git-ignored), never printed. `E2E_BASE_URL` set to Vite's port 5174 | Done |
+| 3 | Run it against the shared staging database (4 rows) | Done |
+| 4 | Check: each of the 4 accounts signs in through the API | Done |
+
+**What changed**
+- `backend/scripts/e2e-seed.mjs`:
+  - `reset-passwords` checks all 4 users first, then updates them in one transaction. Passwords must be at least 12 characters.
+  - The script now loads `backend/.env.<NODE_ENV>` (development by default) and `.env`, as `src/config/index.js` does. This also applies to `seed` and `clean`, which before needed `SC_DATABASE_URL` set by hand.
+- `backend/package.json`: `e2e:reset-passwords`.
+- `frontend/.env.e2e` (git-ignored, not in the repo): 4 new 24-character random passwords, and `E2E_BASE_URL=http://localhost:5174`.
+
+**How to run it again:** from `backend/`, load the passwords, then reset: `set -a; . ../frontend/.env.e2e; set +a; npm run e2e:reset-passwords`.
+
+**Tested**
+- On the shared staging database: 4 users changed (super_admin, company_admin, 2 learners, all active). The first attempt stopped before writing anything, because the transaction was given plain promises. That is fixed.
+- `POST /api/auth/login` through Vite: all 4 return 200 with a token and the right role, and none has to change its password.
+- Playwright global setup signed in all 4 roles and saved `e2e/.auth/<role>.json` (git-ignored).
+- **Found, not fixed:** `F-01-auth.spec.js` does not pass, for reasons unrelated to the passwords.
+  - It imports `test` from `@playwright/test`, not `./fixtures.js`, so `consoleErrors` is `undefined`.
+  - Each of the 4 role projects runs all 4 role tests, so 3 of the 4 tests in each project run as the wrong role.
+  - Where the role matches, the redirect to `/admin` or `/learn` passes.
+
+**Commit:** not committed.
+
+---
+
+## 18 Dec 2026 · F-19 step 5, full checks (and step 4, moved website, logged)
+
+**Why:** step 5 of the approved F-19 plan: check steps 1 to 4 together before the live run. Step 4 was finished in the F-19 progress table but had no entry here.
+
+**Step 4 in short** (details in [super-admin/features/F-19-edit-course.md](super-admin/features/F-19-edit-course.md), row 4)
+- New `backend/src/services/sync/pageMoves.js` and `pageMoves.service.js`. Old and new pages are paired by path, or else by identical text. A paired page gets its new address in one transaction, wherever the address is stored.
+- `websiteSync.service.js` renames a page only after the new one has been read. `POST .../sync` takes `moved_from`.
+- `ProductForm.jsx` asks "The same website at a new address" or "A different website" when the website changes and a course exists.
+
+**What changed in step 5**
+- `frontend/e2e/F-19-edit-course.spec.js`: 3 tests now wait for the "Leave without saving?" question to close after "Keep editing". No app change.
+
+**Tested**
+- Backend unit tests: 189 of 189.
+- Production and staging builds pass. The production build has no prototype chunk.
+- Stubbed smoke, F-04, F-05, F-14 to F-19 (109 tests, 3 workers):
+  - First run: 108 of 109. The failing test changed the module again while the first question was still fading out, so two buttons matched. That is a test fault; one change opens one question. It is fixed in the spec, and the 3 tests passed 9 of 9 over 3 repeats.
+  - Second run: 107 of 109, slower (7.3 min against 4.0). The 2 timeouts passed 6 of 6 alone.
+- Screens of the F-19 pages at 1440 and 390 px: no sideways scroll, checked by eye.
+- Not run: step 6, the live run. There is no `frontend/.env.e2e`.
+
+**Commit:** not committed. The merge is still staged on its own; 3d, step 4 and this spec change are unstaged.
+
+---
+
+## 18 Dec 2026 · Phase 1 resumed: F-19 step 3d, Edit links from Review and Build
+
+**Why:** step 3d of the approved F-19 plan. Review could only reword a flagged question's text, and the Build plan window could only approve the plan.
+
+**Plan** (step-by-step progress in [super-admin/features/F-19-edit-course.md](super-admin/features/F-19-edit-course.md), row 3d)
+- Review: the course editors open inline. Edit module, Fix (now the full question editor), Edit on lessons, shown questions, objections and AI buyers.
+- Build: "Edit the plan" in the plan window opens Edit course, where the existing "Approve plan" band approves it.
+- No backend change.
+
+**Git:** the merge of `origin/project-staging` is still uncommitted (Harish's decision, 18 Dec). 3d changes are left unstaged, so a plain `git commit` later records the merge alone.
+
+**What changed** (`frontend/src/pages/admin2/product/`)
+- New `course/useEditing.js`: the Course view's editing state, unsaved-changes guard and leave-page warning, now shared with Review. The Course view behaves as before.
+- `ReviewView.jsx`:
+  - Edit module.
+  - Fix opens the full question editor inline; the stem-only "Fix the question" window is gone. A fixed question stays under "Needs a look" until it is approved or closed.
+  - Edit on the shown questions, the lessons (a live lesson changes through a draft), objections and AI buyers.
+  - Changing the module or the checklist part asks first when something is not saved.
+  - No Fix or Edit when the product is read only.
+  - "See every question in Edit course" under "Showing 5 of N".
+- `course/QuestionEditor.jsx`: optional `savedText`. Review says "Saved. It is approved with the module."
+- `BuildView.jsx`: "Edit the plan" in the course plan window opens Edit course, where "Approve plan" approves it.
+
+**Tested**
+- Stubbed F-19: 8 new tests. The F-06 live spec's Fix check now expects the inline editor.
+- Backend unit tests: 189 of 189. Production and staging builds passed.
+- Stubbed F-04, F-05, F-14 to F-17 and F-19: 96 of 96 with 3 workers. With 6 workers, 5 tests did not pass under load (timeouts, one trace-file error); each passed on rerun.
+- Screens of Review with Fix and a lesson editor open, at 1440 and 390 px: no sideways scroll.
+- Not yet checked with real data.
+
+**Note:** F-19 step 4 (moved website) was being worked on in the same working tree at the same time. Its files are not part of this entry.
+
+**Commit:** not committed. The 3d files are unstaged; the merge is still staged on its own.
+
+---
+
+## 18 Dec 2026 · Phase 1 paused: merging origin/project-staging (other developer's work)
+
+**Why:** the other developer pushed new work to `origin/project-staging` (head `dc3e661`). Merging it comes before Phase 1.
+
+**Plan**
+1. Commit all Phase 1 work in progress (F-19, F-20, structure service, CourseView and others) on `harish-project-staging-v3` as a local WIP checkpoint. Not pushed.
+2. Fetch and merge `origin/project-staging` into `harish-project-staging-v3`.
+3. Stop at every conflict. Harish decides per hunk: mine, his or both. Nothing is resolved without that decision.
+4. Run backend unit tests, the frontend build and the stubbed e2e specs. Commit the merge only after approval.
+5. Then resume Phase 1 on the merged branch.
+
+**Progress**
+- WIP checkpoint: `0bf376d` (local only). Fetched; local `project-staging` fast-forwarded to `dc3e661`.
+- Incoming (`dc3e661`, roguptaaapna): learner Sales training stage, admin Sales training input (`SalesInputView`, API keys), admin Tracks page, `schema.prisma` +77 lines with no migration file.
+- The backend merged by itself. `productStatus` still gives `step`, `stage` and `updates`, which his new product-list fields read.
+- Conflicts and Harish's decisions:
+  - `tq/ui.jsx`: mine. His `Dot` and `StepTracker` are identical to mine.
+  - `ProductPage.css`: mine. Each class he kept is in `tq.css`, in mine, or unused.
+  - `ProductPage.jsx`: mine, plus his Sales training view (`?view=inputs`), a track strip always shown with `current`, and `goTo` passed to Tracks.
+  - `TracksView.jsx`: both. His layout, stage chips, "What learners see", Quiz and Action columns, and the Beta "Add a track". My editing on both tracks. "Edit text" opens Edit course. Removed the duplicate `IconTile` import and `TRACK_LOOK`.
+  - `UpdateView.jsx`: both, with his inline editor. My layout, confirm before Approve all, and "Up to date". His Check the website now, direct upload, inline "Change text yourself", Sales training card, and lesson edits in Proposed updates with the edit modal.
+- F-17 spec updated to his move-button labels ("Move module N, title, up"), as Harish decided.
+- Tested: frontend build passed. Backend unit tests: 181 of 181 passed. Stubbed e2e specs F-04, F-05 and F-14 to F-19: 84 of 84 passed.
+- Database: `.env.development` points at the shared `salescoach_staging` database, so no `db:push` was run. A read-only `prisma migrate diff` found nothing to change: his tables are already there.
+- `prisma generate` was not run: a running Node process (the backend server) locks the query engine. To do: stop the server, then run `npm run prisma:generate`.
+- Not committed yet: Harish reviews it first.
+
+---
+
+## 17 Dec 2026 · Review, Go live and Keep up to date in the prototype's look (F-20)
+
+The plan and progress are in [super-admin/features/F-20-match-prototype-review-golive-update.md](super-admin/features/F-20-match-prototype-review-golive-update.md). Frontend only; no API changes.
+
+**What changed** (`frontend/src/pages/admin2/product/`)
+- **Review:** uses the shared Pill, Button, TextLink, Bar and Avatar instead of its own copies. Adds the check icon, "Approve module N and make it live" on a live product, the "Go to Go live" and "See the build" bands, and the course plan grouped by track.
+- **Go live and RulesPreview:** the card head with the award tile and "Super Admin only", an icon tile per stage, the "Optional" pill, and the "Preview" card with icon tiles and the info box. "Who learns it" has a sub line and text links. Still 3 stages.
+- **Keep up to date:** sources and "Change text yourself" (opens Edit course) side by side. One card of proposed updates, each a compact row:
+  - The change is shown side by side: the page before and now.
+  - Reject and Approve are on the right.
+  - The AI tools open from "Rewrite with the AI".
+  - "Approve all" asks first.
+  - "Decided" shows once something is decided.
+
+**Tested:** frontend build passed. Stubbed specs F-04, F-05, F-14 to F-17 and F-19: 76 of 76 passed, with F-16 updated for the new wording. Screenshots compared with the prototype. Not yet checked with real data.
+
+**Commit:** not committed.
+
+---
+
+## 17 Dec 2026 · Real Super Admin closer to the prototype: Products table, base look, track strip
+
+**Why**
+- One product with a very long website address made the Product column take most of the table, so Step, Waiting for, Companies and Added wrapped one word per line.
+- A side-by-side Playwright check of the prototype and the real admin found the real admin lacked the prototype's `tq-app` wrapper. Rows were taller (line height 1.5715, not normal), links were neither violet nor underlined, and the lavender glow was missing.
+
+**What changed**
+- `pages/admin2/Products.jsx`: the website shows only its domain ("httpbin.org"), cut off with "…" past 280px, with the full address in the tooltip. Step and Waiting for have a minimum width. The step pill, company tags and Added no longer wrap.
+- `pages/admin2/AdminGate.jsx`: `<AntApp className="tq-app">`, as in PrototypeApp.
+- `pages/admin2/product/TracksView.jsx` (TrackStrip): each track has its icon tile and its name over its summary, as in the prototype.
+
+**Tested:** screenshots of 9 pages, prototype next to the real admin (stubbed API). Stubbed specs F-04, F-05, F-14, F-15, F-16, F-17 and F-19: 76 of 76 passed. Not yet checked by eye with the real data.
+
+**Commit:** not committed.
+
+---
+
+## 17 Dec 2026 · Add page like the Open page, and full course editing (F-19), in progress
+
+The plan is approved. The plan and step-by-step progress are in [super-admin/features/F-19-edit-course.md](super-admin/features/F-19-edit-course.md).
+
+**What it will change**
+- **Add a product** gets the product page's header and step bar.
+- **Open** gets "Edit course": modules, lessons, quiz, objections and AI buyers, including adding, deleting and reordering modules and lessons.
+- **Live courses:** new lesson text waits as a draft until approved. Live modules and their lessons cannot be deleted or moved.
+- **A website that moves** to a new address keeps its lessons linked to the right pages.
+
+**So far (17 Dec):** steps 1, 2, 3a and 3b done: the Add page, the backend for lesson add, delete and move (unit tests 176 of 176), the Course view for modules and lessons, and each module's quiz (edit every field, add by hand, approve, retire, re-check). Stubbed F-19 spec 25 of 25. Objections and AI buyers, the moved website, and the live run are still to do.
+
+**18 Dec:** step 4 (moved website) done: when a product with a course gets a new website address, Edit product asks whether it is the same website. If so, the nightly check renames pages that only moved (by path, else by identical text) everywhere their address is stored, so lessons keep their sources and unchanged pages need no approval. A check that cannot read the new address changes nothing and Keep up to date shows why. Unit tests 189 of 189; stubbed F-04/F-05 34 of 34; both builds OK. Details in the F-19 doc. Not committed.
+
+**Commit:** not committed.
+
+---
+
+## 17 Dec 2026 · Add a product works in the real Super Admin, in the prototype's look (Phase 1)
+
+The plan and its five phases are in [super-admin/PLAN-prototype-screens-and-core.md](super-admin/PLAN-prototype-screens-and-core.md). The database and the AI prompts are unchanged.
+
+**Why**
+- Add a product could not be submitted: "Pages to leave out" was sent in a form the API refuses, pasted text was sent without its format, and the second build call was always refused because the first was still running.
+- The product page did not read the API's real answers, so it showed no progress and no plan to approve. The tests used a made-up API, and the F-04 to F-12 specs were in no Playwright project, so they never ran.
+
+**What changed**
+- **Products, Add a product, the product page, Added and Build** are copied from the prototype and read the real API. Both tracks (Product knowledge and Sales) are always included, and the product goes to the admin's own company.
+- **Edit product** (the Add step of a product, or the new button at the top of its page) is the same form as Add a product, filled in (`product/ProductForm.jsx`). Before, it was a read-only list that looked different.
+  - Documents can be replaced or removed, with Undo until you save. The form is read-only while the AI is working.
+  - No course yet: changed sources are read again. With a course: a new website or a replaced document is checked, and what changed waits in Keep up to date.
+  - Server: when the website is corrected before there is a course, the old website's pages are deleted, so they cannot get into the plan.
+- **A stopped build says why and has Try again.** Before, it looked as if it was still running.
+- **Product steps (backend):** a product stays on Build until its plan is ready and its lessons are written. A product with every module approved is "Go live"; it is "Live" only once it is published.
+- **Activity log:** a failed write is logged on the server and no longer fails the action.
+- **Shared look:** `frontend/src/tq/` now has the prototype's styles, parts and icons. `AddProduct.css` and `Products.css` are gone, and `ProductPage.css` keeps only what Review, Go live, Updates, Tracks and the activity log still use. On a phone, wide tables scroll inside their card.
+
+**Different from the prototype**
+- No tracks library, other tracks or "Ask a colleague" (no backend). The last column of the list is "Added", not "Last change".
+- Objections and AI buyers say "None yet": new products do not get them until Phase 2.
+
+**Tests**
+- Backend unit tests: 168 of 168. New: `productStatus.test.js`.
+- Playwright on a stubbed API: 63 of 63 (F-04, F-05, F-14 to F-18, smoke). The stubs of F-04, F-05 and F-14 to F-17 now use the real shapes (`e2e/adminStub.js`). With `E2E_STUBBED=1`, `.env.e2e` is no longer needed.
+- Live, in E2E Test Co on the shared database: 14 of 14. Add with a website, a document and pages to leave out, read them, stop at the credit limit, Try again, approve a sample plan, move to Review. The test product was deleted.
+- Live, editing: 10 of 10. Rename, correct the website, replace the document, read again; only the new material is left. Test product deleted.
+- Production and staging builds pass. The prototype is not in the production build.
+
+**Not tested**
+- Editing the sources of a product that already has a course, against the real API: the check uses AI credit. Covered by the stubbed specs only.
+- The AI writing a plan, lessons or quizzes: parked until there is OpenRouter credit ($5.21 left on 17 Dec; the app keeps $10 in reserve).
+- The "plan ready" emails (the Microsoft secret expired on 16 Dec), and the F-01, F-02 and F-06 to F-12 specs.
+
+**Next:** Phase 2, Review, with default objections and AI buyers for new products.
+
+**Commit:** not committed.
+
+---
+
 ## 17 Dec 2026 · Sales training in the prototype, learner side (Step 2, second part), waiting for review
 
 The 11 design images were approved, and the screens now work in the prototype (`frontend/src/prototype/`), with example data. No change to the real app, the API or the database.

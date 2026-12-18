@@ -1,89 +1,145 @@
-import api from './api.js';
+import api, { errorMessage } from './api.js';
 
-function errorMessage(error) {
-  if (error.response?.data?.message) return error.response.data.message;
-  if (error.message) return error.message;
-  return 'Unknown error';
+/** The address the server gives a new product when no sitemap is typed. It has to follow the website when that changes. */
+export const defaultSitemap = (website) => (website ? `${new URL(website).origin}/sitemap.xml` : null);
+
+async function upload(productId, file, fields = {}) {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) form.append(k, v);
+  form.append('file', file);
+  await api.post(`/admin/products/${productId}/documents`, form, { timeout: 180_000 });
 }
 
 /**
- * Add a product: create it, upload documents, add text sources, start ingest, create learning.
- * Reused by old and new admin screens.
+ * Add a product: save it, upload its documents and pasted text, then start the build.
+ * One build call is enough: /learning reads the sources first and then writes the course plan.
+ * A separate "read" call would make the server refuse it, because a step is already running.
  *
- * @param {Object} payload - { name, website_url, sitemap_url, exclude_paths, documents[], texts[], organizationIds[] }
- * @param {Object} options - { onProgress(stage, current, total), signal }
- * @returns {Promise<{ product, problems[] }>}
+ * @param {Object} payload - { name, website_url, sitemap_url, exclude_paths[], documents[], texts[{title, content}] }
+ * @param {Object} options - { productId (a product saved by an earlier try), onProgress(text) }
+ * @returns {Promise<{ product, problems: string[], hasSources: boolean }>} hasSources false: nothing the AI can read got in
  */
-export async function addProduct(payload, options = {}) {
-  const { onProgress, signal } = options;
-  const progress = onProgress || (() => {});
+export async function addProduct(payload, { productId, onProgress = () => {} } = {}) {
+  const { documents = [], texts = [] } = payload;
+  const body = {
+    name: payload.name,
+    website_url: payload.website_url || null,
+    sitemap_url: payload.sitemap_url || (productId ? defaultSitemap(payload.website_url) : null),
+    // The API takes a list, or nothing at all
+    ...(payload.exclude_paths?.length ? { exclude_paths: payload.exclude_paths } : {}),
+  };
 
-  try {
-    // 1. Create product
-    progress('Adding the product', 0, 0);
-    const { data: productData } = await api.post('/admin/products', {
-      name: payload.name,
-      description: payload.description,
-      website_url: payload.website_url,
-      sitemap_url: payload.sitemap_url,
-      exclude_paths: payload.exclude_paths,
-      ...(payload.organizationIds?.length ? { organizationIds: payload.organizationIds } : {}),
-    }, { signal });
+  onProgress('Saving the product');
+  const { data } = productId
+    ? await api.patch(`/admin/products/${productId}`, body)
+    : await api.post('/admin/products', body);
+  const { product } = data;
 
-    const product = productData.product;
-    const problems = [];
-
-    // 2. Upload documents
-    const documents = payload.documents || [];
-    for (let i = 0; i < documents.length; i += 1) {
-      const doc = documents[i];
-      progress(`Uploading ${doc.name}`, i + 1, documents.length);
-      const formData = new FormData();
-      formData.append('file', doc);
-      formData.append('deferIndex', '1');
-      try {
-        await api.post(`/admin/products/${product.id}/documents`, formData, { timeout: 180_000, signal });
-      } catch (err) {
-        problems.push(`${doc.name}: ${errorMessage(err)}`);
-      }
-    }
-
-    // 3. Add text sources
-    const texts = payload.texts || [];
-    for (let i = 0; i < texts.length; i += 1) {
-      const text = texts[i];
-      progress(`Adding ${text.title || 'pasted text'}`, i + 1, texts.length);
-      try {
-        await api.post(`/admin/products/${product.id}/text-sources`, {
-          ...text,
-          deferIndex: true,
-        }, { signal });
-      } catch (err) {
-        problems.push(`${text.title || 'Pasted text'}: ${errorMessage(err)}`);
-      }
-    }
-
-    // 4. Start ingest if any sources
-    const hasSources = payload.website_url || documents.length > problems.filter((p) => p.includes('Uploading')).length || texts.length;
-    if (hasSources) {
-      progress("Starting 'Read website and documents'", 0, 0);
-      try {
-        await api.post(`/admin/products/${product.id}/onboarding/ingest`, {}, { signal });
-      } catch (err) {
-        problems.push(`Read website and documents: ${errorMessage(err)}`);
-      }
-    }
-
-    // 5. Create learning (program)
-    progress('Creating learning program', 0, 0);
+  const problems = [];
+  let accepted = 0;
+  for (const [i, doc] of documents.entries()) {
+    onProgress(`Uploading ${doc.name} (${i + 1} of ${documents.length})`);
     try {
-      await api.post(`/admin/products/${product.id}/learning`, {}, { signal });
+      await upload(product.id, doc, { deferIndex: '1' });
+      accepted += 1;
     } catch (err) {
-      problems.push(`Create learning program: ${errorMessage(err)}`);
+      problems.push(`${doc.name}: ${errorMessage(err)}`);
     }
-
-    return { product, problems };
-  } catch (err) {
-    throw err;
   }
+  for (const text of texts) {
+    onProgress('Saving the pasted text');
+    try {
+      await api.post(`/admin/products/${product.id}/text-sources`, { format: 'text', ...text, deferIndex: true });
+      accepted += 1;
+    } catch (err) {
+      problems.push(`${text.title}: ${errorMessage(err)}`);
+    }
+  }
+
+  const hasSources = Boolean(body.website_url || body.sitemap_url || accepted);
+  if (hasSources) {
+    onProgress('Starting the build');
+    try {
+      await api.post(`/admin/products/${product.id}/learning`, {});
+    } catch (err) {
+      problems.push(`The build did not start: ${errorMessage(err)}`);
+    }
+  }
+  return { product, problems, hasSources };
+}
+
+/**
+ * Saves changes to a product that exists. What happens to changed sources depends on the course:
+ * - no course yet: everything is read again, so the plan is written from the new material;
+ * - a course exists: a new website address or a replaced document goes through the normal check, and what
+ *   changed waits for approval under Keep up to date. Lessons never change by themselves.
+ *
+ * @param {Object} product - { id, name, website_url, sitemap_url, exclude_paths[] } as saved now
+ * @param {Object} values - from ProductForm
+ * @returns {Promise<{ problems: string[], reading: boolean, checking: boolean }>}
+ */
+export async function saveProduct(product, values, { hasCourse, onProgress = () => {} }) {
+  const site = values.website_url || null;
+  // Left blank, the sitemap keeps following the website; one that was filled in by the server is not a change
+  const auto = defaultSitemap(site);
+  const keepsAuto = site === product.website_url && (!product.sitemap_url || product.sitemap_url === auto);
+  const body = {
+    name: values.name,
+    website_url: site,
+    sitemap_url: values.sitemap_url || (keepsAuto ? product.sitemap_url : auto),
+    exclude_paths: values.exclude_paths,
+  };
+  const same = (k) => JSON.stringify(body[k] ?? null) === JSON.stringify(product[k] ?? null);
+  const websiteChanged = !['website_url', 'sitemap_url', 'exclude_paths'].every(same);
+
+  onProgress('Saving the product');
+  if (websiteChanged || !same('name')) await api.patch(`/admin/products/${product.id}`, body);
+
+  const problems = [];
+  let documentsChanged = 0;
+  const attempt = async (label, progress, run) => {
+    onProgress(progress);
+    try {
+      await run();
+      documentsChanged += 1;
+    } catch (err) {
+      problems.push(`${label}: ${errorMessage(err)}`);
+    }
+  };
+  const path = `/admin/products/${product.id}`;
+  // Without a course, one read at the end indexes everything
+  const defer = hasCourse ? {} : { deferIndex: '1' };
+  for (const { id, file } of values.replace) {
+    await attempt(file.name, `Uploading ${file.name}`, async () => {
+      if (hasCourse) await upload(product.id, file, { replaceId: id });
+      else {
+        await upload(product.id, file, defer);
+        await api.delete(`/admin/documents/${id}`);
+      }
+    });
+  }
+  for (const file of values.documents) await attempt(file.name, `Uploading ${file.name}`, () => upload(product.id, file, defer));
+  for (const text of values.texts) {
+    await attempt(text.title, 'Saving the pasted text', () => api.post(`${path}/text-sources`, { format: 'text', ...text, deferIndex: !hasCourse }));
+  }
+  for (const id of values.remove) await attempt('A document', 'Removing a document', () => api.delete(`/admin/documents/${id}`));
+
+  const result = { problems, reading: false, checking: false };
+  const read = async (url, flag, payload = {}) => {
+    onProgress('Starting to read');
+    try {
+      await api.post(url, payload);
+      result[flag] = true;
+    } catch (err) {
+      problems.push(`Saved, but the new material was not read: ${errorMessage(err)}`);
+    }
+  };
+  if (!hasCourse && (websiteChanged || documentsChanged)) await read(`${path}/onboarding/ingest`, 'reading');
+  if (hasCourse && websiteChanged && (body.website_url || body.sitemap_url)) {
+    // The same website at a new address: the check renames its pages instead of adding them again (F-19 step 4)
+    const moved = values.website_move === 'same' && product.website_url && body.website_url && body.website_url !== product.website_url;
+    await read(`${path}/sync`, 'checking', moved ? { moved_from: product.website_url } : {});
+    result.moved = Boolean(moved && result.checking);
+  }
+  return result;
 }

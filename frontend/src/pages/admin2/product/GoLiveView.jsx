@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import { App } from 'antd';
 import api from '../../../services/api.js';
-import { Band, Button, Card, Field, LinkButton, Switch } from '../../../tq/ui.jsx';
+import { Band, Button, Card, CardHead, IconTile, LinkButton, Pill, Switch, TextLink } from '../../../tq/ui.jsx';
+import Icon from '../../../tq/icons.jsx';
 import RulesPreview from './RulesPreview.jsx';
 
 const WHOLE = /^\d+$/;
@@ -42,26 +44,50 @@ function validate(f) {
   return e;
 }
 
-function Stage({ label, children }) {
+/** A stage's group of rules: the stage tile and its name as the legend (prototype StageFields). */
+function Stage({ icon, tone, label, children }) {
   return (
     <fieldset className="tq-fieldset">
-      <legend><span className="tq-label-caps">{label}</span></legend>
+      <legend>
+        <IconTile icon={icon} tone={tone} size={28} iconSize={13} />
+        <span className="tq-label-caps">{label}</span>
+      </legend>
       {children}
     </fieldset>
   );
 }
 
-function Unit({ children, unit }) {
+/** One rule: label (with an "Optional" pill), the input with its unit, one line of help, an error (prototype RuleField). */
+function RuleField({ id, label, optional, unit, help, error, children }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-      {children}
-      {unit && <span style={{ fontSize: 14, color: '#5B5773' }}>{unit}</span>}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <label htmlFor={id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 600, color: '#120E35' }}>
+        {label}
+        {optional && <span className="tq-pill locked">Optional</span>}
+      </label>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        {children}
+        {unit && <span style={{ fontSize: 14, color: '#5B5773' }}>{unit}</span>}
+      </div>
+      {help && (
+        <p id={`${id}-help`} style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: '#5B5773' }}>
+          {help}
+        </p>
+      )}
+      {error && (
+        <p className="tq-error" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
 
+const helpText = { margin: 0, fontSize: 13, lineHeight: 1.5, color: '#5B5773' };
+
 export default function GoLiveView({ product, goTo }) {
   const { message, modal } = App.useApp();
+  const navigate = useNavigate();
   const qc = useQueryClient();
   const productId = product.id;
 
@@ -207,68 +233,77 @@ export default function GoLiveView({ product, goTo }) {
     <>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 28, alignItems: 'flex-start' }}>
         <form className="tq-card" style={{ flex: '3 1 560px', padding: '28px 32px', gap: 22 }} aria-labelledby="rules-h" onSubmit={save} noValidate>
-          <h2 id="rules-h" className="tq-h2">Certification rules</h2>
-          <p className="tq-sub">Applies to every learner on this product. Only a Super Admin can change it.</p>
+          <CardHead
+            icon="award"
+            tone="cert"
+            title="Certification rules"
+            sub="Applies to every learner on this product"
+            id="rules-h"
+            extra={<Pill>Super Admin only</Pill>}
+          />
 
-          <Stage label="Stage 1 · Learning">
-            <Field label="Quiz pass mark" htmlFor="f-pass" help="Fixed for now: it can be changed once the learner screens read it from the course.">
-              <Unit unit="%">
-                <select id="f-pass" className="tq-select w120" value={form.passMark} disabled aria-describedby="f-pass-help">
-                  {[60, 80, 100].map((n) => <option key={n} value={n}>{n}</option>)}
-                </select>
-              </Unit>
-            </Field>
+          <Stage icon="learn" tone="learn" label="Stage 1 · Learning">
+            <RuleField id="f-pass" label="Quiz pass mark" unit="%" help="Fixed for now: it can be changed once the learner screens read it from the course.">
+              <input id="f-pass" className="tq-input w120" value={form.passMark} disabled readOnly aria-describedby="f-pass-help" />
+            </RuleField>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16 }}>
               <span style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span id="f-order" style={{ fontSize: 14, fontWeight: 600 }}>Modules open in order</span>
+                <span id="f-order" style={{ fontSize: 14, fontWeight: 600, color: '#120E35' }}>Modules open in order</span>
                 <span style={{ fontSize: 13, color: '#5B5773' }}>Each module opens when the one before it is finished.</span>
               </span>
               <Switch checked={form.inOrder} onChange={set('inOrder')} labelledBy="f-order" />
             </div>
           </Stage>
 
-          <Stage label="Stage 2 · Practise">
-            <Field label="Readiness needed" htmlFor="f-ready" help="Practise is finished when readiness from practice calls reaches this." error={errors.readiness}>
-              <Unit unit="%">
-                <input id="f-ready" className="tq-input w120" inputMode="numeric" value={form.readiness} onChange={(e) => set('readiness')(e.target.value)} aria-invalid={!!errors.readiness} />
-              </Unit>
-            </Field>
-            <Field label="Minimum practice calls" htmlFor="f-calls" optional help="Leave blank for no minimum. If you set one, it is shown here; it is not checked yet." error={errors.minCalls}>
-              <Unit unit="scored calls">
-                <input id="f-calls" className="tq-input w120" inputMode="numeric" placeholder="None" value={form.minCalls} onChange={(e) => set('minCalls')(e.target.value)} aria-invalid={!!errors.minCalls} />
-              </Unit>
-            </Field>
+          <Stage icon="practise" tone="practise" label="Stage 2 · Practise">
+            <RuleField id="f-ready" label="Readiness needed" unit="%" help="Practise is finished when readiness from practice calls reaches this." error={errors.readiness}>
+              <input id="f-ready" className="tq-input w120" inputMode="numeric" value={form.readiness} onChange={(e) => set('readiness')(e.target.value)} aria-invalid={!!errors.readiness} aria-describedby="f-ready-help" />
+            </RuleField>
+            <RuleField id="f-calls" label="Minimum practice calls" optional unit="scored calls" help="Leave blank for no minimum. If you set one, it is shown here; it is not checked yet." error={errors.minCalls}>
+              <input id="f-calls" className="tq-input w120" inputMode="numeric" placeholder="None" value={form.minCalls} onChange={(e) => set('minCalls')(e.target.value)} aria-invalid={!!errors.minCalls} aria-describedby="f-calls-help" />
+            </RuleField>
           </Stage>
 
-          <Stage label="Stage 3 · Certification">
-            <Field label="Certification calls to pass" htmlFor="f-buyers" help={`Each with a different certification buyer, at ${form.readiness || '–'}% or more.`} error={errors.certBuyers}>
-              <input id="f-buyers" className="tq-input w120" inputMode="numeric" value={form.certBuyers} onChange={(e) => set('certBuyers')(e.target.value)} aria-invalid={!!errors.certBuyers} />
-            </Field>
-            <Field label="Certificate title" htmlFor="f-title" help="Shown on the certificate and on the page customers check." error={errors.certTitle}>
-              <input id="f-title" className="tq-input" style={{ width: '100%' }} value={form.certTitle} onChange={(e) => set('certTitle')(e.target.value)} aria-invalid={!!errors.certTitle} />
-            </Field>
+          <Stage icon="award" tone="cert" label="Stage 3 · Certification">
+            <RuleField id="f-buyers" label="Certification calls to pass" help={`Each with a different certification buyer, at ${form.readiness || '–'}% or more.`} error={errors.certBuyers}>
+              <input id="f-buyers" className="tq-input w120" inputMode="numeric" value={form.certBuyers} onChange={(e) => set('certBuyers')(e.target.value)} aria-invalid={!!errors.certBuyers} aria-describedby="f-buyers-help" />
+            </RuleField>
+            <RuleField id="f-title" label="Certificate title" help="Shown on the certificate and on the page customers check." error={errors.certTitle}>
+              <input id="f-title" className="tq-input" style={{ width: '100%', fontSize: 15 }} value={form.certTitle} onChange={(e) => set('certTitle')(e.target.value)} aria-invalid={!!errors.certTitle} aria-describedby="f-title-help" />
+            </RuleField>
           </Stage>
 
           {isLive ? (
             <>
-              <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', paddingTop: 20, borderTop: '1px solid #ECE8FA' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingTop: 20, borderTop: '1px solid #ECE8FA' }}>
                 <Button kind="primary" size="lg" type="submit" disabled={busy}>Save rules</Button>
-                <Button size="lg" onClick={reset}>Cancel</Button>
+                <Button size="lg" className="strong" onClick={reset}>Cancel</Button>
               </div>
-              <p className="tq-small">Changes apply from now on. A learner who has already finished a stage keeps it.</p>
+              <p style={helpText}>Changes apply from now on. A learner who has already finished a stage keeps it.</p>
             </>
           ) : (
-            <p className="tq-small">These rules are saved when you go live. You can change them any time after that.</p>
+            <p style={helpText}>These rules are saved when you go live. You can change them any time after that.</p>
           )}
         </form>
 
-        <Card title="What learners and Company Admins see" aria-labelledby="see-h" className="mist" style={{ flex: '2 1 380px', padding: 28 }}>
+        <section className="tq-card mist" aria-labelledby="see-h" style={{ flex: '2 1 380px', padding: 28, gap: 6 }}>
+          <p className="tq-label-caps violet">Preview</p>
+          <h2 id="see-h" className="tq-h2 lg" style={{ marginBottom: 8 }}>
+            What learners and Company Admins see
+          </h2>
           <RulesPreview settings={{ passMark: form.passMark, readiness: form.readiness, minCalls: form.minCalls.trim(), certBuyers: form.certBuyers, certTitle: form.certTitle, inOrder: form.inOrder }} showHint />
-          <p className="tq-small">Company Admins see these rules in Settings, read-only.</p>
-        </Card>
+          <div style={{ marginTop: 12, background: '#FFFFFF', border: '1px solid #E5E1F3', borderRadius: 14, padding: '14px 16px', display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+            <Icon name="info" size={18} stroke="#3D22A3" style={{ flex: 'none', marginTop: 1 }} />
+            <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: '#3D22A3' }}>Company Admins see these rules in Settings, read-only. Only a Super Admin can change them.</p>
+          </div>
+        </section>
       </div>
 
-      <Card title="Who learns it" aria-labelledby="who-h" style={{ gap: 18 }}>
+      <section className="tq-card" style={{ gap: 18 }} aria-labelledby="who-h">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <h2 id="who-h" className="tq-h2">Who learns it</h2>
+          <p className="tq-sub">{isLive ? 'Companies that have the course.' : 'Companies that can use the course, and the people to invite now.'}</p>
+        </div>
         <div className="tq-field">
           <span style={{ fontSize: 14 }}>Companies</span>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -280,9 +315,9 @@ export default function GoLiveView({ product, goTo }) {
               </span>
             ))}
             {isLive ? (
-              <a className="tq-link" href="/admin/companies">Change in Companies</a>
+              <TextLink w5 onClick={() => navigate('/admin/companies')}>Change in Companies</TextLink>
             ) : (
-              available.length > 0 && !adding && <button type="button" className="tq-link" onClick={() => setAdding(true)}>Add a company</button>
+              available.length > 0 && !adding && <TextLink w5 onClick={() => setAdding(true)}>Add a company</TextLink>
             )}
           </div>
           {adding && !isLive && (
@@ -292,7 +327,7 @@ export default function GoLiveView({ product, goTo }) {
                 <option value="" disabled>Choose a company</option>
                 {available.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
-              <button type="button" className="tq-link" onClick={() => setAdding(false)}>Cancel</button>
+              <TextLink onClick={() => setAdding(false)}>Cancel</TextLink>
             </div>
           )}
         </div>
@@ -310,13 +345,13 @@ export default function GoLiveView({ product, goTo }) {
           <span style={{ fontSize: 14, fontWeight: 600 }}>{product.name} is now live at {owner?.name}</span>
           <span className="tq-p">Learn the product, practise with AI buyers and earn the {certTitle}. Start with your first lesson today.</span>
         </div>
-      </Card>
+      </section>
 
       {!isLive && (
         <div className="tq-card" style={{ padding: '20px 28px', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 20, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 400px' }}>
             <span style={{ fontSize: 16, fontWeight: 700 }}>Ready to go live: all modules approved</span>
-            <span className="tq-p">After go live, edits and website changes come back as proposed changes. Learners keep the live version until you approve.</span>
+            <span className="tq-p" style={{ color: '#5B5773' }}>After go live, edits and website changes come back as proposed changes. Learners keep the live version until you approve.</span>
           </div>
           <Button kind="primary" onClick={goLive}>Go live and send invitations</Button>
         </div>

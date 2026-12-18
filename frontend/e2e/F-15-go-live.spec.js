@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures.js';
+import { courseModules, product, setup } from './adminStub.js';
 
 /**
  * F-15: Go live and certification rules. The API is stubbed, so this spec writes no data and needs no
@@ -22,10 +23,11 @@ async function boot(page, { role = 'super_admin', live = false, published = true
     const json = (body, status = 200) => route.fulfill({ status, json: body });
     if (req.method() !== 'GET') calls.push({ key, body: req.postDataJSON() });
     if (key === 'GET /auth/me') return json({ user: { id: 'u1', name: 'Test', email: 't@e.com', role, organization_id: OWNER, must_change_password: false, status: 'active' } });
-    if (key === 'GET /admin/products') return json({ products: [{ id: PID, name: 'Demo', status: live ? 'published' : 'draft', step: 'ready', program_id: null, companies: [OWNER] }] });
+    if (key === 'GET /admin/products') return json({ products: [product(live ? 'live' : published ? 'ready' : 'review')] });
     if (key === `GET /admin/products/${PID}/setup`) {
-      return json({ product: { id: PID, name: 'Demo' }, companies: [{ id: OWNER, name: 'Owner Co', owner: true }], counts: { modules: published ? { published: 3 } : { review: 2, published: 1 } } });
+      return json(setup(product('ready'), { companies: [{ id: OWNER, name: 'Owner Co', owner: true }], counts: { modules: published ? { published: 3 } : { outline_approved: 2, published: 1 } } }));
     }
+    if (key === `GET /admin/products/${PID}/course`) return json({ program: { modules: courseModules('published', 3) } });
     if (key === `GET /admin/products/${PID}/program-settings`) return json({ live, settings: RULES });
     if (key === `PATCH /admin/products/${PID}/program-settings`) return json({ settings: RULES });
     if (key === `POST /admin/products/${PID}/go-live`) return json({ enrolled: 2, invited: 1, invitationsFailed: 0 });
