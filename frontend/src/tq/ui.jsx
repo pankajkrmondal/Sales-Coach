@@ -309,3 +309,50 @@ export function TBox({ cols, minWidth = 420, label, children }) {
   );
 }
 
+/** A step's dot: a tick when done, its number (or icon) otherwise. */
+export function Dot({ state, n, icon }) {
+  if (state === 'done') {
+    return (
+      <span className="tq-dot done">
+        <Icon name="check" size={16} stroke="#FFFFFF" width={2.5} />
+      </span>
+    );
+  }
+  if (state === 'action' || state === 'working') return <span className={cx('tq-dot', state)} />;
+  return (
+    <span className={cx('tq-dot', state === 'current' ? 'current' : 'todo')}>
+      {icon ? <Icon name={icon} size={14} width={2.5} /> : n}
+    </span>
+  );
+}
+
+/** Add, Build, Review, Go live (and Keep up to date once live). */
+export function StepTracker({ steps, active, onPick }) {
+  return (
+    <ol aria-label="Steps" className={cx('tq-steps', steps.length > 4 && 'five')}>
+      {steps.map((s, idx) => {
+        const body = (
+          <>
+            <Dot state={s.state} n={idx + 1} icon={s.icon} />
+            <span className="tq-step-text">
+              <span className="tq-step-label">{s.label}</span>
+              <span className={cx('tq-step-note', s.noteTone)}>{s.note}</span>
+            </span>
+          </>
+        );
+        const clickable = onPick && s.state !== 'todo' && s.key !== active;
+        return (
+          <li key={s.key} className={cx('tq-step', s.state === 'todo' && 'todo')} aria-current={s.key === active ? 'step' : undefined}>
+            {clickable ? (
+              <button type="button" className="tq-step-btn" onClick={() => onPick(s.key)}>
+                {body}
+              </button>
+            ) : (
+              body
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}

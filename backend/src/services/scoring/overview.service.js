@@ -10,13 +10,17 @@ import { accessibleProductIds } from '../users/access.service.js';
 import { learnerReadiness, validCertificate } from './certificate.service.js';
 
 const DAY = 24 * 60 * 60 * 1000;
-export const STAGES = ['not_started', 'learning', 'practise', 'certification', 'certified'];
+export const STAGES = ['not_started', 'learning', 'sales', 'practise', 'certification', 'certified'];
 
-/** The learner's stage, from progress, readiness and certificate. */
-export function stageOf({ lessonsComplete, courseComplete, overall, passMark, certified }) {
+/**
+ * The learner's stage, from progress, readiness and certificate. `salesComplete` is false
+ * while a product with Sales training has topics left (true for products without it).
+ */
+export function stageOf({ lessonsComplete, courseComplete, salesComplete = true, overall, passMark, certified }) {
   if (certified) return 'certified';
   if (!lessonsComplete) return 'not_started';
   if (!courseComplete) return 'learning';
+  if (!salesComplete) return 'sales';
   if (overall !== null && overall !== undefined && overall >= passMark) return 'certification';
   return 'practise';
 }
@@ -187,7 +191,8 @@ export async function adminOverview(user, { orgId } = {}) {
       const passMark = Number(enrolment.program.settings?.overall_pass_mark) || 80;
       stage = stageOf({
         lessonsComplete: view.totals.lessonsComplete,
-        courseComplete: readiness.courseComplete ?? (view.totals.modules > 0 && view.totals.modulesComplete === view.totals.modules),
+        courseComplete: view.totals.modules > 0 && view.totals.modulesComplete === view.totals.modules,
+        salesComplete: !view.sales || view.sales.complete,
         overall: readiness.overall,
         passMark,
         certified: !!cert,

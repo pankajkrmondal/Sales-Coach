@@ -63,14 +63,17 @@ export async function scoreInBackground(sessionId, { force = false } = {}) {
 }
 
 /** Pure gate rules, unit-tested. */
-export function roleplayGates({ totals, settings = {}, admin = false }) {
+export function roleplayGates({ totals, settings = {}, admin = false, sales = null }) {
   const courseComplete = totals.modules > 0 && totals.modulesComplete === totals.modules;
+  // Sales training, where the product has it, comes between Product learning and Practise
+  const salesComplete = !sales || !!sales.complete;
   const practiceNeedsCourse = settings.practice_requires_course !== false;
   return {
     courseComplete,
-    // Practice opens once every module is complete (admins always; a product can switch the rule off)
-    practiceOpen: admin || !practiceNeedsCourse || courseComplete,
-    certificationOpen: admin || courseComplete,
+    salesComplete,
+    // Practice opens once every module and Sales training are complete (admins always; a product can switch the rule off)
+    practiceOpen: admin || !practiceNeedsCourse || (courseComplete && salesComplete),
+    certificationOpen: admin || (courseComplete && salesComplete),
     certRequired: Number(settings.cert_required_personas) || 1,
   };
 }
@@ -111,7 +114,7 @@ function sessionSummary(s) {
 export async function roleplayHub(user, programId) {
   const view = await programView(user, programId);
   const admin = view.isAdmin;
-  const gates = roleplayGates({ totals: view.totals, settings: view.program.settings, admin });
+  const gates = roleplayGates({ totals: view.totals, settings: view.program.settings, admin, sales: view.sales });
   await expireOldSessions(user.id);
 
   const [listed, mine, segments, practiceUsed, certUsed, sessions] = await Promise.all([
@@ -231,8 +234,8 @@ export function recommendBuyer({ buyers, sessions, readiness }) {
 /** A learner builds (or reuses) a practice buyer from a segment combination. */
 export async function createPracticePersona(user, programId, spec) {
   const view = await programView(user, programId);
-  const gates = roleplayGates({ totals: view.totals, settings: view.program.settings, admin: view.isAdmin });
-  if (!gates.practiceOpen) throw new AppError('Practice opens when every module is complete.', 403);
+  const gates = roleplayGates({ totals: view.totals, settings: view.program.settings, admin: view.isAdmin, sales: view.sales });
+  if (!gates.practiceOpen) throw new AppError(gates.courseComplete ? 'Practice opens when Sales training is finished.' : 'Practice opens when every module is complete.', 403);
   try {
     const { persona, reused } = await buildPersona({ programId, spec, kind: 'practice', userId: user.id, organizationId: user.organization_id });
     return { persona: publicPersona(persona), reused };
@@ -254,14 +257,14 @@ export async function startSession(user, { personaId, mode, difficulty = 'realis
     throw err.statusCode === 404 ? new AppError('Buyer not found.', 404) : err;
   }); // course and enrolment check
   const admin = view.isAdmin;
-  const gates = roleplayGates({ totals: view.totals, settings: view.program.settings, admin });
+  const gates = roleplayGates({ totals: view.totals, settings: view.program.settings, admin, sales: view.sales });
 
   if (!admin) {
     if (mode === 'certification') {
-      if (!gates.certificationOpen) throw new AppError('Certification opens when every module is complete.', 403);
+      if (!gates.certificationOpen) throw new AppError(gates.courseComplete ? 'Certification opens when Sales training is finished.' : 'Certification opens when every module is complete.', 403);
       if (!persona.is_certification || persona.status !== 'approved') throw new AppError('This buyer is not used for certification.', 400);
     } else {
-      if (!gates.practiceOpen) throw new AppError('Practice opens when every module is complete.', 403);
+      if (!gates.practiceOpen) throw new AppError(gates.courseComplete ? 'Practice opens when Sales training is finished.' : 'Practice opens when every module is complete.', 403);
       if (persona.is_certification) throw new AppError('Certification buyers are met only in certification.', 400);
       if (!['approved', 'auto'].includes(persona.status)) throw new AppError('This buyer is not available yet.', 400);
     }

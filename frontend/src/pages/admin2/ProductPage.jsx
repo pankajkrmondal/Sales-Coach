@@ -10,6 +10,8 @@ import GoLiveView from './product/GoLiveView.jsx';
 import UpdateView from './product/UpdateView.jsx';
 import ReviewView from './product/ReviewView.jsx';
 import TracksView, { TrackStrip } from './product/TracksView.jsx';
+import SalesInputView from './product/SalesInputView.jsx';
+import { Crumbs, PageHead as Head, Pill, StepTracker } from '../../tq/ui.jsx';
 import './ProductPage.css';
 
 const DEFAULT_VIEW = { build: 'build', review: 'review', ready: 'golive', live: 'update' };
@@ -86,7 +88,7 @@ function stepsFor(product, setup, academy) {
   return steps;
 }
 
-function PageHead({ product, step, setupData }) {
+function PageHead({ product, step, view, setupData }) {
   const STEP_PILL = {
     build: ['info', 'Building'],
     review: ['warn', 'In review'],
@@ -94,50 +96,32 @@ function PageHead({ product, step, setupData }) {
     live: ['good', 'Live'],
   };
 
-  const [tone, label] = STEP_PILL[step] || ['info', 'Unknown'];
+  const [tone, label] = STEP_PILL[step] || ['mist', 'Added'];
 
   const subtext =
-    step === 'build'
-      ? setupData?.website || 'Documents only'
+    view === 'update'
+      ? 'Keep the training in step with the product. Change any text yourself, or approve what the AI proposes when your website or documents change. Learners see a change only after you approve it.'
+      : view === 'inputs'
+        ? 'Real calls, recordings and buyer questions train the AI buyers. The AI takes out the objections and good answers; you approve them.'
+      : view === 'tracks'
+        ? 'Every product has its learning tracks. Open one to see its modules; in the Sales track you can add and reorder them.'
+        : step === 'build'
+      ? setupData?.product?.website_url?.replace(/^https?:\/\//, '') || 'Documents only'
       : step === 'review'
         ? 'Approve a module at a time. Nothing reaches learners until you approve it.'
         : step === 'ready'
           ? 'Everything is approved. Check the rules, choose who learns it, and go live.'
           : step === 'live'
-            ? `Live since ${dayjs(product?.live_since).format('D MMM YYYY')}. Change the rules, or give more companies the course.`
+            ? `${product?.live_since ? `Live since ${dayjs(product.live_since).format('D MMM YYYY')}. ` : ''}Change the rules, or give more companies the course.`
             : '';
 
-  return (
-    <div className="tq-page-head">
-      <div className="tq-breadcrumbs">
-        <a href="/admin/products">Products</a>
-        <span>/</span>
-        <span>{product?.name}</span>
-      </div>
-      <div className="tq-head-top">
-        <h1 className="tq-h1">{product?.name}</h1>
-        {tone && <span className={`tq-pill tq-pill-${tone}`}>{label}</span>}
-      </div>
-      {subtext && <p className="tq-lead">{subtext}</p>}
-    </div>
-  );
-}
-
-function StepTracker({ steps, active, onPick }) {
-  return (
-    <div className="tq-step-tracker">
-      {steps.map((step) => (
-        <button
-          key={step.key}
-          className={`tq-step tq-step-${step.state}${active === step.key ? ' tq-step-active' : ''}`}
-          onClick={() => onPick(step.key)}
-        >
-          <div className="tq-step-label">{step.label}</div>
-          {step.note && <div className={`tq-step-note${step.noteTone ? ` tq-step-note-${step.noteTone}` : ''}`}>{step.note}</div>}
-        </button>
-      ))}
-    </div>
-  );
+  const crumbs = [{ label: 'Products', to: '/admin/products' }, view === 'tracks' ? { label: product?.name, to: `/admin/products/${product?.id}` } : { label: product?.name }];
+  if (view === 'tracks') crumbs.push({ label: 'Tracks' });
+  if (view === 'inputs') {
+    crumbs[1] = { label: product?.name, to: `/admin/products/${product?.id}` };
+    crumbs.push({ label: 'Sales training' });
+  }
+  return <Head crumbs={<Crumbs items={crumbs} />} title={product?.name} pill={<Pill tone={tone}>{label}</Pill>} sub={subtext} />;
 }
 
 export default function ProductPage() {
@@ -151,7 +135,9 @@ export default function ProductPage() {
     queryKey: ['product', productId],
     queryFn: async () => {
       const res = await api.get(`/admin/products`);
-      return res.data.products.find((p) => p.id === productId);
+      const p = res.data.products.find((x) => x.id === productId);
+      // The list gives the step in words (`step`) and as a key (`stepKey`); the views read the key
+      return p ? { ...p, stepInfo: p.step, step: p.stepKey, program_id: p.program?.id || null, added_at: p.added_at || p.created_at } : p;
     },
     enabled: !!productId,
   });
@@ -228,11 +214,11 @@ export default function ProductPage() {
   const steps = stepsFor(productData, setupData, academyData);
 
   return (
-    <div className="tq-page">
-      <PageHead product={productData} step={step} setupData={setupData} />
+    <>
+      <PageHead product={productData} step={step} view={view} setupData={setupData} />
       <StepTracker steps={steps} active={view === 'added' ? 'add' : view} onPick={(key) => goTo(key === 'add' ? 'added' : key)} />
 
-      {view !== 'tracks' && productData?.program_id && <TrackStrip programId={productData.program_id} />}
+      {productData?.program_id && <TrackStrip programId={productData.program_id} current={view === 'tracks' ? params.get('track') || 'product' : view === 'inputs' ? 'sales' : undefined} />}
       {view === 'added' && <AddedView product={productData} />}
       {view === 'build' && (
         <BuildView
@@ -265,13 +251,14 @@ export default function ProductPage() {
           }}
         />
       )}
-      {view === 'update' && <UpdateView product={productData} goTo={goTo} />}
-      {view === 'tracks' && <TracksView programId={productData?.program_id} trackId={params.get('track') || undefined} />}
-      {!['added', 'build', 'review', 'golive', 'update', 'tracks'].includes(view) && (
+      {view === 'update' && <UpdateView product={productData} setup={setupData} goTo={goTo} />}
+      {view === 'inputs' && <SalesInputView product={productData} />}
+      {view === 'tracks' && <TracksView programId={productData?.program_id} trackId={params.get('track') || undefined} goTo={goTo} />}
+      {!['added', 'build', 'review', 'golive', 'update', 'tracks', 'inputs'].includes(view) && (
         <p className="tq-small">
           Nothing to show here. <a href={`/admin/products/${productId}`} className="tq-link">Open the current step</a>
         </p>
       )}
-    </div>
+    </>
   );
 }

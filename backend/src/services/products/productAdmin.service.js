@@ -102,6 +102,11 @@ export async function listProducts(user, editableIds) {
       program,
       course: { modules: total, published, state: courseState(total, published) },
       step: stepInfo,
+      // For the product page: the step as a key (add | build | review | ready | live), the build
+      // stage (reading | plan_ready | writing) and the proposed updates
+      stepKey: p.step,
+      stage: p.stage,
+      updates: p.updates.map((u) => ({ id: u.id, status: u.status })),
       canEdit: editable.has(p.id),
     };
   });

@@ -27,6 +27,8 @@ const RESOLVERS = {
   persona: async (id) => (await prisma.personas.findUnique({ where: { id }, ...programProduct }))?.program.product_id,
   contentUpdate: async (id) => (await prisma.content_updates.findUnique({ where: { id }, select: { product_id: true } }))?.product_id,
   certificate: async (id) => (await prisma.certificates.findUnique({ where: { id }, ...programProduct }))?.program.product_id,
+  salesInput: async (id) => (await prisma.sales_inputs.findUnique({ where: { id }, select: { product_id: true } }))?.product_id,
+  apiKey: async (id) => (await prisma.api_keys.findUnique({ where: { id }, select: { product_id: true } }))?.product_id,
   source: async (id) => (await prisma.kb_sources.findUnique({ where: { id }, select: { product_id: true } }))?.product_id,
 };
 

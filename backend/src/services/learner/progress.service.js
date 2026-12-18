@@ -11,6 +11,7 @@ import prisma from '../../config/database.js';
 import { ROLES } from '../../config/roles.js';
 import AppError from '../../utils/AppError.js';
 import { canPreviewProgram, isOrgAdmin, programsAvailableTo, orgWhere } from '../users/policy.js';
+import { salesContentFor } from './salesContent.js';
 
 /**
  * Pure lock and completion rules.
@@ -66,7 +67,7 @@ export async function learnerPrograms(user) {
   });
 }
 
-async function assertProgramAccess(user, programId) {
+export async function assertProgramAccess(user, programId) {
   const available = user.role === ROLES.SUPER_ADMIN ? {} : programsAvailableTo(user.organization_id);
   const program = await prisma.programs.findFirst({
     where: { AND: [{ id: programId }, available] },
@@ -83,8 +84,12 @@ async function assertProgramAccess(user, programId) {
 /** Published modules with lessons, progress and lock state for one learner. */
 export async function programView(user, programId) {
   const program = await assertProgramAccess(user, programId);
+  // With Sales training (its own stage), the course's Sales modules leave Product learning:
+  // learners and previews see product modules only; admins still manage them in the Sales track
+  const salesContent = salesContentFor(program.product?.name);
+  const salesStage = !!salesContent;
   const modules = await prisma.modules.findMany({
-    where: { program_id: programId, status: 'published' },
+    where: { program_id: programId, status: 'published', ...(salesStage ? { kind: { not: 'skills' } } : {}) },
     orderBy: { sort_order: 'asc' },
     select: {
       id: true, sort_order: true, title: true, kind: true, outline: true,
@@ -93,7 +98,8 @@ export async function programView(user, programId) {
   });
   const lessonIds = modules.flatMap((m) => m.lessons.map((l) => l.id));
   const moduleIds = modules.map((m) => m.id);
-  const [done, quizRows, passedRows, quizStats] = await Promise.all([
+  const salesTopicIds = salesStage ? salesContent.BASICS.topics.map((t) => t.id) : [];
+  const [done, quizRows, passedRows, quizStats, salesPassed] = await Promise.all([
     prisma.lesson_progress.findMany({ where: { user_id: user.id, lesson_id: { in: lessonIds } }, select: { lesson_id: true, completed_at: true } }),
     prisma.questions.groupBy({ by: ['module_id'], where: { module_id: { in: moduleIds }, status: 'verified' } }),
     prisma.quiz_attempts.findMany({ where: { user_id: user.id, module_id: { in: moduleIds }, passed: true }, select: { module_id: true }, distinct: ['module_id'] }),
@@ -104,6 +110,9 @@ export async function programView(user, programId) {
       _max: { score: true, submitted_at: true },
       _count: { _all: true },
     }),
+    salesStage
+      ? prisma.sales_topic_progress.count({ where: { user_id: user.id, program_id: programId, topic_id: { in: salesTopicIds }, passed_at: { not: null } } })
+      : 0,
   ]);
   const quizBy = new Map(quizStats.map((q) => [q.module_id, q]));
   const weekAgo = Date.now() - 7 * 24 * 3600 * 1000;
@@ -142,6 +151,8 @@ export async function programView(user, programId) {
       lessonsComplete: completedLessonIds.size,
       lessonsThisWeek: done.filter((d) => d.completed_at && d.completed_at.getTime() >= weekAgo).length,
     },
+    // Sales training (stage 2 of 4) for products that have it; null when the product has none
+    sales: salesStage ? { topics: salesTopicIds.length, passed: salesPassed, complete: salesPassed >= salesTopicIds.length } : null,
   };
 }
 

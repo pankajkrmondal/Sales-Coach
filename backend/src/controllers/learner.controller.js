@@ -11,6 +11,7 @@ import * as progress from '../services/learner/progress.service.js';
 import { answersToday, askAssistant, rateAnswer } from '../services/assistant/assistant.service.js';
 import * as quiz from '../services/quiz/quiz.service.js';
 import { rateTurn } from '../services/roleplay/roleplay.service.js';
+import * as sales from '../services/learner/salesTraining.service.js';
 
 export const listPrograms = catchAsync(async (req, res) => {
   const programs = await progress.learnerPrograms(req.user);
@@ -129,4 +130,21 @@ export const feedback = catchAsync(async (req, res) => {
   if (target_type === 'roleplay_turn') await rateTurn({ user: req.user, turnId: target_id, rating, comment });
   else await rateAnswer({ user: req.user, messageId: target_id, rating, comment });
   res.json({ success: true });
+});
+
+// Sales training (stage 2 of 4): content from the Sales training data file, progress in the browser for now
+export const salesView = catchAsync(async (req, res) => {
+  res.json({ success: true, ...(await sales.salesView(req.user, req.params.programId)) });
+});
+
+export const salesStep = catchAsync(async (req, res) => {
+  res.json({ success: true, progress: await sales.markStep(req.user, req.params.programId, req.params.topicId, req.body.step) });
+});
+
+export const salesTry = catchAsync(async (req, res) => {
+  res.json({ success: true, ...(await sales.tryFeedback(req.user, req.params.programId, req.params.topicId, req.body)) });
+});
+
+export const salesQuiz = catchAsync(async (req, res) => {
+  res.json({ success: true, ...(await sales.gradeQuiz(req.user, req.params.programId, req.params.topicId, req.body.answers)) });
 });

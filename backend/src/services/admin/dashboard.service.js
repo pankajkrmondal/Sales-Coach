@@ -25,12 +25,12 @@ function setCached(orgId, data) {
 }
 
 /**
- * Categorize learners into stages: learning, practicing, certified
+ * Categorize learners into stages: learning, sales (Sales training started), practicing, certified
  * Uses set-based queries: one query per data type, group by learner
  */
 export async function learnerStage(enrollments) {
   if (!enrollments || enrollments.length === 0) {
-    return { learning: 0, practicing: 0, certified: 0 };
+    return { learning: 0, sales: 0, practicing: 0, certified: 0 };
   }
 
   const learnerIds = [...new Set(enrollments.map((e) => e.user_id))];
@@ -59,6 +59,13 @@ export async function learnerStage(enrollments) {
     select: { user_id: true },
   });
 
+  // Query: Sales training progress (any saved topic step)
+  const salesRows = await prisma.sales_topic_progress.findMany({
+    where: { user_id: { in: learnerIds } },
+    select: { user_id: true },
+    distinct: ['user_id'],
+  });
+
   // Group data by learner
   const learnerData = {};
   learnerIds.forEach((id) => {
@@ -67,6 +74,7 @@ export async function learnerStage(enrollments) {
       quizzesPassed: 0,
       hasCertificate: false,
       practiceSessionCount: 0,
+      salesStarted: false,
     };
   });
 
@@ -93,8 +101,13 @@ export async function learnerStage(enrollments) {
     learnerData[rs.user_id].practiceSessionCount += 1;
   });
 
-  // Categorize: learning (lessons/quizzes), practicing (practice sessions), certified (has cert)
+  salesRows.forEach((s) => {
+    learnerData[s.user_id].salesStarted = true;
+  });
+
+  // Categorize: learning (lessons/quizzes), sales (Sales training started), practicing (practice sessions), certified (has cert)
   let learning = 0;
+  let sales = 0;
   let practicing = 0;
   let certified = 0;
 
@@ -103,12 +116,14 @@ export async function learnerStage(enrollments) {
       certified += 1;
     } else if (data.practiceSessionCount > 0) {
       practicing += 1;
+    } else if (data.salesStarted) {
+      sales += 1;
     } else if (data.lessonsCompleted > 0 || data.quizzesPassed > 0) {
       learning += 1;
     }
   });
 
-  return { learning, practicing, certified };
+  return { learning, sales, practicing, certified };
 }
 
 /**

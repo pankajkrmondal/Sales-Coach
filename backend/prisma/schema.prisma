@@ -317,7 +317,7 @@ model objections {
   source_urls     String[]  @default([])
   /// Library group that produced it, e.g. "competitor:hubstaff", "trust", "segments"
   group_key       String    @db.VarChar(50)
-  source_type     String    @default("website") @db.VarChar(20) // website | email_insight | manual
+  source_type     String    @default("website") @db.VarChar(20) // website | email_insight | manual | sales_input
   status          String    @default("draft") @db.VarChar(20) // draft | approved | rejected
   content_hash    String    @db.Char(64)
   prompt_version  String?   @db.VarChar(50)
@@ -442,6 +442,81 @@ model lesson_progress {
   reviewed_at  DateTime @default(now()) @db.Timestamptz(6)
 
   @@id([user_id, lesson_id])
+}
+
+/// Sales training progress: one row per learner, program and topic. Topic ids come
+/// from the program's Sales training content file (prisma/data/sales-training).
+model sales_topic_progress {
+  user_id      String    @db.Uuid
+  program_id   String    @db.Uuid
+  topic_id     String    @db.VarChar(40)
+  learned_at   DateTime? @db.Timestamptz(6)
+  seen_at      DateTime? @db.Timestamptz(6)
+  tried_at     DateTime? @db.Timestamptz(6)
+  /// Last Try it feedback shown to the learner
+  try_feedback Json?
+  quiz_tries   Int       @default(0)
+  /// Best quiz score in percent
+  quiz_score   Int?
+  /// Last quiz submitted
+  quiz_at      DateTime? @db.Timestamptz(6)
+  passed_at    DateTime? @db.Timestamptz(6)
+  updated_at   DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  @@id([user_id, program_id, topic_id])
+  @@index([program_id])
+}
+
+/// Sales material an admin or another system sends in to train the AI buyers: a call
+/// transcript, a call recording, questions and answers, or notes. The AI takes the buyers'
+/// objections and good answers out of it (personal details removed) as draft objections
+/// (group_key "input:<id>"); approved ones are what AI buyers are built from.
+model sales_inputs {
+  id              String    @id @default(uuid()) @db.Uuid
+  organization_id String    @db.Uuid
+  product_id      String    @db.Uuid
+  /// transcript | recording | qa | notes
+  kind            String    @db.VarChar(20)
+  /// typed | file | api
+  origin          String    @db.VarChar(10)
+  title           String    @db.VarChar(200)
+  /// The transcript, questions and answers, or notes (personal details removed before the AI reads it)
+  text            String?
+  file_name       String?   @db.VarChar(255)
+  /// A recording's file, kept until it is transcribed
+  file_path       String?
+  /// The sender's own id, so the same item sent twice is stored once
+  external_id     String?   @db.VarChar(200)
+  /// received | needs_transcript | extracting | ready | failed
+  status          String    @default("received") @db.VarChar(20)
+  error           String?
+  items_found     Int       @default(0)
+  cost_usd        Decimal?  @db.Decimal(10, 4)
+  created_by      String?   @db.Uuid
+  api_key_id      String?   @db.Uuid
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  processed_at    DateTime? @db.Timestamptz(6)
+
+  @@unique([product_id, external_id])
+  @@index([product_id, created_at])
+}
+
+/// Keys another system uses to send sales material for one product (POST /api/integrations/v1/sales-inputs).
+/// Only a hash is stored; the key is shown once, when it is made.
+model api_keys {
+  id              String    @id @default(uuid()) @db.Uuid
+  organization_id String    @db.Uuid
+  product_id      String    @db.Uuid
+  name            String    @db.VarChar(100)
+  /// First characters of the key, to tell keys apart
+  prefix          String    @db.VarChar(16)
+  key_hash        String    @unique @db.Char(64)
+  created_by      String?   @db.Uuid
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  last_used_at    DateTime? @db.Timestamptz(6)
+  revoked_at      DateTime? @db.Timestamptz(6)
+
+  @@index([product_id])
 }
 
 /// Learning Assistant conversation (doc 09 step 3.2). Answers count against the

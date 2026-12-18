@@ -1,26 +1,26 @@
 import { Tag } from 'antd';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
 import {
-  BookOutlined, CheckCircleFilled, CodeSandboxOutlined, HomeOutlined, LockOutlined, MessageOutlined, SafetyCertificateOutlined, TeamOutlined,
+  AimOutlined, BookOutlined, CheckCircleFilled, CodeSandboxOutlined, HomeOutlined, LockOutlined, MessageOutlined, SafetyCertificateOutlined, TeamOutlined,
 } from '@ant-design/icons';
 import { useAuth } from '../context/AuthContext.jsx';
 import { ProgramProvider, useCurrentProgram } from '../context/ProgramContext.jsx';
 import { ADMIN_ROLES, REVIEW_ROLES } from '../constants/roles.js';
-import api from '../services/api.js';
 import SidebarShell, { AdminPortalIcon, PortalSwitch } from './SidebarShell.jsx';
+import { useSales } from '../pages/learner/sales/useSales.js';
 
 /** Which sidebar entry an address belongs to. */
 function sectionFor(pathname) {
   if (pathname === '/learn' || pathname === '/learn/') return 'home';
   if (/\/roleplay(\/|$)/.test(pathname)) return 'practise';
+  if (/\/sales(\/|$)/.test(pathname)) return 'sales';
   if (/\/readiness\/?$/.test(pathname)) return 'certification';
   if (pathname.startsWith('/learn')) return 'learn';
   if (pathname.startsWith('/manager')) return 'team';
   return '';
 }
 
-const TITLES = { home: 'Home', learn: 'Learn', practise: 'Practise', certification: 'Certification', team: 'Team readiness' };
+const TITLES = { home: 'Home', learn: 'Product learning', sales: 'Sales training', practise: 'Practise', certification: 'Certification', team: 'Team readiness' };
 
 /** Menu label with a mark on the right: a lock while the stage is closed, a tick once it is done. */
 function navLabel(text, mark) {
@@ -41,20 +41,19 @@ function LearnerShell() {
   const location = useLocation();
   const section = sectionFor(location.pathname);
 
-  // Same query as the course pages, so the stage marks follow progress without an extra request
-  const { data: view } = useQuery({
-    queryKey: ['learn-program', programId],
-    queryFn: () => api.get(`/learn/programs/${programId}`).then((r) => r.data),
-    enabled: Boolean(programId),
-  });
-  const totals = view?.totals;
-  const courseDone = !!totals && totals.modules > 0 && totals.modulesComplete === totals.modules;
+  // Same queries as the course pages, so the stage marks follow progress without an extra request
+  const sales = useSales(programId);
+  const { view } = sales;
+  const courseDone = sales.learning.complete;
+  const salesNeeded = sales.available && !sales.complete;
   const admin = !!view?.isAdmin;
-  const practiceOpen = admin || view?.program?.settings?.practice_requires_course === false || courseDone;
+  // Practise opens when Product learning and (where there is one) Sales training are finished
+  const practiceOpen = admin || view?.program?.settings?.practice_requires_course === false || (courseDone && !salesNeeded);
 
   const paths = {
     home: '/learn',
     learn: programId && `/learn/programs/${programId}`,
+    sales: programId && `/learn/programs/${programId}/sales`,
     practise: programId && `/learn/programs/${programId}/roleplay`,
     certification: programId && `/learn/programs/${programId}/readiness`,
     team: '/manager',
@@ -63,9 +62,12 @@ function LearnerShell() {
     { key: 'home', icon: <HomeOutlined />, label: navLabel('Home') },
     ...(programId
       ? [
-          { key: 'learn', icon: <BookOutlined />, label: navLabel('Learn', view && courseDone ? 'done' : null) },
+          { key: 'learn', icon: <BookOutlined />, label: navLabel('Product learning', view && courseDone ? 'done' : null) },
+          ...(sales.available
+            ? [{ key: 'sales', icon: <AimOutlined />, label: navLabel('Sales training', sales.complete ? 'done' : !sales.open ? 'locked' : null) }]
+            : []),
           { key: 'practise', icon: <MessageOutlined />, label: navLabel('Practise', view && !practiceOpen ? 'locked' : null) },
-          { key: 'certification', icon: <SafetyCertificateOutlined />, label: navLabel('Certification', view && !admin && !courseDone ? 'locked' : null) },
+          { key: 'certification', icon: <SafetyCertificateOutlined />, label: navLabel('Certification', view && !admin && !(courseDone && !salesNeeded) ? 'locked' : null) },
         ]
       : []),
   ];

@@ -11,3 +11,11 @@ test('stageOf follows the learner through the three stages', () => {
   assert.equal(stageOf({ ...base, lessonsComplete: 30, courseComplete: true, overall: 80 }), 'certification');
   assert.equal(stageOf({ ...base, certified: true }), 'certified');
 });
+
+test('stageOf puts learners with Sales training left in the sales stage', () => {
+  const base = { lessonsComplete: 30, courseComplete: true, overall: null, passMark: 80, certified: false };
+  assert.equal(stageOf({ ...base, salesComplete: false }), 'sales');
+  assert.equal(stageOf({ ...base, salesComplete: true }), 'practise');
+  assert.equal(stageOf({ ...base, courseComplete: false, salesComplete: false }), 'learning');
+  assert.equal(stageOf(base), 'practise');
+});

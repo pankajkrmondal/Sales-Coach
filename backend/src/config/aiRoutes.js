@@ -41,6 +41,10 @@ export const AI_ROUTES = Object.freeze({
   // Daily sync: a draft lesson for a new feature page (queued for SuperAdmin review)
   sync_new_chapter: { tier: 'tier3', maxTokens: 8000, cache: 'input', timeoutMs: 240_000 },
 
+  // Sales material (a call transcript, Q&A, notes) → draft objections for the AI buyers;
+  // Tier 2: one call per item, and transcripts can be long
+  sales_input_extract: { tier: 'tier2', maxTokens: 8000, cache: 'input', timeoutMs: 240_000 },
+
   // Tier 1: high volume
   // One call per lesson, checking all its questions at once (up to 14). Default
   // reasoning kept for accuracy; 2500 left too little room for it (raised 2 Dec,
