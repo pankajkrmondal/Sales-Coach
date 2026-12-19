@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import api, { errorMessage } from '../../services/api.js';
 import { Button, Crumbs, LinkButton, PageHead, Pill, StepTracker } from '../../tq/ui.jsx';
 import AddedView from './product/AddedView.jsx';
+import BuyersView from './product/BuyersView.jsx';
 import BuildView from './product/BuildView.jsx';
 import CourseView from './product/CourseView.jsx';
 import GoLiveView from './product/GoLiveView.jsx';
@@ -14,7 +15,7 @@ import { STEP_PILL, stepsFor } from './product/steps.js';
 import './ProductPage.css';
 
 const DEFAULT_VIEW = { add: 'build', build: 'build', review: 'review', ready: 'golive', live: 'update' };
-const VIEWS = ['added', 'build', 'review', 'golive', 'update', 'tracks', 'course', 'inputs'];
+const VIEWS = ['added', 'build', 'review', 'golive', 'update', 'tracks', 'course', 'inputs', 'buyers']; // buyers: F-25
 const TRACK_NAMES = { product: 'Product knowledge', sales: 'Sales' };
 const POLL_MS = 5000;
 
@@ -40,6 +41,7 @@ function subFor(p, view) {
   if (view === 'inputs') {
     return 'Real calls, recordings and buyer questions train the AI buyers. The AI takes out the objections and good answers; you approve them.';
   }
+  if (view === 'buyers') return 'Who learners practise with, and the objections they raise. Learners meet only approved buyers.'; // F-25
   if (view === 'tracks') return 'Every product has its learning tracks. Open one to see its modules; a Super Admin can add and reorder them.';
   if (view === 'course') {
     return 'Change the modules and lessons of both tracks. Nothing new reaches learners until you approve it; a live lesson changes through a draft.';
@@ -112,7 +114,7 @@ export default function ProductPage() {
   const goTo = (key, extra = {}) => setParams({ view: key, ...extra });
   const refetch = () => Promise.all([productQ.refetch(), setupQ.refetch(), courseQ.refetch()]);
   const [tone, label] = STEP_PILL[product.step];
-  const inner = { tracks: `${TRACK_NAMES[trackId] ?? TRACK_NAMES.product} track`, course: 'Course', inputs: 'Sales training' }[view];
+  const inner = { tracks: `${TRACK_NAMES[trackId] ?? TRACK_NAMES.product} track`, course: 'Course', inputs: 'Sales calls', buyers: 'AI buyers' }[view]; // F-21 step 6: was 'Sales training'
   const crumbs = inner
     ? [{ label: 'Products', to: '/admin/products' }, { label: product.name, to: `/admin/products/${product.id}` }, { label: inner }]
     : [{ label: 'Products', to: '/admin/products' }, { label: product.name }];
@@ -142,7 +144,12 @@ export default function ProductPage() {
       />
       <StepTracker steps={stepsFor(product, modules)} active={view === 'added' ? 'add' : view} onPick={(key) => goTo(key === 'add' ? 'added' : key)} />
       {product.program_id && (
-        <TrackStrip programId={product.program_id} current={view === 'tracks' ? trackId || 'product' : view === 'inputs' ? 'sales' : undefined} />
+        // RETIRED (F-25): <TrackStrip programId={product.program_id} current={view === 'tracks' ? trackId || 'product' : view === 'inputs' ? 'sales' : undefined} />
+        <TrackStrip
+          programId={product.program_id}
+          productId={product.id}
+          current={view === 'tracks' ? trackId || 'product' : view === 'inputs' ? 'sales' : view === 'buyers' ? 'buyers' : undefined}
+        />
       )}
 
       {view === 'added' && <AddedView product={product} setup={setupQ.data} goTo={goTo} />}
@@ -152,6 +159,8 @@ export default function ProductPage() {
       {view === 'update' && <UpdateView product={product} goTo={goTo} />}
       {view === 'tracks' && <TracksView programId={product.program_id} trackId={trackId} goTo={goTo} />}
       {view === 'inputs' && <SalesInputView product={product} />}
+      {/* RETIRED (G-03, 19 Dec 2026): {view === 'buyers' && <BuyersView product={product} />} */}
+      {view === 'buyers' && <BuyersView product={product} setup={setupQ.data} />}
       {view === 'course' && <CourseView product={product} course={courseQ.data} refetch={refetch} />}
       {!VIEWS.includes(view) && (
         <p className="tq-small">

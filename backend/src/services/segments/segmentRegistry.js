@@ -19,14 +19,17 @@ export function segmentTag(dimension, name) {
 /**
  * Creates the segment rows that do not exist yet. Existing rows (and their
  * profiles and approvals) are left alone, apart from a changed source URL.
+ * G-03 (19 Dec 2026): the URL is optional. A row without one is written from the
+ * product's material (segmentProfile.service.js buildSegmentProfileFromMaterial).
  * @param {string} productId
- * @param {{ dimension: string, name: string, url: string }[]} segments
+ * @param {{ dimension: string, name: string, url?: string | null }[]} segments
  */
 export async function registerSegments(productId, segments) {
   const product = await prisma.products.findUniqueOrThrow({ where: { id: productId } });
   let created = 0;
   for (const s of segments) {
     if (!SEGMENT_DIMENSIONS.includes(s.dimension)) throw new Error(`Unknown segment dimension: ${s.dimension}`);
+    const url = s.url || null; // G-03: no page
     const where = { product_id_dimension_name: { product_id: productId, dimension: s.dimension, name: s.name } };
     const existing = await prisma.product_segments.findUnique({ where });
     if (!existing) {
@@ -36,12 +39,17 @@ export async function registerSegments(productId, segments) {
           product_id: productId,
           dimension: s.dimension,
           name: s.name,
-          source_url: s.url,
+          // G-03 (19 Dec 2026): RETIRED, a row may have no page
+          // source_url: s.url,
+          source_url: url,
         },
       });
       created += 1;
-    } else if (existing.source_url !== s.url) {
-      await prisma.product_segments.update({ where: { id: existing.id }, data: { source_url: s.url } });
+    // G-03 (19 Dec 2026): RETIRED, a row may have no page
+    // } else if (existing.source_url !== s.url) {
+    //   await prisma.product_segments.update({ where: { id: existing.id }, data: { source_url: s.url } });
+    } else if (existing.source_url !== url) {
+      await prisma.product_segments.update({ where: { id: existing.id }, data: { source_url: url } });
     }
   }
   return { created, total: segments.length };

@@ -4,6 +4,7 @@ import { App, Modal } from 'antd';
 import api from '../../../services/api.js';
 import { Band, Button, Card, CardHead, Field, Note, Pill } from '../../../tq/ui.jsx';
 import Icon from '../../../tq/icons.jsx';
+import CertificatesCard from './CertificatesCard.jsx';
 
 /**
  * Keep it up to date (F-16), laid out as the prototype's UpdateView (F-20): sources and "Change text yourself"
@@ -342,7 +343,7 @@ function LessonChange({ change, onEdit, refresh }) {
 }
 
 /** Keep it up to date: sources and "Change text yourself", then proposed and decided updates. */
-/** Sales training on the product page: what came in and what waits for review; opens the full screen. */
+/** Sales calls (F-21 step 6; was "Sales training"): what came in and what waits for review; opens the full screen. */
 function SalesTrainingCard({ product, goTo }) {
   const q = useQuery({
     queryKey: ['sales-inputs', product.id],
@@ -357,9 +358,9 @@ function SalesTrainingCard({ product, goTo }) {
         id="st-h"
         icon="target"
         tone="cert"
-        title="Sales training"
+        title="Sales calls"
         sub="Real calls, recordings and buyer questions train the AI buyers. Send them by API, upload a file, or type them in."
-        extra={<Button kind="primary" onClick={() => goTo('inputs')}>Open Sales training</Button>}
+        extra={<Button kind="primary" onClick={() => goTo('inputs')}>Open Sales calls</Button>}
       />
       <p className="tq-li-detail">
         {q.isLoading ? 'Loading…' : list.length
@@ -542,6 +543,8 @@ export default function UpdateView({ product, goTo }) {
           </ul>
         </section>
       )}
+      {/* F-21 step 5: certificates given, with Revoke */}
+      <CertificatesCard product={product} />
       <Modal
         title="Edit the proposed text"
         open={!!editing}

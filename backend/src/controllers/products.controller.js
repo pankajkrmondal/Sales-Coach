@@ -10,6 +10,7 @@ import { QUEUES } from '../queues/index.js';
 import { enqueue } from '../queues/enqueue.js';
 import * as admin from '../services/products/productAdmin.service.js';
 import * as goLiveSvc from '../services/products/goLive.service.js';
+import * as productDelete from '../services/products/deleteProduct.service.js';
 import * as docs from '../services/products/documents.service.js';
 import { accessibleProductIds } from '../services/users/access.service.js';
 
@@ -58,6 +59,11 @@ export const createProduct = catchAsync(async (req, res) => {
 
 export const getSetup = catchAsync(async (req, res) => {
   res.json({ success: true, ...(await admin.productSetup(req.params.productId)) });
+});
+
+/** F-24: delete a draft product (Super Admin; the name is typed to confirm). */
+export const deleteProduct = catchAsync(async (req, res) => {
+  res.json({ success: true, deleted: await productDelete.deleteProduct(req.user, req.params.productId, req.body) });
 });
 
 export const updateProduct = catchAsync(async (req, res) => {

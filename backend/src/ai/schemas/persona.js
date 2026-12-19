@@ -52,5 +52,8 @@ export function publicPersona(persona) {
     need: persona.need,
     is_certification: persona.is_certification,
     status: persona.status,
+    // G-04 (19 Dec 2026): the mood the admin set (easy | realistic | tough), or null when the learner picks.
+    // Certification calls are always realistic. The admin's short prompt (card.prompt) is never shown.
+    mood: persona.is_certification ? null : c.mood || null,
   };
 }

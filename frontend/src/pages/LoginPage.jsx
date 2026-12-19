@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Alert, Button, Form, Input, Typography } from 'antd';
 import { LockOutlined, MailOutlined, CommentOutlined, ReadOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { AuthShell } from '../components/ui.jsx';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../context/AuthContext.jsx';
 import api, { errorMessage } from '../services/api.js';
-import { homePathFor } from '../constants/roles.js';
+import { homePathFor, safeNext } from '../constants/roles.js';
 
 const APP_NAME = 'AAPNA AI TrainIQ';
 
@@ -19,6 +19,10 @@ export const AUTH_FEATURES = [
 export default function LoginPage() {
   const { user, login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [params] = useSearchParams();
+  // The page asked for before sign-in: from RequireAuth (state) or an expired session (?next=)
+  const next = safeNext(location.state?.from) ?? safeNext(params.get('next'));
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const { data: signup } = useQuery({
@@ -27,14 +31,15 @@ export default function LoginPage() {
     staleTime: 60_000,
   });
 
-  if (user) return <Navigate to={homePathFor(user.role)} replace />;
+  if (user) return <Navigate to={next ?? homePathFor(user.role)} replace />;
 
   async function onFinish({ email, password }) {
     setError(null);
     setSubmitting(true);
     try {
       const u = await login(email, password);
-      navigate(homePathFor(u.role), { replace: true });
+      // RequireAuth sends a user who must change their password there first, keeping the page
+      navigate(next ?? homePathFor(u.role), { replace: true });
     } catch (err) {
       setError(errorMessage(err));
     } finally {

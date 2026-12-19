@@ -78,7 +78,20 @@ function CompanyAdminSettings() {
         const withRules = await Promise.all(liveProducts.map(async (p) => {
           try {
             const r = (await api.get(`/admin/products/${p.id}/program-settings`)).data.settings;
-            return { ...p, settings: { passMark: r.pass_mark, readiness: r.overall_pass_mark, minCalls: r.min_practice_calls, certBuyers: r.cert_required_personas, certTitle: r.certificate_title, inOrder: r.strict_order } };
+            return {
+              ...p,
+              settings: {
+                passMark: r.pass_mark,
+                readiness: r.overall_pass_mark,
+                minCalls: r.min_practice_calls,
+                certBuyers: r.cert_required_personas,
+                certTitle: r.certificate_title,
+                inOrder: r.strict_order,
+                // F-21: the Practise and certificate switches (absent from an older API: not worded)
+                afterCourse: r.practice_requires_course,
+                scoringConfirmed: r.scoring_confirmed,
+              },
+            };
           } catch { return p; }
         }));
         setProducts(withRules);

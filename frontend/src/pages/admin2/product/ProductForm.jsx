@@ -19,8 +19,17 @@ function fileProblem(file) {
   return file.size > MAX_MB * 1024 * 1024 ? `${file.name} is larger than ${MAX_MB} MB.` : null;
 }
 
-/** Paths as typed, "/careers, /blog", as the list the API takes. */
+/** Paths as typed, "/careers, /blog", as the list the API takes. Competitors are typed the same way. */
 const pathList = (text) => text.split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
+
+/** F-21: what the AI knows about the product (products.settings.facts), as the API takes it (routes/index.js settingsBody). */
+const FACT_LIMITS = { summary: 2000, pricing: 3000, competitors: 20, competitor: 100 };
+const toFacts = (f) => ({
+  buyer_summary: (f?.buyer_summary || '').trim(),
+  pricing_rule: (f?.pricing_rule || '').trim(),
+  top_competitors: (Array.isArray(f?.top_competitors) ? f.top_competitors : []).map((c) => String(c).trim()).filter(Boolean),
+});
+const hasFacts = (f) => Boolean(f.buyer_summary || f.pricing_rule || f.top_competitors.length);
 
 function validUrl(text) {
   try {
@@ -39,18 +48,21 @@ const EMPTY = { name: '', website_url: '', sitemap_url: '', exclude_paths: [] };
  *
  * @param {Object} props
  * @param {Object} [props.product] - { name, website_url, sitemap_url, exclude_paths } when editing
+ * @param {Object} [props.facts] - { buyer_summary, pricing_rule, top_competitors[] } as saved (or from the product's data file)
  * @param {Array} [props.documents] - the documents it already has, each can be replaced or removed
  * @param {string} props.companies - the companies it is for, as text
  * @param {boolean} props.busy - saving: nothing can be changed
  * @param {boolean} [props.locked] - may be read, not changed
  * @param {boolean} [props.hasCourse] - there is a course: a new website address asks whether the website moved
  * @param {(values) => void} props.onSubmit - values: name, website_url, sitemap_url, exclude_paths[], documents[]
- *   (new files), texts[], replace[{id, file}], remove[id], and website_move ('same' | 'different') when asked
+ *   (new files), texts[], replace[{id, file}], remove[id], website_move ('same' | 'different') when asked, and
+ *   facts { buyer_summary, pricing_rule, top_competitors[] } only when they changed (on Add: only when typed)
  * @param {(draft) => void} [props.onChange] - { name, website_url, documents, pasted } as typed so far
  */
-export default function ProductForm({ product, documents = [], companies, busy, locked, hasCourse, submitLabel, busyLabel, cancel, error, help, onSubmit, onChange }) {
+export default function ProductForm({ product, facts, documents = [], companies, busy, locked, hasCourse, submitLabel, busyLabel, cancel, error, help, onSubmit, onChange }) {
   const adding = !product;
   const start = product || EMPTY;
+  const startFacts = toFacts(facts);
   const fileInput = useRef(null);
   const replaceInput = useRef(null);
   const [name, setName] = useState(start.name);
@@ -63,6 +75,9 @@ export default function ProductForm({ product, documents = [], companies, busy, 
   const [sitemap, setSitemap] = useState(start.sitemap_url);
   const [leaveOut, setLeaveOut] = useState(start.exclude_paths.join(', '));
   const [pasted, setPasted] = useState('');
+  const [summary, setSummary] = useState(startFacts.buyer_summary);
+  const [pricing, setPricing] = useState(startFacts.pricing_rule);
+  const [competitors, setCompetitors] = useState(startFacts.top_competitors.join(', '));
   const [errors, setErrors] = useState({});
   const [over, setOver] = useState(false);
   // F-19 step 4: with a course, a new address is the same website moved (pages keep their lessons) or another one
@@ -75,8 +90,11 @@ export default function ProductForm({ product, documents = [], companies, busy, 
   }, [onChange, name, website, files, pasted]);
 
   const setChange = (id, change) => setChanges((c) => ({ ...c, [id]: change }));
+  const factsNow = toFacts({ buyer_summary: summary, pricing_rule: pricing, top_competitors: pathList(competitors) });
+  const factsChanged = adding ? hasFacts(factsNow) : JSON.stringify(factsNow) !== JSON.stringify(startFacts);
   const changed =
     adding ||
+    factsChanged ||
     name.trim() !== start.name ||
     website.trim() !== start.website_url ||
     sitemap.trim() !== start.sitemap_url ||
@@ -114,8 +132,12 @@ export default function ProductForm({ product, documents = [], companies, busy, 
         ? 'Add the website, a document or pasted text, so the AI has something to read.'
         : 'Keep the website, a document or pasted text, so the AI has something to read.';
     }
+    if (factsNow.buyer_summary.length > FACT_LIMITS.summary) next.summary = `Use ${FACT_LIMITS.summary} characters or fewer.`;
+    if (factsNow.pricing_rule.length > FACT_LIMITS.pricing) next.pricing = `Use ${FACT_LIMITS.pricing} characters or fewer.`;
+    if (factsNow.top_competitors.length > FACT_LIMITS.competitors) next.competitors = `Up to ${FACT_LIMITS.competitors} competitors.`;
+    else if (factsNow.top_competitors.some((c) => c.length > FACT_LIMITS.competitor)) next.competitors = `Each name has up to ${FACT_LIMITS.competitor} characters.`;
     setErrors(next);
-    if (next.sitemap) setAdvanced(true);
+    if (next.sitemap || next.summary || next.pricing || next.competitors) setAdvanced(true);
     if (Object.keys(next).length) return;
     onSubmit({
       name: name.trim(),
@@ -127,6 +149,7 @@ export default function ProductForm({ product, documents = [], companies, busy, 
       replace: documents.filter((d) => changes[d.id] instanceof File).map((d) => ({ id: d.id, file: changes[d.id] })),
       remove: documents.filter((d) => changes[d.id] === 'remove').map((d) => d.id),
       ...(asksMove ? { website_move: move } : {}),
+      ...(factsChanged ? { facts: factsNow } : {}),
     });
   };
 
@@ -288,7 +311,7 @@ export default function ProductForm({ product, documents = [], companies, busy, 
         </fieldset>
 
         <button type="button" className="tq-disclosure" aria-expanded={advanced} aria-controls="advanced" onClick={() => setAdvanced((v) => !v)}>
-          Advanced: sitemap, pages to leave out, pasted text
+          Advanced: sitemap, pages to leave out, pasted text, what the AI knows
           <Icon name="chevron" />
         </button>
         {advanced && (
@@ -302,6 +325,61 @@ export default function ProductForm({ product, documents = [], companies, busy, 
             <Field label="Pasted text" optional htmlFor="ppaste" help="Anything not on the website or in a document, such as notes from the product team.">
               <textarea id="ppaste" className="tq-textarea" rows={4} value={pasted} onChange={(e) => setPasted(e.target.value)} />
             </Field>
+
+            <fieldset className="tq-group" aria-describedby="pfacts-note">
+              <legend>What the AI knows</legend>
+              <p id="pfacts-note" className="tq-li-detail" style={{ margin: 0 }}>
+                {hasCourse && !adding
+                  ? 'The AI buyer and the scoring use this straight away. Lessons already written keep their text.'
+                  : 'Used when the AI writes the lessons, quizzes and objections, and by the AI buyer and the scoring.'}
+              </p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 20, marginTop: 12 }}>
+                <Field label="What the product is" optional htmlFor="pfsummary" help="One or two sentences, as a buyer would hear it." error={errors.summary}>
+                  <textarea
+                    id="pfsummary"
+                    className="tq-textarea"
+                    rows={2}
+                    maxLength={FACT_LIMITS.summary}
+                    value={summary}
+                    onChange={(e) => setSummary(e.target.value)}
+                    aria-invalid={!!errors.summary}
+                  />
+                </Field>
+                <Field
+                  label="Pricing rule"
+                  optional
+                  htmlFor="pfpricing"
+                  help="The exact prices, plans, trial and minimums a salesperson may quote. The AI never states other prices or discounts."
+                  error={errors.pricing}
+                >
+                  <textarea
+                    id="pfpricing"
+                    className="tq-textarea"
+                    rows={3}
+                    maxLength={FACT_LIMITS.pricing}
+                    value={pricing}
+                    onChange={(e) => setPricing(e.target.value)}
+                    aria-invalid={!!errors.pricing}
+                  />
+                </Field>
+                <Field
+                  label="Top competitors"
+                  optional
+                  htmlFor="pfcompetitors"
+                  help="Separated by commas. Only these get comparison lessons and competitor objections."
+                  error={errors.competitors}
+                >
+                  <input
+                    id="pfcompetitors"
+                    className="tq-input"
+                    type="text"
+                    value={competitors}
+                    onChange={(e) => setCompetitors(e.target.value)}
+                    aria-invalid={!!errors.competitors}
+                  />
+                </Field>
+              </div>
+            </fieldset>
           </div>
         )}
 

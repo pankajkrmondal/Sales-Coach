@@ -1,3 +1,8 @@
+/**
+ * RETIRED with F-23 (19 Dec 2026): this spec covers the Home on the retired GET /admin/dashboard.
+ * It is in no Playwright project and has never run. The Home now uses GET /admin/overview and is
+ * covered by e2e/F-23-admin-home.spec.js (project f23-stubbed). Kept for reference.
+ */
 import { test, expect } from '@playwright/test';
 
 test.describe('F-12: Dashboard service and Home v2', () => {

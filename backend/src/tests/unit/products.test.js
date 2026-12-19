@@ -13,11 +13,15 @@ test('saved settings win over the data file; a missing part falls back to the fi
   assert.equal(loadProductData(merawork, 'product', {}).pricing_rule, 'saved rule');
   assert.equal(loadProductData(merawork, 'course', {}).comparison_path, '/comparisons/'); // from the file
   assert.ok(loadProductData('merawork', 'product', {}).pricing_rule.length > 20); // slug: file only
-  assert.deepEqual(loadProductData({ slug: 'no-such-product', settings: {} }, 'personas', []), []);
+  // G-03 (19 Dec 2026): RETIRED, a product with no file now gets the default presets (defaultBuyers.test.js)
+  // assert.deepEqual(loadProductData({ slug: 'no-such-product', settings: {} }, 'personas', []), []);
+  assert.deepEqual(loadProductData({ slug: 'no-such-product', settings: {} }, 'course', {}), {}); // no default for this part
   const { origin } = effectiveSettings(merawork);
   assert.equal(origin.facts, 'saved');
   assert.equal(origin.course, 'file');
-  assert.equal(effectiveSettings({ slug: 'no-such-product', settings: {} }).origin.segments, 'none');
+  // G-03 (19 Dec 2026): RETIRED, assert.equal(effectiveSettings({ slug: 'no-such-product', settings: {} }).origin.segments, 'none');
+  assert.equal(effectiveSettings({ slug: 'no-such-product', settings: {} }).origin.segments, 'default');
+  assert.equal(effectiveSettings({ slug: 'no-such-product', settings: {} }).origin.facts, 'none');
 });
 
 test('paths are normalised to /prefix/ and the sitemap defaults to the site root', () => {

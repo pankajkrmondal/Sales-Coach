@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { App } from 'antd';
 import dayjs from 'dayjs';
 import { Button, Card, LinkButton, PageHead, Pill } from '../../tq/ui.jsx';
 import api, { errorMessage } from '../../services/api.js';
+import DeleteProductDialog, { forgetProduct } from './DeleteProductDialog.jsx';
 
 /** "Today", "Yesterday", "5 days ago", else "12 Dec 2026". */
 function dayAdded(ts) {
@@ -30,6 +32,9 @@ const nowrap = { whiteSpace: 'nowrap' };
 /** Products list, laid out as in the prototype. */
 export default function Products() {
   const [q, setQ] = useState('');
+  const [deleting, setDeleting] = useState(null); // F-24: the product whose Delete dialog is open
+  const { message } = App.useApp();
+  const queryClient = useQueryClient();
   const { data: products = [], isLoading, error, refetch } = useQuery({
     queryKey: ['admin-products'],
     queryFn: () => api.get('/admin/products').then((r) => r.data.products || []),
@@ -84,7 +89,7 @@ export default function Products() {
                 <th scope="col">Companies</th>
                 <th scope="col" style={nowrap}>Added</th>
                 <th scope="col">
-                  <span className="tq-sr">Open</span>
+                  <span className="tq-sr">Actions</span>
                 </th>
               </tr>
             </thead>
@@ -133,9 +138,17 @@ export default function Products() {
                   </td>
                   <td className="tq-muted" style={nowrap}>{dayAdded(p.created_at)}</td>
                   <td style={{ textAlign: 'right' }}>
-                    <LinkButton to={`/admin/products/${p.id}`} size="sm" w6 aria-label={`Open ${p.name}`}>
-                      Open
-                    </LinkButton>
+                    <span style={{ display: 'inline-flex', gap: 8, justifyContent: 'flex-end' }}>
+                      <LinkButton to={`/admin/products/${p.id}`} size="sm" w6 aria-label={`Open ${p.name}`}>
+                        Open
+                      </LinkButton>
+                      {/* F-24: drafts nobody has learned from, for the Super Admin (the server decides) */}
+                      {p.canDelete && (
+                        <Button kind="danger-outline" size="sm" aria-label={`Delete ${p.name}`} onClick={() => setDeleting(p)}>
+                          Delete
+                        </Button>
+                      )}
+                    </span>
                   </td>
                 </tr>
               ))}
@@ -143,6 +156,18 @@ export default function Products() {
           </table>
         </div>
       </Card>
+      <DeleteProductDialog
+        product={deleting}
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        onDeleted={(gone) => {
+          setDeleting(null);
+          message.success(`${gone.name} is deleted.`);
+          queryClient.setQueryData(['admin-products'], (list) => list?.filter((x) => x.id !== gone.id));
+          forgetProduct(queryClient, gone.id);
+          queryClient.invalidateQueries({ queryKey: ['admin-products'] });
+        }}
+      />
     </>
   );
 }

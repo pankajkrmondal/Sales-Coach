@@ -35,6 +35,11 @@ async function boot(page, { updates, role = 'super_admin', lastRun = { started_a
     if (key === `GET /admin/products/${PID}/updates`) {
       return json({ sources: { websitePages: 12, documents: [{ id: 'd1', title: 'Price list' }], lastRun }, updates });
     }
+    // F-21 step 5: the Certificates card on this view
+    if (key === `GET /admin/products/${PID}/certificates`) return json({ certificates: [] });
+    // F-25: the AI buyers tab in the track strip
+    if (key === `GET /admin/products/${PID}/personas`) return json({ options: {}, personas: [] });
+    if (key === `GET /admin/products/${PID}/objections`) return json({ objections: [] });
     if (key === `POST /admin/content-updates/${U1}/revisions`) return json({ revisions: [{ id: R1 }], skipped: [] }, 202);
     if (key === `POST /admin/content-updates/${U1}/approve` || key === `POST /admin/content-updates/${U2}/approve`) return json({ approvedRevisions: 0, recheckFailed: [] });
     if (key === `POST /admin/content-updates/${U1}/reject`) return json({ rejectedRevisions: 0 });

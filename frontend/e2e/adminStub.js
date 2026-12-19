@@ -84,9 +84,11 @@ export function courseModules(status = 'draft', written = 0) {
  * Answers every /api call. `routes` maps 'METHOD /path' to a body, or to a function (body) => answer, where
  * an answer of { status, json } sets the status too. Returns the list of writes the page made.
  */
-export async function stubAdmin(page, { products = [product()], modules = courseModules(), documents = [], setups = {}, role = 'super_admin', routes = {} } = {}) {
+export async function stubAdmin(page, { products = [product()], modules = courseModules(), documents = [], setups = {}, segments = [], certificates = [], sales = { available: false, isAdmin: true }, role = 'super_admin', routes = {} } = {}) {
   const calls = [];
-  const state = { products, modules, documents, setups };
+  // segments and certificates (F-21): GET /admin/products/:id/segments and /certificates answer these by default
+  // sales (F-21 step 6): GET /learn/programs/:id/sales, none by default
+  const state = { products, modules, documents, setups, segments, certificates, sales };
   await page.addInitScript(() => localStorage.setItem('sc_token', 'stub'));
   await page.route('**/api/**', async (route) => {
     const req = route.request();
@@ -106,13 +108,21 @@ export async function stubAdmin(page, { products = [product()], modules = course
     }
     if (key === 'GET /admin/products') return send({ products: state.products });
     if (key === 'GET /admin/companies') return send({ companies: [{ ...ORG, slug: 'aapna', status: 'active', users: 3, products: 1, teams: 1, admins: [] }] });
-    const m = path.match(/^\/admin\/products\/([^/]+)\/(setup|course|documents)$/);
+    const m = path.match(/^\/admin\/products\/([^/]+)\/(setup|course|documents|segments|certificates)$/);
     const p = m && state.products.find((x) => x.id === m[1]);
     if (p && req.method() === 'GET') {
       if (m[2] === 'setup') return send(setup(p, state.setups[p.id]));
       if (m[2] === 'course') return send({ program: { ...p.program, modules: state.modules } });
+      if (m[2] === 'segments') return send({ segments: state.segments });
+      if (m[2] === 'certificates') return send({ certificates: state.certificates });
       return send({ documents: state.documents });
     }
+    if (key === `GET /learn/programs/${PROG}/sales`) return send(state.sales);
+    // F-25: the AI buyers tab in the track strip asks for both on every product page; none by default
+    if (/^\/admin\/products\/[^/]+\/personas$/.test(path) && req.method() === 'GET') {
+      return send({ success: true, program: { id: PROG, settings: {} }, options: {}, personas: [] });
+    }
+    if (/^\/admin\/products\/[^/]+\/objections$/.test(path) && req.method() === 'GET') return send({ success: true, objections: [] });
     if (key === `GET /admin/programs/${PROG}/tracks`) {
       const of = (id, name, kinds) => ({
         id,

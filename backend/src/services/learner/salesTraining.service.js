@@ -2,8 +2,8 @@
  * Sales training (stage 2 of 4): Sales basics (five topics, each Learn it, See it, Try it
  * and a quiz) and the optional Beta categories (Calling, Emails).
  *
- * Content: prisma/data/sales-training/<product>.js, the same data as the prototype, until
- * it comes from an API or from Tracks. Progress: sales_topic_progress, one row per learner
+ * Content: prisma/data/sales-training/<product>.js, the same data as the prototype, else the
+ * default for every product (default.js, G-02), until it comes from an API or from Tracks. Progress: sales_topic_progress, one row per learner
  * and topic. Try it feedback checks the reply's words, like the prototype; it calls no AI.
  *
  * Rules (as the prototype): Sales training opens when Product learning is finished; topics
@@ -14,11 +14,11 @@
 import prisma from '../../config/database.js';
 import AppError from '../../utils/AppError.js';
 import { assertProgramAccess, isProgramAdmin, programView } from './progress.service.js';
-import { salesContentFor } from './salesContent.js';
+import { salesContentFor, salesOrigin } from './salesContent.js';
 
 async function contentFor(user, programId) {
   const program = await assertProgramAccess(user, programId);
-  return { program, content: salesContentFor(program.product?.name) };
+  return { program, content: salesContentFor(program.product) };
 }
 
 const iso = (d) => (d ? d.toISOString() : null);
@@ -48,7 +48,7 @@ async function progressRows(userId, programId) {
  */
 async function assertStepOpen(user, programId, topicId, step) {
   const view = await programView(user, programId);
-  const content = salesContentFor(view.program.product?.name);
+  const content = salesContentFor(view.program.product);
   if (!content) throw new AppError('This course has no Sales training.', 404);
   const topics = content.BASICS.topics;
   const idx = topics.findIndex((t) => t.id === topicId);
@@ -92,6 +92,8 @@ export async function salesView(user, programId) {
   return {
     available: true,
     isAdmin: admin,
+    // G-02: 'file' (the product's own Sales training) or 'default' (every other product's)
+    origin: salesOrigin(content),
     steps: TOPIC_STEPS,
     basics: {
       id: BASICS.id,

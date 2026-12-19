@@ -51,12 +51,26 @@ const USER_INCLUDE = {
   team_members: { select: { role: true, team: { select: { id: true, name: true } } } },
 };
 
+/**
+ * G-01: one course as the user forms list it. `live` = its product is published (learners
+ * see it). Pure, unit-tested.
+ */
+export function courseOption(p) {
+  return { id: p.id, name: p.name, product_id: p.product_id, product_name: p.product?.name ?? null, live: p.product?.status === 'published' };
+}
+
 /** Everything the user forms need: roles the actor may give, and the company's programs, products and teams. */
 export async function accessOptions(actor, orgId) {
   const org = await targetOrganization(actor, orgId);
   const [programs, products, teams, companies] = await Promise.all([
     // Courses of products the company owns or is assigned (doc 15, Phase 3)
-    prisma.programs.findMany({ where: programsAvailableTo(org.id), select: { id: true, name: true, product_id: true }, orderBy: { name: 'asc' } }),
+    // G-01 (19 Dec): also the product's status, so the forms can say "not live yet". RETIRED select:
+    // prisma.programs.findMany({ where: programsAvailableTo(org.id), select: { id: true, name: true, product_id: true }, orderBy: { name: 'asc' } }),
+    prisma.programs.findMany({
+      where: programsAvailableTo(org.id),
+      select: { id: true, name: true, product_id: true, product: { select: { name: true, status: true } } },
+      orderBy: { name: 'asc' },
+    }),
     prisma.products.findMany({ where: { organization_id: org.id }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
     prisma.teams.findMany({ where: { organization_id: org.id }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
     actor.role === ROLES.SUPER_ADMIN
@@ -66,7 +80,7 @@ export async function accessOptions(actor, orgId) {
   return {
     organization: org,
     roles: assignableRoles(actor, org.id).map((r) => ({ value: r, label: ROLE_LABELS[r] })),
-    programs,
+    programs: programs.map(courseOption),
     products,
     teams,
     companies,

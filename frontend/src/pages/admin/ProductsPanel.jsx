@@ -25,6 +25,8 @@ const STATE = {
 const ORIGIN = {
   saved: { color: 'green', text: 'Saved here' },
   file: { color: 'gold', text: 'From the data file (not saved here yet)' },
+  // G-03 (19 Dec 2026): the defaults every product starts with (backend productDefaults.js)
+  default: { color: 'blue', text: 'Default (not saved here yet)' },
   none: { color: 'default', text: 'Not set' },
 };
 export const ACCEPT = '.pdf,.docx,.pptx,.txt,.md,.json';

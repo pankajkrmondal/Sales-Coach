@@ -9,6 +9,7 @@
 | Prompt | Route | Output schema |
 | :--- | :--- | :--- |
 | `segment_profile.v1.md` | `segment_profile` (Tier 3) | `schemas/segmentProfile.js` |
+| `segment_profile_material.v1.md` | `segment_profile` (Tier 3) | `schemas/segmentProfile.js`. G-03: a customer with no page, written from passages of the product's material; buyer pains and goals may use general knowledge of the role, product claims only from the passages |
 | `objection_library.v1.md` | `objection_library` (Tier 3) | `schemas/objectionLibrary.js` |
 | `course_outline.v1.md` | `course_outline` (Tier 3) | `schemas/courseOutline.js` |
 | `lesson_write.v1.md` | `lesson_write` (Tier 3) | `schemas/lesson.js` |

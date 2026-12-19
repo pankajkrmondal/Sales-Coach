@@ -5,11 +5,42 @@
  * own company; a product manager their own company's learners of their products.
  */
 import prisma from '../../config/database.js';
+import config from '../../config/index.js';
 import { ADMIN_ROLES, ROLES, USER_STATUS } from '../../config/roles.js';
+import { istPeriodStart } from '../../utils/time.js';
 import { accessibleProductIds } from '../users/access.service.js';
+import { STATUS_SELECT, withStatusFields } from '../admin/productStatus.service.js';
 import { learnerReadiness, validCertificate } from './certificate.service.js';
 
 const DAY = 24 * 60 * 60 * 1000;
+
+// F-23: the whole overview is cached for 60 s per user and scope. Readiness is still worked out
+// one learner at a time (learnerReadiness), so the admin Home must not run it on every visit.
+const CACHE_TTL = 60 * 1000;
+const cache = new Map();
+
+/** The cache key: one entry per user and chosen company ("all" when none is chosen). */
+export function cacheKey(user, orgId) {
+  return `${user.id}:${orgId || 'all'}`;
+}
+
+/** "Ready to go live" items: products whose every module is approved (step "ready"), F-23. */
+export function goLiveItems(products) {
+  return products
+    .filter((p) => p.step === 'ready')
+    .map((p) => ({
+      kind: 'go_live', product: p.name, productId: p.id,
+      title: 'Ready to go live', text: 'Every module is approved · choose who learns it and send the invitations',
+      // Waiting since the last module was approved
+      since: (p.modules || []).reduce((t, m) => (m.readyAt && (!t || m.readyAt > t) ? m.readyAt : t), null),
+    }));
+}
+
+/** AI spend per active learner, rounded to cents; null when nobody was active (F-23). */
+export function perLearner(usd, activeLearners) {
+  if (!activeLearners) return null;
+  return Math.round((usd / activeLearners) * 100) / 100;
+}
 export const STAGES = ['not_started', 'learning', 'sales', 'practise', 'certification', 'certified'];
 
 /**
@@ -29,7 +60,7 @@ function daysAgo(date, now = Date.now()) {
   return date ? Math.floor((now - new Date(date).getTime()) / DAY) : null;
 }
 
-async function scopeFor(user, orgId) {
+export async function scopeFor(user, orgId) {
   const isSuper = user.role === ROLES.SUPER_ADMIN;
   const orgIds = isSuper ? (orgId ? [orgId] : null) : [user.organization_id];
   const productIds = user.role === ROLES.PRODUCT_MANAGER ? await accessibleProductIds(user) : null;
@@ -43,10 +74,12 @@ async function actionItems(user, { isSuper, orgIds, productIds }) {
   const productWhere = productIds
     ? { id: { in: productIds } }
     : isSuper
-      ? (orgIds ? { companies: { some: { organization_id: { in: orgIds } } } } : {})
+      // A chosen company: the products it owns and those assigned to it (F-23)
+      ? (orgIds ? { OR: [{ organization_id: { in: orgIds } }, { companies: { some: { organization_id: { in: orgIds } } } }] } : {})
       : { organization_id: user.organization_id };
   {
-    const products = await prisma.products.findMany({ where: productWhere, select: { id: true, name: true } });
+    const products = (await prisma.products.findMany({ where: productWhere, select: { id: true, name: true, ...STATUS_SELECT } })).map((p) => withStatusFields(p));
+    items.push(...goLiveItems(products));
     const ids = products.map((p) => p.id);
     const name = (id) => products.find((p) => p.id === id)?.name || '';
     if (ids.length) {
@@ -134,11 +167,21 @@ async function actionItems(user, { isSuper, orgIds, productIds }) {
 }
 
 export async function adminOverview(user, { orgId } = {}) {
+  const key = cacheKey(user, orgId);
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_TTL) return hit.data;
+  const data = await buildOverview(user, { orgId });
+  cache.set(key, { at: Date.now(), data });
+  return data;
+}
+
+async function buildOverview(user, { orgId } = {}) {
   const scope = await scopeFor(user, orgId);
   const { orgIds, productIds } = scope;
   const now = Date.now();
   const weekAgo = new Date(now - 7 * DAY);
-  const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+  // The IST month, as the AI caps count it (F-23: was the server's local month)
+  const monthStart = istPeriodStart('month');
 
   const learners = await prisma.users.findMany({
     where: {
@@ -240,13 +283,42 @@ export async function adminOverview(user, { orgId } = {}) {
   }
   help.sort((a, b) => b.weight - a.weight);
 
+  const activeMonth = rows.filter((r) => r.l.last_login_at && new Date(r.l.last_login_at) >= monthStart).length;
+
+  // Learners per product, for the Home's products table (F-23): one query over the learners in scope
+  const learnersByProduct = {};
+  if (ids.length) {
+    const enrolled = await prisma.enrollments.findMany({
+      where: { user_id: { in: ids }, program: { type: 'sales' } },
+      select: { user_id: true, program: { select: { product_id: true } } },
+    });
+    const seen = new Set();
+    for (const e of enrolled) {
+      const k = `${e.program.product_id}:${e.user_id}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      learnersByProduct[e.program.product_id] = (learnersByProduct[e.program.product_id] || 0) + 1;
+    }
+  }
+
+  // AI spend this IST month, for the Super Admin only; for the chosen company when there is one (F-23)
+  let ai;
+  if (scope.isSuper) {
+    const spend = await prisma.ai_usage_log.aggregate({
+      where: { environment: config.env, created_at: { gte: monthStart }, ...(orgIds ? { organization_id: { in: orgIds } } : {}) },
+      _sum: { cost_usd: true },
+    });
+    const monthUsd = Number(spend._sum.cost_usd || 0);
+    ai = { monthUsd, perActiveLearnerUsd: perLearner(monthUsd, activeMonth) };
+  }
+
   return {
     scope: { orgId: orgId || null, all: scope.isSuper && !orgId },
     actions: await actionItems(user, scope),
     stages: { counts, total: rows.length },
     week: {
       active: rows.filter((r) => r.l.last_login_at && new Date(r.l.last_login_at) >= weekAgo).length,
-      activeMonth: rows.filter((r) => r.l.last_login_at && new Date(r.l.last_login_at) >= monthStart).length,
+      activeMonth,
       invited: rows.length,
       lessons: lessonsWeek,
       quizFirstPass,
@@ -257,5 +329,7 @@ export async function adminOverview(user, { orgId } = {}) {
     help: help.slice(0, 6).map(({ weight, ...h }) => h),
     // Stage of every learner in scope, for the People list
     stageByUser: Object.fromEntries(rows.map((r) => [r.l.id, r.stage])),
+    learnersByProduct,
+    ...(ai ? { ai } : {}),
   };
 }

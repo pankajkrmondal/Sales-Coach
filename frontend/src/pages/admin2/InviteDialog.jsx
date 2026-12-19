@@ -1,19 +1,30 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { App, Modal } from 'antd';
 import { Button, Field } from '../../tq/ui.jsx';
 import { ROLE_LABEL, BETA_ROLES } from '../../tq/data.js';
-import api from '../../services/api.js';
+import api, { errorMessage } from '../../services/api.js';
+import { CheckList, courseItem, useAccessOptions } from './peopleOptions.jsx';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function InviteDialog({ open, isSuper, companies, userOrgId, onClose, onSent }) {
   const { message } = App.useApp();
-  const [v, setV] = useState({ name: '', email: '', company: isSuper ? '' : userOrgId, role: 'learner', team: '' });
+  // G-01 (19 Dec): the company starts as your own (Internal for the Super Admin), and courses are given here.
+  // RETIRED: const [v, setV] = useState({ name: '', email: '', company: isSuper ? '' : userOrgId, role: 'learner', team: '' });
+  const [v, setV] = useState({ name: '', email: '', company: userOrgId || '', role: 'learner', team: '', courses: [] });
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
 
+  const options = useAccessOptions(v.company);
+  const courses = options.data?.programs || [];
+
+  // One course: ticked for you, as in the old admin's user form. A company change clears the ticks (set below).
+  useEffect(() => {
+    if (options.data && courses.length === 1) setV((x) => (x.courses.length ? x : { ...x, courses: [courses[0].id] }));
+  }, [options.data]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const set = (k) => (e) => {
-    setV((x) => ({ ...x, [k]: e.target.value, ...(k === 'company' ? { team: '' } : {}) }));
+    setV((x) => ({ ...x, [k]: e.target.value, ...(k === 'company' ? { team: '', courses: [] } : {}) }));
   };
 
   const submit = async () => {
@@ -32,6 +43,7 @@ export default function InviteDialog({ open, isSuper, companies, userOrgId, onCl
         organizationId: v.company,
         role: v.role,
         teamIds: v.team ? [v.team] : [],
+        programIds: v.courses,
         sendInvite: true,
       });
       onSent({
@@ -41,7 +53,7 @@ export default function InviteDialog({ open, isSuper, companies, userOrgId, onCl
         inviteSent: res.data.inviteSent,
       });
     } catch (err) {
-      message.error(err.response?.data?.message || 'Failed to invite user');
+      message.error(errorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -58,8 +70,10 @@ export default function InviteDialog({ open, isSuper, companies, userOrgId, onCl
       footer={
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
           <Button onClick={onClose}>Cancel</Button>
-          <Button kind="primary" onClick={submit} loading={loading}>
-            Send invitation
+          {/* G-01: the tq Button has no loading prop (it reached the DOM and logged a React warning). RETIRED:
+          <Button kind="primary" onClick={submit} loading={loading}>Send invitation</Button> */}
+          <Button kind="primary" onClick={submit} disabled={loading} aria-busy={loading}>
+            {loading ? 'Sending…' : 'Send invitation'}
           </Button>
         </div>
       }
@@ -91,6 +105,18 @@ export default function InviteDialog({ open, isSuper, companies, userOrgId, onCl
             {isSuper && <option value="product_manager">Product Manager (Beta)</option>}
           </select>
         </Field>
+        <CheckList
+          id="inv-courses"
+          legend="Courses"
+          optional
+          items={courses.map(courseItem)}
+          value={v.courses}
+          onChange={(ids) => setV((x) => ({ ...x, courses: ids }))}
+          loading={!!v.company && options.isLoading}
+          error={options.isError ? 'Could not load the courses. You can still send the invitation and give a course later with Edit.' : null}
+          empty={v.company ? 'This company has no course yet.' : 'Choose the company first.'}
+          help="They can start once the course is live. You can change this later with Edit."
+        />
       </div>
     </Modal>
   );

@@ -9,6 +9,7 @@ import { callAI } from '../../ai/gateway.js';
 import { loadPrompt, renderPrompt } from '../../ai/prompts/index.js';
 import { segmentProfileSchema } from '../../ai/schemas/segmentProfile.js';
 import { sha256 } from '../../utils/hash.js';
+import { searchMaterial, segmentQuery } from '../products/material.service.js';
 
 /**
  * @param {object} p
@@ -69,6 +70,68 @@ export async function buildSegmentProfile({ sourceId, dimension, segmentName, us
       approved_by: null,
       approved_at: null,
     },
+  });
+  return { segment, skipped: false, costUsd, cached };
+}
+
+const MATERIAL_PROMPT = { name: 'segment_profile_material', version: 1 };
+
+/** The passages as the prompt takes them (pure). */
+export function materialText(passages) {
+  return passages.map((p) => `<passage url="${p.url}">\n${p.body}\n</passage>`).join('\n\n');
+}
+
+/**
+ * G-03 (19 Dec 2026): the profile of a customer with no page (the default customer roles), written
+ * from the passages of the product's material that best match the customer. A row that already
+ * has a profile (draft or approved) is left alone unless `force`: "Write the profiles" writes only
+ * the missing ones, and regenerating would reset an approval.
+ * @param {object} p
+ * @param {string} p.productId
+ * @param {'need'|'team'|'industry'|'role'|'size'|'custom'} p.dimension
+ * @param {string} p.segmentName  e.g. "CFO"
+ * @param {string} [p.userId]
+ * @param {boolean} [p.force]
+ * @returns {Promise<{ segment: object, skipped: boolean, costUsd: number, cached: boolean }>}
+ */
+export async function buildSegmentProfileFromMaterial({ productId, dimension, segmentName, userId = null, force = false }) {
+  const product = await prisma.products.findUniqueOrThrow({ where: { id: productId } });
+  const where = { product_id_dimension_name: { product_id: product.id, dimension, name: segmentName } };
+  const current = await prisma.product_segments.findUnique({ where });
+  // A written profile carries the hash of what it was written from; a registered row has none
+  if (!force && current?.content_hash) return { segment: current, skipped: true, costUsd: 0, cached: false };
+
+  const passages = await searchMaterial(product.id, segmentQuery(product.name, dimension, segmentName), { userId });
+  if (!passages.length) throw new Error(`Nothing in the product's material to write "${segmentName}" from. Read the website and documents first.`);
+  const text = materialText(passages);
+
+  const prompt = loadPrompt(MATERIAL_PROMPT.name, MATERIAL_PROMPT.version);
+  const system = renderPrompt(prompt.text, { product_name: product.name, dimension, segment_name: segmentName });
+  const { data, model, costUsd, cached } = await callAI({
+    route: 'segment_profile',
+    system,
+    messages: [{ role: 'user', content: text }],
+    schema: segmentProfileSchema,
+    schemaName: 'segment_profile',
+    promptVersion: prompt.version,
+    userId,
+    productId: product.id,
+  });
+
+  const profile = { ...data, _meta: { model, prompt_version: prompt.version, source_urls: passages.map((p) => p.url) } };
+  const segment = await prisma.product_segments.upsert({
+    where,
+    create: {
+      organization_id: product.organization_id,
+      product_id: product.id,
+      dimension,
+      name: segmentName,
+      source_url: null,
+      profile,
+      status: 'draft',
+      content_hash: sha256(text),
+    },
+    update: { profile, status: 'draft', content_hash: sha256(text), approved_by: null, approved_at: null },
   });
   return { segment, skipped: false, costUsd, cached };
 }

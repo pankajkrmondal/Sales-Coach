@@ -7,6 +7,7 @@ import { Alert, Card, Skeleton, Tag } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import api, { errorMessage } from '../../services/api.js';
+import { useAdminPath } from './base.js';
 
 const usd = (n) => `$${Number(n || 0).toFixed(2)}`;
 const onOff = (v) => (v ? 'On' : 'Off');
@@ -43,6 +44,7 @@ const BETA = [
 ];
 
 export default function SettingsPage() {
+  const at = useAdminPath();
   const { data, isLoading, error } = useQuery({
     queryKey: ['admin-settings-overview'],
     queryFn: () => api.get('/admin/settings/overview').then((r) => r.data),
@@ -88,7 +90,7 @@ export default function SettingsPage() {
             <div>
               <span className="for">For: {b.for}</span>
               <b>{b.title}</b>
-              <span>{b.text}{b.link && <> <Link to={b.link}>Open</Link></>}</span>
+              <span>{b.text}{b.link && <> <Link to={at(b.link)}>Open</Link></>}</span>
             </div>
             <Tag className="mw-round-tag mw-beta">Beta</Tag>
           </div>
@@ -97,7 +99,7 @@ export default function SettingsPage() {
           <div>
             <span className="for">For: everyone</span>
             <b>Public sign-up</b>
-            <span>The sign-up page is {data.signupEnabled ? 'open' : 'closed'} now. Change it on <Link to="/admin/signups">Sign-up approvals</Link>.</span>
+            <span>The sign-up page is {data.signupEnabled ? 'open' : 'closed'} now. Change it on <Link to={at('/admin/signups')}>Sign-up approvals</Link>.</span>
           </div>
           <Tag className="mw-round-tag" color={data.signupEnabled ? 'green' : 'default'}>{data.signupEnabled ? 'Open' : 'Closed'}</Tag>
         </div>

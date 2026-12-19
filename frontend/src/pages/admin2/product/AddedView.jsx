@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { App } from 'antd';
+import { useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api, { errorMessage } from '../../../services/api.js';
 import { defaultSitemap, saveProduct } from '../../../services/addProduct.js';
-import { Band } from '../../../tq/ui.jsx';
+import { Band, Button } from '../../../tq/ui.jsx';
+import DeleteProductDialog, { forgetProduct } from '../DeleteProductDialog.jsx';
 import FactsCard from './FactsCard.jsx';
 import ProductForm from './ProductForm.jsx';
 import { sourceCounts, total } from './sources.js';
@@ -16,6 +18,8 @@ export default function AddedView({ product, setup, goTo }) {
   const [version, setVersion] = useState(0); // a new version starts the form again from what is saved
   const [error, setError] = useState('');
   const [progress, setProgress] = useState('');
+  const [deleting, setDeleting] = useState(false); // F-24
+  const navigate = useNavigate();
   const docsQ = useQuery({
     queryKey: ['product-documents', product.id],
     queryFn: async () => (await api.get(`/admin/products/${product.id}/documents`)).data.documents || [],
@@ -90,6 +94,8 @@ export default function AddedView({ product, setup, goTo }) {
             sitemap_url: saved.sitemap_url && saved.sitemap_url !== defaultSitemap(website) ? saved.sitemap_url : '',
             exclude_paths: saved.exclude_paths || [],
           }}
+          // F-21: saved facts, or the product's data file until they are first saved (productData.js)
+          facts={setup.settings?.facts}
           documents={docsQ.data}
           companies={product.companies.map((c) => c.name).join(', ')}
           busy={save.isPending}
@@ -111,6 +117,38 @@ export default function AddedView({ product, setup, goTo }) {
 
         <FactsCard facts={facts} />
       </div>
+
+      {/* F-24: only the Super Admin gets canDelete or a deleteNote; others see nothing here */}
+      {(product.canDelete || product.deleteNote) && (
+        <section className="tq-card p24" aria-labelledby="delete-h" style={{ alignItems: 'flex-start', gap: 12 }}>
+          <h2 id="delete-h" className="tq-h2 md">
+            Delete this product
+          </h2>
+          <p className="tq-small">
+            {product.canDelete
+              ? 'Removes the product with its course, what the AI read, customers, objections and sales calls. The AI cost log and the activity log are kept. This cannot be undone.'
+              : product.deleteNote}
+          </p>
+          {product.canDelete && (
+            <Button kind="danger-outline" onClick={() => setDeleting(true)} disabled={save.isPending}>
+              Delete product
+            </Button>
+          )}
+        </section>
+      )}
+      <DeleteProductDialog
+        product={product}
+        open={deleting}
+        onClose={() => setDeleting(false)}
+        onDeleted={(gone) => {
+          setDeleting(false);
+          navigate('/admin/products', { replace: true });
+          message.success(`${gone.name} is deleted.`);
+          forgetProduct(queryClient, gone.id);
+          queryClient.setQueryData(['admin-products'], (list) => list?.filter((x) => x.id !== gone.id));
+          queryClient.invalidateQueries({ queryKey: ['admin-products'] });
+        }}
+      />
     </>
   );
 }

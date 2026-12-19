@@ -33,9 +33,10 @@ function RequireAuth({ roles, children }) {
   const { user, loading } = useAuth();
   const location = useLocation();
   if (loading) return <Spin fullscreen />;
-  if (!user) return <Navigate to="/login" replace />;
+  // Remember the page asked for, so sign-in (and a forced password change) can return to it
+  if (!user) return <Navigate to="/login" state={{ from: location }} replace />;
   // An admin-created account (or a reset password) must choose its own password first (G1)
-  if (user.must_change_password && location.pathname !== '/change-password') return <Navigate to="/change-password" replace />;
+  if (user.must_change_password && location.pathname !== '/change-password') return <Navigate to="/change-password" state={{ from: location }} replace />;
   if (roles && !roles.includes(user.role)) return <Navigate to={homePathFor(user.role)} replace />;
   return children;
 }

@@ -142,6 +142,9 @@ export function useSales(programId) {
   };
 }
 
+/** "the Acme sales team", or "your sales team" when the course has no product name (G-02: every product has Sales training). */
+export const salesTeam = (product) => (product ? `the ${product} sales team` : 'your sales team');
+
 /** "Stage 3 of 4" for a stage key: four stages with Sales training, three without. */
 export function stageLabel(sales, key) {
   const order = sales?.available ? ['learning', 'sales', 'practise', 'certification'] : ['learning', 'practise', 'certification'];

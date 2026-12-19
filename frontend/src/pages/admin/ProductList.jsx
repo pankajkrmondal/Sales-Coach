@@ -16,6 +16,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { ORG_ADMIN_ROLES, ROLES } from '../../constants/roles.js';
 import { useAdminProduct, useAdminProducts } from './AdminProduct.jsx';
 import { ACCEPT, TextSourceFields } from './ProductsPanel.jsx';
+import { useAdminPath } from './base.js';
 
 export const COURSE_STATE = {
   no_course: { color: 'default', text: 'No course yet' },
@@ -62,6 +63,7 @@ export function useCompanyOptions(enabled) {
 // ── Add new product ──────────────────────────────────────────────────
 
 function NewProductDrawer({ open, onClose }) {
+  const at = useAdminPath();
   const { message } = App.useApp();
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -125,7 +127,7 @@ function NewProductDrawer({ open, onClose }) {
       if (problems.length) message.warning({ content: `${product.name} added, with problems: ${problems.join('; ')}`, duration: 10 });
       else message.success(reading ? `${product.name} added. Reading its sources now.` : `${product.name} added`);
       close();
-      navigate(`/admin/products/${product.id}`);
+      navigate(at(`/admin/products/${product.id}`));
     },
     onError: (err) => {
       setStage(null);
@@ -232,6 +234,7 @@ function NewProductDrawer({ open, onClose }) {
 // ── List ─────────────────────────────────────────────────────────────
 
 export default function ProductList() {
+  const at = useAdminPath();
   const { user } = useAuth();
   const navigate = useNavigate();
   const { data: products, isLoading } = useAdminProducts();
@@ -246,7 +249,7 @@ export default function ProductList() {
       .some((v) => v && v.toLowerCase().includes(s)));
   }, [products, q]);
 
-  const open = (p) => p.canEdit && navigate(`/admin/products/${p.id}`);
+  const open = (p) => p.canEdit && navigate(at(`/admin/products/${p.id}`));
 
   return (
     <>

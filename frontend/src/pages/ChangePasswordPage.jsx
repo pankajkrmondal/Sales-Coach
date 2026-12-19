@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Alert, Button, Form, Input, Typography } from 'antd';
 import { LockOutlined } from '@ant-design/icons';
 import { AuthShell } from '../components/ui.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { errorMessage } from '../services/api.js';
-import { homePathFor } from '../constants/roles.js';
+import { homePathFor, safeNext } from '../constants/roles.js';
 import { AUTH_FEATURES } from './LoginPage.jsx';
 
 /**
@@ -15,6 +15,7 @@ import { AUTH_FEATURES } from './LoginPage.jsx';
 export default function ChangePasswordPage() {
   const { user, changePassword, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const forced = Boolean(user?.must_change_password);
@@ -24,7 +25,8 @@ export default function ChangePasswordPage() {
     setSubmitting(true);
     try {
       const u = await changePassword(currentPassword, newPassword);
-      navigate(homePathFor(u.role), { replace: true });
+      // Back to the page that was asked for before the forced change, if any
+      navigate(safeNext(location.state?.from) ?? homePathFor(u.role), { replace: true });
     } catch (err) {
       setError(errorMessage(err));
     } finally {
