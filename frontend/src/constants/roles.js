@@ -40,3 +40,15 @@ export function homePathFor(role) {
   if (role === ROLES.SALES_MANAGER) return '/manager';
   return '/learn';
 }
+
+/**
+ * A path to return to after sign-in, or null. Only a path inside this app is accepted
+ * ("/learn/...", not "//other.site" or a full URL), and never the sign-in pages themselves.
+ * Takes a string or a router location ({ pathname, search, hash }).
+ */
+export function safeNext(next) {
+  const path = typeof next === 'string' ? next : next?.pathname ? `${next.pathname}${next.search || ''}${next.hash || ''}` : null;
+  if (!path || !path.startsWith('/') || path.startsWith('//') || path.includes('\\')) return null;
+  if (/^\/(login|signup|change-password)(\/|\?|#|$)/.test(path)) return null;
+  return path;
+}

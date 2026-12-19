@@ -21,7 +21,7 @@ Updated as each step finishes. Status: Not started · In progress · Done · Blo
 | 6 | Live run in E2E Test Co, without AI | Done | 18 Dec. `backend/scripts/e2e-f19-fixture.mjs` (`create` / `remove`) writes one throw-away product to E2E Test Co with no AI; `frontend/e2e/F-19-edit-course-live.spec.js` (project `f19-live`) runs 10 tests against the real API: module edit, lesson edit and approve, lesson add, move and delete, live module refusals (409), live lesson draft then live, question edit and approve (live and not live), Add module by hand and Approve plan (no academy run queued). 10 of 10 on two runs; the product was removed afterwards and nothing else in the database changed. Not run live: moved website (unit tests, as planned), objections and AI buyers (stubbed spec only) |
 | 7 | Close: FEATURES.md, heads-up log, WORK_LOG.md | Done | 18 Dec. `FEATURES.md` row set to Done; heads-up entry added to `docs/super-admin/README.md` (routes, Product knowledge add and move, lookup fix, moved website); `WORK_LOG.md` entry added. Still to do by hand: tell Rohit (below), and commit when asked |
 
-**To tell Rohit:** adding a module at the end of a live course now also covers Product knowledge. Told: *(fill in)*.
+**To tell Rohit:** adding a module at the end of a live course now also covers Product knowledge. Told: not yet; listed in [ROHIT-HANDOFF.md](../ROHIT-HANDOFF.md).
 
 ---
 

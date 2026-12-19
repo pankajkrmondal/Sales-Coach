@@ -17,6 +17,9 @@ test('rules validation: every limit from the backlog', () => {
     [{ min_practice_calls: null }, true], [{ min_practice_calls: 1 }, true], [{ min_practice_calls: 50 }, true],
     [{ min_practice_calls: 0 }, false], [{ min_practice_calls: 51 }, false],
     [{ cert_required_personas: 1 }, true], [{ cert_required_personas: 5 }, true], [{ cert_required_personas: 0 }, false], [{ cert_required_personas: 6 }, false],
+    // F-21: the Practise and certificate switches
+    [{ practice_requires_course: false }, true], [{ practice_requires_course: true }, true], [{ practice_requires_course: 'no' }, false],
+    [{ scoring_confirmed: true }, true], [{ scoring_confirmed: 1 }, false], [{ scoring_confirmed: null }, false],
     [{}, false], [{ surprise: 1 }, false],
   ];
   for (const [input, expected] of table) assert.equal(ok(input), expected, JSON.stringify(input));
@@ -31,12 +34,23 @@ test('defaults keep today\'s behaviour', () => {
   assert.deepEqual(effectiveRules({}, 'HR One'), {
     pass_mark: 80, overall_pass_mark: 80, strict_order: true,
     certificate_title: 'Certified HR One Sales Professional', min_practice_calls: null, cert_required_personas: 1,
+    practice_requires_course: true, scoring_confirmed: false,
   });
   assert.equal(effectiveRules({ strict_order: false }).strict_order, false);
   assert.equal(effectiveRules({ min_practice_calls: 5 }).min_practice_calls, 5);
 });
 
-test('merge touches only the six rules and clears the minimum with null', () => {
+test('F-21: the switches read as the learner side reads them', () => {
+  // roleplayGates: only an explicit false opens Practise early; certificate.service.js: only true drops "Pilot"
+  assert.equal(effectiveRules({ practice_requires_course: false }).practice_requires_course, false);
+  assert.equal(effectiveRules({ practice_requires_course: null }).practice_requires_course, true);
+  assert.equal(effectiveRules({ scoring_confirmed: true }).scoring_confirmed, true);
+  assert.equal(effectiveRules({ scoring_confirmed: 'yes' }).scoring_confirmed, false);
+  const next = mergeRules({ cert_required_personas: 2, go_live: { at: 'x' } }, { practice_requires_course: false, scoring_confirmed: true });
+  assert.deepEqual(next, { cert_required_personas: 2, go_live: { at: 'x' }, practice_requires_course: false, scoring_confirmed: true });
+});
+
+test('merge touches only the rules and clears the minimum with null', () => {
   const stored = { pass_mark: 80, questions_before_live: true, go_live: { at: 'x' }, min_practice_calls: 5 };
   const next = mergeRules(stored, { pass_mark: 60, min_practice_calls: null });
   assert.equal(next.pass_mark, 60);

@@ -73,6 +73,29 @@ export const BUYER_STATUS = {
 /** Same as the server (persona.service.js MIN_OBJECTIONS, MAX_OBJECTIONS). */
 export const BUYER_OBJECTIONS = { min: 3, max: 5 };
 
+/**
+ * G-04 (19 Dec 2026): how a buyer plays in practice calls, set by the Super Admin (card.mood). Same three
+ * as the server (buyer.js DIFFICULTIES) and the learner's chat label. Certification calls are always Realistic.
+ */
+export const BUYER_MOODS = [
+  ['easy', 'Easy', 'Open and friendly; raises only the main concerns.'],
+  ['realistic', 'Realistic', 'Like a real busy buyer.'],
+  ['tough', 'Tough', 'Rushed and sceptical; pushes back and asks for proof.'],
+];
+export const DEFAULT_BUYER_MOOD = 'realistic';
+export const CERT_MOOD_NOTE = 'Certification calls are always Realistic, so every learner meets the same test.';
+/** G-04: same limit as the server (buyer.js ADMIN_PROMPT_MAX). */
+export const BUYER_PROMPT_MAX = 500;
+export const BUYER_PROMPT_HELP =
+  'The AI uses it to write the buyer, and the buyer follows it in every call. For example: sceptical about employee privacy; asks twice where the data is stored.';
+export const moodHelp = (key) => BUYER_MOODS.find(([k]) => k === key)?.[2] || '';
+/** "Tough mood" for a practice buyer with a mood; null otherwise (certification, or the learner picks). */
+export function moodText(persona) {
+  if (persona?.is_certification) return null;
+  const mood = BUYER_MOODS.find(([k]) => k === persona?.card?.mood);
+  return mood ? `${mood[1]} mood` : null;
+}
+
 /** Product knowledge first, then Sales, as on the tracks strip. */
 export const TRACKS = [
   { id: 'product', name: 'Product knowledge', kind: 'product' },

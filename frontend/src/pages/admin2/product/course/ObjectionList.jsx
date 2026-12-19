@@ -6,6 +6,14 @@ import { Button, Card, Pill, TextLink } from '../../../../tq/ui.jsx';
 import ObjectionEditor from './ObjectionEditor.jsx';
 import { apiMessage, categoryName, OBJECTION_STATUS } from './shared.js';
 
+/** F-25: does the objection match the search (what the buyer says, the answer, the competitor) and the category? */
+export function objectionMatches(item, { text = '', category = '' } = {}) {
+  if (category && item.category !== category) return false;
+  const t = text.trim().toLowerCase();
+  if (!t) return true;
+  return [item.objection, item.response, item.competitor].some((v) => String(v || '').toLowerCase().includes(t));
+}
+
 /**
  * F-19 step 3c: the product's objection library in the Course view. Loaded when opened.
  * Same query key as Review (['objections', productId]), so both stay in step.
@@ -14,12 +22,14 @@ import { apiMessage, categoryName, OBJECTION_STATUS } from './shared.js';
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const ORDER = ['draft', 'approved'];
 
-export default function ObjectionList({ product, ctx }) {
+/** defaultShown (F-25): open from the start, as on the AI buyers tab; Edit course keeps it folded. */
+export default function ObjectionList({ product, ctx, defaultShown = false }) {
   const { readOnly, editing, open, close, onSaved, setDirty, guard, stopEditing } = ctx;
   const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
-  const [shown, setShown] = useState(false);
+  const [shown, setShown] = useState(defaultShown);
   const [showRejected, setShowRejected] = useState(false);
+  const [filter, setFilter] = useState({ text: '', category: '' }); // F-25
   const key = ['objections', product.id];
 
   const q = useQuery({
@@ -42,6 +52,10 @@ export default function ObjectionList({ product, ctx }) {
   });
 
   const items = q.data?.objections || [];
+  // F-25: the categories present, for the filter; the groups below show only what matches
+  const categories = [...new Set(items.map((o) => o.category).filter(Boolean))];
+  const filtering = !!(filter.text.trim() || filter.category);
+  const matching = items.filter((o) => objectionMatches(o, filter));
   const waiting = items.filter((o) => o.status === 'draft');
   const rejected = items.filter((o) => o.status === 'rejected');
   const approved = items.filter((o) => o.status === 'approved');
@@ -146,8 +160,41 @@ export default function ObjectionList({ product, ctx }) {
             </div>
           )}
           {items.length === 0 && <p className="tq-small">No objections yet. The AI writes them while it builds the course.</p>}
+          {items.length > 0 && (
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+              <div className="tq-field" style={{ flex: '1 1 260px', maxWidth: 420 }}>
+                <label htmlFor={`obj-search-${product.id}`} className="tq-label sm">Search the objections</label>
+                <input
+                  id={`obj-search-${product.id}`}
+                  className="tq-input"
+                  type="search"
+                  placeholder="What the buyer says, the answer or a competitor"
+                  value={filter.text}
+                  onChange={(e) => setFilter((f) => ({ ...f, text: e.target.value }))}
+                />
+              </div>
+              {categories.length > 1 && (
+                <div className="tq-field" style={{ flex: '0 1 220px' }}>
+                  <label htmlFor={`obj-cat-${product.id}`} className="tq-label sm">Category</label>
+                  <select id={`obj-cat-${product.id}`} className="tq-select" value={filter.category} onChange={(e) => setFilter((f) => ({ ...f, category: e.target.value }))}>
+                    <option value="">All categories</option>
+                    {categories.map((c) => (
+                      <option key={c} value={c}>{categoryName(c)}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              {filtering && (
+                <p className="tq-small" role="status">
+                  {matching.length ? `${plural(matching.length, 'objection')} match` : 'No objection matches'}
+                </p>
+              )}
+            </div>
+          )}
           {ORDER.map((status) => {
-            const group = items.filter((o) => o.status === status);
+            // RETIRED (F-25): every objection of the status; now only those matching the search and category
+            // const group = items.filter((o) => o.status === status);
+            const group = matching.filter((o) => o.status === status);
             if (!group.length) return null;
             return (
               <div key={status} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -160,16 +207,17 @@ export default function ObjectionList({ product, ctx }) {
               </div>
             );
           })}
-          {rejected.length > 0 && (
+          {/* F-25: rejected ones follow the search too */}
+          {rejected.length > 0 && (!filtering || matching.some((o) => o.status === 'rejected')) && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div>
                 <TextLink onClick={() => setShowRejected((s) => !s)} aria-expanded={showRejected}>
-                  {showRejected ? 'Hide rejected' : `Show rejected (${rejected.length})`}
+                  {showRejected ? 'Hide rejected' : `Show rejected (${matching.filter((o) => o.status === 'rejected').length})`}
                 </TextLink>
               </div>
               {showRejected && (
                 <ul className="tq-list" aria-label="Rejected objections">
-                  {rejected.map(row)}
+                  {matching.filter((o) => o.status === 'rejected').map(row)}
                 </ul>
               )}
             </div>

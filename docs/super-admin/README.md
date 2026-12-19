@@ -110,6 +110,95 @@ The approved design exists only as the prototype and on the canvas.
 
 Changes that other developers see: menu names, labels, routes, brand, shared files. Newest first.
 
+Learner-side changes still to tell Rohit are collected in [ROHIT-HANDOFF.md](ROHIT-HANDOFF.md) and sent in one go.
+
+### 19 Dec 2026 · Add a buyer out of Beta, with a mood and a short prompt (G-04, tell Rohit)
+
+- **API, additive:** `POST /admin/products/:id/personas` takes `mood` (`easy`, `realistic` or `tough`; ignored for certification) and `prompt` (up to 500 characters; refused with 400 when it names a discount amount). `note` is still accepted (`/admin/classic`).
+- **Buyer card:** `personas.card` gains the optional `mood` and `prompt`, written by the Super Admin, never by the AI. `storedCardSchema` accepts them (`PATCH /admin/personas/:id`); the AI's output schema `personaCardSchema` is unchanged. An empty prompt is dropped on save.
+- **Calls (learner-side backend, Rohit):** `startSession` uses the buyer's mood in practice whatever the learner picked (`sessionDifficulty()` in `roleplay.service.js`); no mood keeps the pick; certification stays Realistic. `buyerSystemPrompt` appends the short prompt (`adminPromptNote()` in `buyer.js`) in every call; `roleplay_buyer` v4 is unchanged. `publicPersona` gains `mood`. ROHIT-HANDOFF item 7 and ask D.
+- **Build:** `specText` (now exported) tells the AI the mood and the short prompt, so the card fits them.
+- **`replacedBuyers`** (`presets.js`): a draft replaces an approved buyer only when the mood and the prompt are the same too.
+- **New admin:** Add a buyer has no Beta tag, a Mood select and "Short prompt" (was "Note to the AI"); Edit buyer has "How the buyer plays"; buyer rows show "Tough mood" and the like; Build a fresh version sends the mood and the prompt. Shared texts in `course/shared.js` (`BUYER_MOODS`, `moodText`).
+- **Tests:** Playwright project `g04-stubbed`. F-21's step 3 spec now expects no Beta, "Short prompt", and `mood` in the body.
+- No schema change.
+
+### 19 Dec 2026 · Default Sales training for every product (G-02, tell Rohit)
+
+- **Every product has Sales training (stage 2 of 4):** its own file by slug, else the default with its name (`prisma/data/sales-training/default.js`, new). `salesContentFor(product)` no longer returns `null` for a product; a bare slug still gives only its own file. MeraWork keeps its file.
+- **So for every product:** the learner course view (`GET /learn/programs/:id`) has `sales` and leaves out the Sales track modules (`kind: skills`); Practise, Certification and the learner's stage on the admin Home wait for Sales training.
+- **API, additive:** `GET /learn/programs/:id/sales` gains `origin` (`file` or `default`).
+- **Admin:** the Sales track card "What learners see in Sales training" shows a pill, Default or Own content, with its note.
+- **Learner pages (Rohit):** `SalesHome.jsx` and `SalesMore.jsx` name the product's sales team (`salesTeam()` in `useSales.js`), not MeraWork's. ROHIT-HANDOFF item 6.
+- **Tests:** Playwright project `g02-stubbed`. A stub without `origin` is read as `file`.
+- No schema change, no AI call.
+
+### 19 Dec 2026 · Default customers, objection groups and AI buyers for every product (G-03)
+
+- **Defaults for every product:** `services/products/productDefaults.js` (new). `loadProductData` and `effectiveSettings` fall back to them for `segments`, `objection-groups` and `personas`: saved, else the data file, else the default. `origin` can now be `default`. MeraWork keeps its files. Scripts that pass a slug get the file only.
+- **API, relaxed:** `PUT /admin/products/:id/settings`: a segment's `url` may be empty or `null`, an objection group may have no pages, and `objection_groups.competitor_groups` (`{ focus, target, max }`) adds one group per top competitor.
+- **API, additive:** `GET /admin/products/:id/personas` gains `presets` (each with `state`: `built`, `waiting` with `reason`, or `todo`), `readiness`, `build` (the last personas run, `busy` while it runs) and, per buyer, `newObjections` and `replaces`. `POST .../onboarding/personas` answers 409 with the reason when nothing can be built.
+- **Build:** a new product's build now also writes the five role profiles and the default objection groups from its own material, about $2 of AI credit more. New prompt `segment_profile_material` v1. A segment objection group is made only for dimensions that have pages.
+- **New admin pieces:** "What the AI builds buyers from" on the AI buyers tab (`product/buyers/BuyerSetup.jsx`), Build the AI buyers in Review part 4 (`buyers/BuildBuyers.jsx`), and "n new objections" with Build a fresh version on each buyer (`buyers/FreshVersion.jsx`). `course/queries.js` gains `buyersPoll`. `BuyersView` takes `setup`.
+- **Tests:** Playwright project `g03-stubbed`. A Review spec with its own stub must answer `GET /admin/modules/:id/questions`.
+- No schema change. No learner code change: learners of a new product see the roles once its buyers are approved (ROHIT-HANDOFF item 5).
+
+### 19 Dec 2026 · AI buyers tab on the product page (F-25)
+
+- **New view** `?view=buyers` (`product/BuyersView.jsx`) and a third tab, "AI buyers", in the track strip (`TrackStrip` takes `productId`). Crumb "AI buyers".
+- **Shared lists:** `course/BuyerList.jsx` and `course/ObjectionList.jsx` gain `defaultShown` (Edit course keeps them folded); `course/AddBuyer.jsx` gains `initialRole`. The objection list gains a search box and a category filter, in Edit course too.
+- **New helper** `course/queries.js` (`buyersQuery`, `objectionsQuery`, `roleCoverage`): same query keys as the lists.
+- **Tests:** `adminStub.js` answers `GET .../personas` and `.../objections` (empty) by default; specs with their own stub must answer them too (F-16 and F-17 do).
+- No backend, schema or learner change.
+
+### 19 Dec 2026 · Learner coverage from the product page (F-21)
+
+- **Label:** the admin's sales material screen (`?view=inputs`) is now "Sales calls" (was "Sales training"): crumb, Sales track button, Keep up to date card. "Sales training" now means only the learners' stage 2.
+- **Learner side (Rohit):** Sales training content is found by product **slug** (`salesContent.js` `salesContentFor(product)`, `SLUG` in `prisma/data/sales-training/merawork.js`). Learners only practise with **buyers the admin approved**: `POST /learn/programs/:id/roleplay/personas` answers 403 "Buyers are set up by your admin." to learners; practice calls need an `approved` buyer; the roleplay hub's `roles` lists only roles with a practice buyer and `myPracticePersonas` is empty for learners. MeraWork's CEO card leaves Practise by role until a CEO practice buyer is approved.
+- **Certification rules:** `practice_requires_course` and `scoring_confirmed` are part of the Go live rules (saved with Save rules or Go live, Super Admin only).
+- **API, additive:** `GET /admin/products/:id/certificates` users gain `organization.name`. `PUT /admin/products/:id/settings` is sent `{ facts }` alone from Add and Edit product.
+- **New admin pieces:** "What the AI knows" in the product form, customers in Review part 2, Add a buyer (Beta) in Edit course, Certificates card in Keep up to date, "What learners see in Sales training" on the Sales track.
+- **Tests:** `e2e/adminStub.js` answers `GET .../segments`, `.../certificates` and `GET /learn/programs/:id/sales` by default.
+
+### 19 Dec 2026 · Delete a draft product (F-24)
+
+- **New route:** `DELETE /admin/products/:productId`, Super Admin only, body `{ name }` (the product's name, typed). 409 when live, once learners used it, or while the AI or the website check works on it. Removes the product and everything only it owns; keeps the AI cost log and the activity log ("Removed product" entry); teams lose their link to it.
+- **`GET /admin/products`** items gain `canDelete` and `deleteNote` (additive).
+- **Shared UI:** `pages/admin2/DeleteProductDialog.jsx` (new); button kinds `danger` and `danger-outline` in `tq/tq.css`. "Delete" beside "Open" on the Products list; a "Delete this product" card on Edit product.
+- **Tests:** Playwright projects `f24-stubbed` and `f24-live`. `f24-live` deletes the F-19 throw-away product, so do not run it together with `f19-live`.
+- No learner-visible change, no schema change.
+
+### 19 Dec 2026 · Admin Home on `/admin/overview`; `/admin/dashboard` retired (F-23)
+
+- **Retired, code kept:** `GET /admin/dashboard` (F-12). The route in `routes/index.js` and `getDashboard` in `admin.controller.js` are commented out with notes; `services/admin/dashboard.service.js` stays with a "RETIRED" header. The route now answers 404.
+- **`GET /admin/overview`** (`scoring/overview.service.js`) gains additive fields:
+  - `go_live` action items;
+  - `learnersByProduct`;
+  - `ai: { monthUsd, perActiveLearnerUsd }`, Super Admin only.
+
+  It also changes in three ways:
+  - a chosen company now also covers the products it **owns**;
+  - `week.activeMonth` uses the IST month;
+  - responses are cached for 60 s per user and company.
+
+  The classic dashboard and the classic People list use this endpoint; both checked on staging, 19 Dec.
+- `frontend/src/tq/data.js` `STAGE_LABEL` gains `sales`, `practise`, `cert`.
+- New Playwright project `f23-stubbed`. `e2e/F-12-dashboard.spec.js` is kept with a retired note (it was in no project).
+- Learners (Rohit): no change; the Home only reads progress.
+- Told: *(fill in: who and when)*.
+
+### 19 Dec 2026 · Routing: sign-in keeps the page, admin user menu, old URL redirects (F-22, tell Rohit)
+
+- **Sign-in returns to the page asked for.** `RequireAuth` (`App.jsx`) passes `state.from` to `/login` and `/change-password`. An expired session (`api.js`, 401) goes to `/login?next=<page>`. `LoginPage` and `ChangePasswordPage` go there after sign-in. Only paths inside the app are accepted: `safeNext()` in `constants/roles.js`. Learner pages are unchanged.
+- **Admin shell** (`pages/admin2/AdminShell.jsx`): the user card opens a menu with Learner view (Super Admin), Change password and Log out. On screens wider than 800 px the side menu stays in place while the page scrolls. No theme picker in the admin: `tq.css` does not follow the theme yet.
+- **Admin routes** (`pages/admin2/AdminRoutes.jsx`):
+  - old addresses redirect: `users` → `people`, `teams` → `people?tab=teams`, `activity` → `activity-log`, `signups` and `ai-cost` → the classic screens, `home` → `/admin`;
+  - an unknown address shows "This page is not here" (`NotHere.jsx`);
+  - Companies is Super Admin only (`Refused.jsx` names the role).
+- **Classic admin** keeps its base: links in `pages/admin/*` go through `useAdminPath()` (`pages/admin/base.js`), so `/admin/classic` stays `/admin/classic`.
+- **Go live → "Preview as a learner"** opens `/learn/programs/<program id>`.
+- Told: *(fill in)*.
+
 ### 18 Dec 2026 · Course editing: new lesson routes, Product knowledge add and move, and a lookup fix (F-19, tell Rohit)
 
 - **New routes** (`routes/index.js`, `services/course/structure.service.js`): `POST /admin/modules/:id/lessons`, `DELETE /admin/lessons/:id`, `POST /admin/lessons/:id/move`. A live module refuses all three (409), and every structure change is refused while the AI is building.

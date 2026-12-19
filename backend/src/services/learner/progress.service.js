@@ -71,7 +71,7 @@ export async function assertProgramAccess(user, programId) {
   const available = user.role === ROLES.SUPER_ADMIN ? {} : programsAvailableTo(user.organization_id);
   const program = await prisma.programs.findFirst({
     where: { AND: [{ id: programId }, available] },
-    include: { product: { select: { id: true, name: true } } },
+    include: { product: { select: { id: true, name: true, slug: true } } }, // slug: Sales training (F-21 step 6)
   });
   if (!program) throw new AppError('Course not found.', 404);
   if (!isProgramAdmin(user, program)) {
@@ -86,7 +86,7 @@ export async function programView(user, programId) {
   const program = await assertProgramAccess(user, programId);
   // With Sales training (its own stage), the course's Sales modules leave Product learning:
   // learners and previews see product modules only; admins still manage them in the Sales track
-  const salesContent = salesContentFor(program.product?.name);
+  const salesContent = salesContentFor(program.product);
   const salesStage = !!salesContent;
   const modules = await prisma.modules.findMany({
     where: { program_id: programId, status: 'published', ...(salesStage ? { kind: { not: 'skills' } } : {}) },

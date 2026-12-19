@@ -32,6 +32,7 @@ import ContentReview from './ContentReview.jsx';
 import WebsiteUpdates, { CertificatesPanel } from './WebsiteUpdates.jsx';
 import { sectionCounts } from '../../constants/courseSections.js';
 import { productSteps, StepTracker, TrackStrip, usePendingUpdates } from './ProductSteps.jsx';
+import { useAdminPath } from './base.js';
 
 const usd = (n) => `$${Number(n || 0).toFixed(2)}`;
 const sum = (o) => Object.values(o || {}).reduce((n, v) => n + v, 0);
@@ -426,6 +427,7 @@ function SettingsTab({ setup, open }) {
 const TABS = ['overview', 'sources', 'settings'];
 
 export default function ProductPage() {
+  const at = useAdminPath();
   const { productId } = useParams();
   const [params, setParams] = useSearchParams();
   const { products, setProductId } = useAdminProduct();
@@ -472,7 +474,7 @@ export default function ProductPage() {
   return (
     <>
       <PageHeader
-        breadcrumb={<Breadcrumb style={{ marginBottom: 12 }} items={[{ title: <Link to="/admin/products">Products</Link> }, { title: product?.name || 'Product' }]} />}
+        breadcrumb={<Breadcrumb style={{ marginBottom: 12 }} items={[{ title: <Link to={at('/admin/products')}>Products</Link> }, { title: product?.name || 'Product' }]} />}
         eyebrow="Product"
         title={product?.name || 'Product'}
         subtitle={product?.description || product?.website_url || undefined}
@@ -486,7 +488,7 @@ export default function ProductPage() {
         )}
       />
       {error ? (
-        <Alert type="error" showIcon message={errorMessage(error)} action={<Link to="/admin/products">Back to products</Link>} />
+        <Alert type="error" showIcon message={errorMessage(error)} action={<Link to={at('/admin/products')}>Back to products</Link>} />
       ) : isLoading || !setup ? (
         <Card loading />
       ) : (

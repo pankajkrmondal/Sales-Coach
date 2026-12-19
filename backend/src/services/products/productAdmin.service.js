@@ -15,6 +15,8 @@ import { capture } from '../activity-log/activity-log.service.js';
 import { isExcluded } from '../ingestion/sitemap.js';
 import { siteHost } from '../sync/websiteSync.service.js';
 import * as productStatus from '../admin/productStatus.service.js';
+import { deleteStates } from './deleteProduct.service.js';
+import { loadPresetStates } from '../roleplay/presets.js';
 import {
   courseReadiness, isStepBusy, objectionGroupsFor, ONBOARDING_STEPS, setStepState, STEP_COST_PER_ITEM, stepsBeforeCourse,
 } from './onboarding.service.js';
@@ -81,7 +83,7 @@ export async function listProducts(user, editableIds) {
     orderBy: { name: 'asc' },
   });
   const editable = new Set(editableIds);
-  return products.map((loaded) => {
+  const items = products.map((loaded) => {
     const p = productStatus.withStatusFields(loaded);
     const program = p.programs[0] ? { id: p.programs[0].id, name: p.programs[0].name } : null;
     const total = p.modules?.length || 0;
@@ -112,6 +114,9 @@ export async function listProducts(user, editableIds) {
       canEdit: editable.has(p.id),
     };
   });
+  // F-24: Delete, for the Super Admin, on drafts nobody has learned from (deleteNote says why not)
+  const deletable = await deleteStates(user, items.map((p) => ({ id: p.id, status: p.status, canEdit: p.canEdit, busy: p.step.busy })));
+  return items.map((p) => ({ ...p, ...deletable.get(p.id) }));
 }
 
 /** no_course | building (an outline, nothing published) | partly_live | live */
@@ -311,11 +316,15 @@ export async function productSetup(productId) {
   const { settings, origin } = effectiveSettings(product);
 
   const segmentCount = (settings.segments || []).length;
-  const dimensions = [...new Set((settings.segments || []).map((s) => s.dimension))];
+  // G-03 (19 Dec 2026): RETIRED, segment groups only for dimensions with pages; competitor groups from the facts
+  // const dimensions = [...new Set((settings.segments || []).map((s) => s.dimension))];
+  const dimensions = [...new Set((settings.segments || []).filter((s) => s.url).map((s) => s.dimension))];
+  const competitors = settings.facts?.top_competitors || [];
   const estimates = {
     ingest: 0.05,
     segments: round(segmentCount * STEP_COST_PER_ITEM.segments),
-    objections: round(objectionGroupsFor(settings.objection_groups, dimensions).length * STEP_COST_PER_ITEM.objections),
+    // G-03 (19 Dec 2026): RETIRED, objections: round(objectionGroupsFor(settings.objection_groups, dimensions).length * STEP_COST_PER_ITEM.objections),
+    objections: round(objectionGroupsFor(settings.objection_groups, dimensions, { competitors }).length * STEP_COST_PER_ITEM.objections),
     personas: round((settings.personas || []).length * STEP_COST_PER_ITEM.personas),
   };
 
@@ -403,8 +412,16 @@ export async function startStep(user, productId, step, { force = false } = {}) {
     const docs = await prisma.kb_sources.count({ where: { product_id: product.id, source_type: 'document', status: 'active' } });
     if (!docs) throw new AppError('Add a website or upload a document first.', 409);
   }
-  if (step === 'personas' && !(loadProductData(product, 'personas', []) || []).length) {
-    throw new AppError('Add persona presets and save them first.', 409);
+  // G-03 (19 Dec 2026): RETIRED, replaced by the preset readiness below (objections and customer roles approved)
+  // if (step === 'personas' && !(loadProductData(product, 'personas', []) || []).length) {
+  //   throw new AppError('Add persona presets and save them first.', 409);
+  // }
+  if (step === 'personas') {
+    if (!(loadProductData(product, 'personas', []) || []).length) throw new AppError('Add persona presets and save them first.', 409);
+    const program = await prisma.programs.findFirst({ where: { product_id: product.id, type: 'sales' }, select: { id: true } });
+    if (!program) throw new AppError('This product has no sales program.', 409);
+    const { readiness } = await loadPresetStates(product, program.id);
+    if (!readiness.ready) throw new AppError(readiness.reason, 409);
   }
   const jobId = await enqueue(
     QUEUES.ONBOARDING,

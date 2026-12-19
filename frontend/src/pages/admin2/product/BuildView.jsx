@@ -195,10 +195,11 @@ export default function BuildView({ product, setup, modules, goTo }) {
               detail={done ? `${plural(lessons, 'lesson')} in ${plural(n, 'module')} written.` : 'Written after the plan is approved. Each quiz question is checked against the product information.'}
             />
           )}
+          {/* RETIRED (G-03, 19 Dec 2026): with no buyers, detail was 'None yet. They are for practice and the certification call.' */}
           <Row
             state={buyers ? 'done' : 'todo'}
             title="AI buyers"
-            detail={buyers ? `${plural(buyers, 'buyer')} for practice and the certification call. You try and approve them in the review.` : 'None yet. They are for practice and the certification call.'}
+            detail={buyers ? `${plural(buyers, 'buyer')} for practice and the certification call. You try and approve them in the review.` : 'Built after you approve the customers and objections in the review.'}
           />
         </ul>
         {done && (

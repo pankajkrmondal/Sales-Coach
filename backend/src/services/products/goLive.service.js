@@ -31,6 +31,11 @@ export const rulesSchema = z.object({
     .min(1, 'Leave it blank, or enter a whole number from 1 to 50.').max(50, 'Leave it blank, or enter a whole number from 1 to 50.').nullable(),
   cert_required_personas: z.number({ error: 'Enter a whole number from 1 to 5.' }).int('Enter a whole number from 1 to 5.')
     .min(1, 'Enter a whole number from 1 to 5.').max(5, 'Enter a whole number from 1 to 5.'),
+  // F-21: the two switches /admin/classic sets through roleplay-settings (same keys), now with the other rules.
+  // Practise opens only once the learning is finished (roleplayGates); off: from the start.
+  practice_requires_course: z.boolean({ error: 'Choose on or off.' }),
+  // A sales lead confirmed the scoring: new certificates are no longer marked "Pilot" (doc 10 B14)
+  scoring_confirmed: z.boolean({ error: 'Choose on or off.' }),
 }).partial().strict();
 
 export const rulesPatchSchema = rulesSchema.refine((v) => Object.keys(v).length > 0, 'Nothing to update');
@@ -41,7 +46,10 @@ export const goLiveSchema = z.object({
   settings: rulesSchema.optional(),
 }).strict();
 
-const RULE_KEYS = ['pass_mark', 'overall_pass_mark', 'strict_order', 'certificate_title', 'min_practice_calls', 'cert_required_personas'];
+const RULE_KEYS = [
+  'pass_mark', 'overall_pass_mark', 'strict_order', 'certificate_title', 'min_practice_calls', 'cert_required_personas',
+  'practice_requires_course', 'scoring_confirmed', // F-21
+];
 
 /** The rules with today's defaults filled in (what learners get when nothing was saved). */
 export function effectiveRules(settings, productName = 'the product') {
@@ -54,10 +62,13 @@ export function effectiveRules(settings, productName = 'the product') {
     certificate_title: s.certificate_title || d.certificate_title,
     min_practice_calls: Number(s.min_practice_calls) > 0 ? Number(s.min_practice_calls) : null,
     cert_required_personas: Number(s.cert_required_personas) || d.cert_required_personas,
+    // As the learner side reads them: roleplay.service.js roleplayGates, certificate.service.js is_pilot
+    practice_requires_course: s.practice_requires_course !== false,
+    scoring_confirmed: s.scoring_confirmed === true,
   };
 }
 
-/** Merges a validated patch into the stored settings; only the six rules are touched. */
+/** Merges a validated patch into the stored settings; only the rules (RULE_KEYS) are touched. */
 export function mergeRules(settings, patch) {
   const next = { ...(settings || {}) };
   for (const key of RULE_KEYS) {

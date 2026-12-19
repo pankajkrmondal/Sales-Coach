@@ -8,6 +8,7 @@ import { ROLE_LABEL, BETA_ROLES } from '../../tq/data.js';
 import PasswordPanel from './PasswordPanel.jsx';
 import InviteDialog from './InviteDialog.jsx';
 import TeamDialog from './TeamDialog.jsx';
+import PersonDialog from './PersonDialog.jsx';
 
 const STATUS_TONE = { active: 'good', invited: 'warn', disabled: 'new' };
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -44,6 +45,10 @@ export default function People() {
   const [inviting, setInviting] = useState(false);
   const [making, setMaking] = useState(false);
   const [issued, setIssued] = useState(null);
+  // G-01: the person being edited, and a counter that reloads the lists in place
+  const [editing, setEditing] = useState(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const reload = () => setReloadKey((k) => k + 1);
 
   const [people, setPeople] = useState([]);
   const [teams, setTeams] = useState([]);
@@ -87,7 +92,7 @@ export default function People() {
     };
 
     loadData();
-  }, [company, role, status, search, isSuper]);
+  }, [company, role, status, search, isSuper, reloadKey]);
 
   const resetPassword = (p) =>
     modal.confirm({
@@ -301,11 +306,18 @@ export default function People() {
                             {getDisplayStatus(p.displayStatus)}
                           </Pill>
                         </td>
-                        <td>{p.programs?.length > 0 ? p.programs[0].name : <span className="tq-muted">None</span>}</td>
+                        {/* G-01: every course, not only the first. RETIRED:
+                        <td>{p.programs?.length > 0 ? p.programs[0].name : <span className="tq-muted">None</span>}</td> */}
+                        <td>{p.programs?.length > 0 ? p.programs.map((c) => c.name).join(', ') : <span className="tq-muted">None</span>}</td>
                         <td>{p.role === 'learner' ? <StagePill stage="learning" /> : <span className="tq-muted">Not a learner</span>}</td>
                         <td>{isInvited ? <span className="tq-muted">Never</span> : p.last_login_at ? new Date(p.last_login_at).toLocaleDateString() : <span className="tq-muted">Never</span>}</td>
                         <td>
                           <span style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                            {(p.canManage || self) && (
+                              <Button size="sm" onClick={() => setEditing(p)} aria-label={`Edit ${p.name}`}>
+                                Edit
+                              </Button>
+                            )}
                             {isInvited && (
                               <Button size="sm" onClick={() => resendInvite(p)}>
                                 Send again
@@ -396,14 +408,26 @@ export default function People() {
                 : `Could not send email. Give ${name} this one-time password.`,
               password,
             });
-            // Refresh people list
-            setTimeout(() => {
-              window.location.reload();
-            }, 2000);
+            // G-01: refresh the lists in place. RETIRED: the page reload closed the one-time password after 2 seconds.
+            // setTimeout(() => {
+            //   window.location.reload();
+            // }, 2000);
+            reload();
           }}
         />
       )}
-      {making && <TeamDialog open isSuper={isSuper} companies={companies} userOrgId={user?.organization_id} onClose={() => setMaking(false)} />}
+      {/* G-01: the lists reload when the dialog closes, so a new team shows. RETIRED: onClose={() => setMaking(false)} */}
+      {making && <TeamDialog open isSuper={isSuper} companies={companies} userOrgId={user?.organization_id} onClose={() => { setMaking(false); reload(); }} />}
+      {editing && (
+        <PersonDialog
+          person={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            reload();
+          }}
+        />
+      )}
       <PasswordPanel issued={issued} onDone={() => setIssued(null)} />
     </>
   );

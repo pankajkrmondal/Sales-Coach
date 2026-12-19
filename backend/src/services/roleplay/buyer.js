@@ -29,10 +29,27 @@ const DIFFICULTY_NOTE = {
   tough: 'Today you are rushed and sceptical. Keep answers short, push back twice on any vague answer, raise all your concerns, and ask for proof before you accept a claim.',
 };
 
-/** Instructions for the buyer's mood, chosen by the learner before a practice chat. */
+/**
+ * Instructions for the buyer's mood in a practice chat. Since G-04 (19 Dec 2026) the admin's mood
+ * on the buyer (card.mood) wins; the learner's pick is used only for a buyer without one
+ * (roleplay.service.js sessionDifficulty).
+ */
 export function difficultyNote(level) {
   const text = DIFFICULTY_NOTE[level];
   return text ? `\n\n# Your mood today\n\n${text}` : '';
+}
+
+/** G-04: the most a short prompt may hold (route personaBuild, storedCardSchema). */
+export const ADMIN_PROMPT_MAX = 500;
+
+/**
+ * G-04 (19 Dec 2026): the admin's short prompt for this buyer (card.prompt), followed in every call,
+ * practice and certification. Written by the Super Admin; the rules above still win. '' without one.
+ */
+export function adminPromptNote(text) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim().slice(0, ADMIN_PROMPT_MAX);
+  if (!clean) return '';
+  return `\n\n# How your admin wants you to play this buyer\n\n${clean}\n\nFollow this in every reply, as long as it fits the rules above: stay in character, never name a hidden objection before it comes up, and always write the state line.`;
 }
 
 /** "O3, O7" | "none" -> ['O3', 'O7'] */
@@ -246,7 +263,9 @@ export function buyerSystemPrompt({ program, product, persona, facts = {} }) {
     competitors: (facts.top_competitors || []).join(', ') || 'other tools',
     next_step_conditions: persona.card.next_step_conditions,
   });
-  return { system, promptVersion: prompt.version };
+  // G-04 (19 Dec 2026): RETIRED, return { system, promptVersion: prompt.version };
+  // The admin's short prompt goes at the end of the stable prefix: the same on every turn, so the cache holds
+  return { system: system + adminPromptNote(persona.card.prompt), promptVersion: prompt.version };
 }
 
 /** Stored turns → chat messages (the learner is the "user", the buyer the "assistant"). */

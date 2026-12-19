@@ -11,16 +11,31 @@ async function upload(productId, file, fields = {}) {
 }
 
 /**
+ * F-21: what the AI knows (buyer summary, pricing rule, competitors). Only the `facts` part is sent, so the
+ * product's other settings stay as they are (productAdmin.service.js saveSettings replaces only what it is given).
+ * A failure is reported, not thrown: the rest of the save goes on.
+ */
+async function saveFacts(productId, facts, problems, onProgress) {
+  if (!facts) return;
+  onProgress('Saving what the AI knows');
+  try {
+    await api.put(`/admin/products/${productId}/settings`, { facts });
+  } catch (err) {
+    problems.push(`What the AI knows was not saved: ${errorMessage(err)}`);
+  }
+}
+
+/**
  * Add a product: save it, upload its documents and pasted text, then start the build.
  * One build call is enough: /learning reads the sources first and then writes the course plan.
  * A separate "read" call would make the server refuse it, because a step is already running.
  *
- * @param {Object} payload - { name, website_url, sitemap_url, exclude_paths[], documents[], texts[{title, content}] }
+ * @param {Object} payload - { name, website_url, sitemap_url, exclude_paths[], documents[], texts[{title, content}], facts? }
  * @param {Object} options - { productId (a product saved by an earlier try), onProgress(text) }
  * @returns {Promise<{ product, problems: string[], hasSources: boolean }>} hasSources false: nothing the AI can read got in
  */
 export async function addProduct(payload, { productId, onProgress = () => {} } = {}) {
-  const { documents = [], texts = [] } = payload;
+  const { documents = [], texts = [], facts = null } = payload;
   const body = {
     name: payload.name,
     website_url: payload.website_url || null,
@@ -36,6 +51,8 @@ export async function addProduct(payload, { productId, onProgress = () => {} } =
   const { product } = data;
 
   const problems = [];
+  // Before the build starts, so the course plan, lessons and objections are written with them
+  await saveFacts(product.id, facts, problems, onProgress);
   let accepted = 0;
   for (const [i, doc] of documents.entries()) {
     onProgress(`Uploading ${doc.name} (${i + 1} of ${documents.length})`);
@@ -96,6 +113,7 @@ export async function saveProduct(product, values, { hasCourse, onProgress = () 
   if (websiteChanged || !same('name')) await api.patch(`/admin/products/${product.id}`, body);
 
   const problems = [];
+  await saveFacts(product.id, values.facts, problems, onProgress);
   let documentsChanged = 0;
   const attempt = async (label, progress, run) => {
     onProgress(progress);

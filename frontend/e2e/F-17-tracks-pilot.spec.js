@@ -26,6 +26,11 @@ async function boot(page, { role = 'super_admin' } = {}) {
     if (key === `GET /admin/products/${PID}/setup`) return json(setup(product('review')));
     if (key === `GET /admin/products/${PID}/course`) return json({ program: { modules: courseModules('published', 3) } });
     if (key === `GET /admin/programs/${PROG}/academy`) return json({});
+    // F-21 step 6: the Sales track asks for the product's Sales training; none here
+    if (key === `GET /learn/programs/${PROG}/sales`) return json({ available: false, isAdmin: true });
+    // F-25: the AI buyers tab in the track strip
+    if (key === `GET /admin/products/${PID}/personas`) return json({ options: {}, personas: [] });
+    if (key === `GET /admin/products/${PID}/objections`) return json({ objections: [] });
     if (key === `GET /admin/programs/${PROG}/tracks`) {
       return json({
         tracks: [

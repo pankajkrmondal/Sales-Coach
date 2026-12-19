@@ -8,8 +8,11 @@ import prisma from '../config/database.js';
 import AppError from '../utils/AppError.js';
 import { InvalidOutputError, ProviderError } from '../ai/errors.js';
 import catchAsync from '../utils/catchAsync.js';
-import { buildPersona, checkPersonaCard, PERSONA_DIMENSIONS, storedCardSchema } from '../services/roleplay/persona.service.js';
+// G-04 (19 Dec 2026): RETIRED, import { buildPersona, checkPersonaCard, PERSONA_DIMENSIONS, storedCardSchema } from '../services/roleplay/persona.service.js';
+import { buildPersona, checkPersonaCard, cleanAdminPrompt, PERSONA_DIMENSIONS, storedCardSchema } from '../services/roleplay/persona.service.js';
 import { orgWhere } from '../services/users/policy.js';
+import { loadPresetStates, newObjectionCount, replacedBuyers } from '../services/roleplay/presets.js';
+import { isStepBusy } from '../services/products/onboarding.service.js';
 
 async function salesProgram(productId, user) {
   const program = await prisma.programs.findFirst({
@@ -26,9 +29,19 @@ async function personaInOrg(id, user) {
   return persona;
 }
 
+/**
+ * The program's buyers, the approved customers to build from (options), and since G-03 (19 Dec 2026):
+ *  - presets    each buyer preset with its state: built | waiting (with reason) | todo
+ *  - readiness  whether "Build the AI buyers" can run, and why not
+ *  - build      the last run of the personas step (busy while it runs)
+ *  - per buyer: newObjections (approved after it was built) and replaces (the approved buyer a draft replaces)
+ * All additive: the classic admin ignores them.
+ */
 export const listPersonas = catchAsync(async (req, res) => {
   const program = await salesProgram(req.params.productId, req.user);
-  const [personas, segments, sessions] = await Promise.all([
+  // G-03 (19 Dec 2026): RETIRED, replaced by the query below (adds the product and the approval times of objections)
+  // const [personas, segments, sessions] = await Promise.all([
+  const [personas, segments, sessions, product, approvedObjections] = await Promise.all([
     prisma.personas.findMany({ where: { program_id: program.id }, orderBy: [{ is_certification: 'desc' }, { created_at: 'asc' }] }),
     prisma.product_segments.findMany({
       where: { product_id: program.product_id, status: 'approved', dimension: { in: PERSONA_DIMENSIONS } },
@@ -36,24 +49,42 @@ export const listPersonas = catchAsync(async (req, res) => {
       orderBy: [{ dimension: 'asc' }, { name: 'asc' }],
     }),
     prisma.roleplay_sessions.groupBy({ by: ['persona_id'], where: { persona: { program_id: program.id } }, _count: true }),
+    prisma.products.findUnique({ where: { id: program.product_id } }),
+    prisma.objections.findMany({ where: { product_id: program.product_id, status: 'approved' }, select: { approved_at: true } }),
   ]);
   const options = {};
   for (const d of PERSONA_DIMENSIONS) options[d] = segments.filter((s) => s.dimension === d).map((s) => s.name);
   const used = new Map(sessions.map((s) => [s.persona_id, s._count]));
+  const { states, readiness } = await loadPresetStates(product, program.id);
+  const approvedTimes = approvedObjections.map((o) => o.approved_at);
+  const replaces = replacedBuyers(personas);
+  const run = product.onboarding?.personas || null;
   res.json({
     success: true,
     program,
     options,
-    personas: personas.map((p) => ({ ...p, sessions: used.get(p.id) || 0 })),
+    // G-03 (19 Dec 2026): RETIRED, personas: personas.map((p) => ({ ...p, sessions: used.get(p.id) || 0 })),
+    personas: personas.map((p) => ({
+      ...p,
+      sessions: used.get(p.id) || 0,
+      newObjections: ['draft', 'approved'].includes(p.status) ? newObjectionCount(p.created_at, approvedTimes) : 0,
+      replaces: replaces.get(p.id) || null,
+    })),
+    presets: states,
+    readiness,
+    build: run ? { state: run.state, busy: isStepBusy(run), result: run.result || null, error: run.error || null, finished_at: run.finished_at || null } : null,
   });
 });
 
 export const buildPersonaNow = catchAsync(async (req, res) => {
   const program = await salesProgram(req.params.productId, req.user);
-  const { is_certification, note, ...spec } = req.body;
+  // G-04 (19 Dec 2026): RETIRED, const { is_certification, note, ...spec } = req.body;
+  // mood and prompt: how the buyer plays, set by the admin (stored in the card); note stays for /admin/classic
+  const { is_certification, note, mood, prompt, ...spec } = req.body;
   try {
     const { persona, costUsd } = await buildPersona({
-      programId: program.id, spec, kind: 'admin', isCertification: !!is_certification, note: note || null, userId: req.user.id,
+      // G-04 (19 Dec 2026): RETIRED, programId: program.id, spec, kind: 'admin', isCertification: !!is_certification, note: note || null, userId: req.user.id,
+      programId: program.id, spec, kind: 'admin', isCertification: !!is_certification, note: note || null, mood: mood || null, prompt: prompt || null, userId: req.user.id,
     });
     res.json({ success: true, persona, costUsd });
   } catch (err) {
@@ -74,7 +105,11 @@ export const updatePersona = catchAsync(async (req, res) => {
     if (!parsed.success) {
       throw new AppError(`The card is not valid: ${parsed.error.issues.slice(0, 3).map((i) => `${i.path.join('.')} ${i.message}`).join('; ')}`, 400);
     }
-    const { card, errors } = checkPersonaCard(parsed.data);
+    // G-04 (19 Dec 2026): the admin's short prompt is kept as one trimmed line, and dropped when empty
+    const prompt = cleanAdminPrompt(parsed.data.prompt);
+    const { prompt: _typed, ...rest } = parsed.data;
+    // G-04 (19 Dec 2026): RETIRED, const { card, errors } = checkPersonaCard(parsed.data);
+    const { card, errors } = checkPersonaCard(prompt ? { ...rest, prompt } : rest);
     if (errors.length) throw new AppError(`The card is not valid: ${errors.join('; ')}.`, 400);
     data.card = card;
     data.name = card.name.slice(0, 200);

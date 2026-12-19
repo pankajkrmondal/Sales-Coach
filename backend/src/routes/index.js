@@ -205,7 +205,9 @@ const settingsBody = z.object({
   segments: z.array(z.object({
     dimension: z.enum([...SEGMENT_DIMENSIONS]),
     name: shortText(100).min(1),
-    url: sourceRef,
+    // G-03 (19 Dec 2026): RETIRED, url: sourceRef,
+    // A customer without a page is written from the product's material
+    url: sourceRef.nullish(),
   })).max(100)
     .refine((list) => new Set(list.map((s) => `${s.dimension}|${s.name.toLowerCase()}`)).size === list.length, 'Each segment name must be unique within its dimension')
     .nullable(),
@@ -217,9 +219,17 @@ const settingsBody = z.object({
       urls: z.array(sourceRef).max(50).default([]),
       url_prefix: sourceRef.nullish(),
       target: shortText(20).default('10 to 14'),
-    }).refine((g) => g.urls.length || g.url_prefix, 'Give pages or a URL prefix')).max(30)
+    // G-03 (19 Dec 2026): RETIRED, a group without pages is written from the product's material
+    // }).refine((g) => g.urls.length || g.url_prefix, 'Give pages or a URL prefix')).max(30)
+    })).max(30)
       .refine((list) => new Set(list.map((g) => g.key)).size === list.length, 'Group keys must be unique'),
     segment_groups: z.object({ focus: shortText(2000).min(5), target: shortText(20) }).optional(),
+    // G-03: one group per top competitor in "What the AI knows", from this template ({{competitor}})
+    competitor_groups: z.object({
+      focus: shortText(2000).min(5),
+      target: shortText(20).default('10 to 14'),
+      max: z.number().int().min(0).max(10).default(3),
+    }).optional(),
   }).nullable(),
   personas: z.array(z.object({
     key: z.string().trim().min(2).max(60).regex(/^[a-z0-9_-]+$/, 'Use lower-case letters, digits, "-" or "_"'),
@@ -256,6 +266,8 @@ router.get('/admin/products/:productId/program-settings', ...orgAdmins, products
 router.patch('/admin/products/:productId/program-settings', ...superAdmin, scopeTo('product', 'productId'), validate(rulesPatchSchema), products.updateProgramSettings);
 router.post('/admin/products/:productId/go-live', ...superAdmin, scopeTo('product', 'productId'), validate(goLiveSchema), products.goLiveNow);
 router.patch('/admin/products/:productId', ...inProduct, validate(z.object(productBody).partial().refine((v) => Object.keys(v).length > 0, 'Nothing to update')), products.updateProduct);
+// F-24: delete a draft product: Super Admin only; refused when live, once learners used it, or while the AI works on it
+router.delete('/admin/products/:productId', ...superAdmin, scopeTo('product', 'productId'), validate(z.object({ name: z.string().trim().min(1, 'Type the product\'s name.').max(200) })), products.deleteProduct);
 router.put('/admin/products/:productId/settings', ...inProduct, validate(settingsBody), products.saveSettings);
 router.post('/admin/products/:productId/learning', ...inProduct, products.createLearning);
 router.post('/admin/products/:productId/onboarding/:step',...inProduct, validate(z.object({ force: z.boolean().optional() }).default({})), products.startStep);
@@ -448,6 +460,9 @@ const personaBuild = z.object({
   employees: z.number().int().min(2).max(200000).nullish(),
   is_certification: z.boolean().default(false),
   note: z.string().trim().max(1000).nullish(),
+  // G-04 (19 Dec 2026): how the buyer plays, set by the admin; stored in the card (mood: practice only)
+  mood: z.enum(['easy', 'realistic', 'tough']).nullish(),
+  prompt: z.string().trim().max(500, 'Keep the short prompt under 500 characters').nullish(),
 });
 const personaEdit = z
   .object({ card: z.record(z.string(), z.unknown()), is_certification: z.boolean() })
@@ -565,10 +580,13 @@ router.get('/admin/activity-log', ...orgAdmins, validate(activityLogQuery, 'quer
 router.get('/admin/activity-log/:id', ...orgAdmins, activityLog.getDetail);
 
 // F-12: Dashboard and product overview
-const dashboardQuery = z.object({
-  companyId: z.string().uuid().optional(),
-});
-router.get('/admin/dashboard', ...orgAdmins, validate(dashboardQuery, 'query'), admin.getDashboard);
+// Retired in F-23 (19 Dec 2026): the admin Home uses GET /admin/overview (services/scoring/overview.service.js),
+// which has every company, the six learner stages and real help reasons. Kept for reference;
+// see docs/super-admin/features/F-23-admin-home.md.
+// const dashboardQuery = z.object({
+//   companyId: z.string().uuid().optional(),
+// });
+// router.get('/admin/dashboard', ...orgAdmins, validate(dashboardQuery, 'query'), admin.getDashboard);
 router.get('/admin/products/:id/overview', ...inProduct, admin.getProductOverview);
 
 export default router;

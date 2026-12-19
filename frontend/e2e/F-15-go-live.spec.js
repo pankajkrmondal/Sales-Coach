@@ -79,6 +79,8 @@ test.describe('F-15: Go live and certification rules', () => {
     await page.getByRole('button', { name: 'Go live and send invitations' }).click();
     await page.getByRole('button', { name: 'Go live', exact: true }).click();
     await expect(page.getByTestId('live-card')).toContainText('1 invitation is on the way');
+    // F-22: the preview opens this product's course, not the course viewed last
+    await expect(page.getByRole('link', { name: 'Preview as a learner' })).toHaveAttribute('href', '/learn/programs/55555555-5555-4555-8555-555555555555');
     const post = calls.find((c) => c.key === `POST /admin/products/${PID}/go-live`);
     expect(post.body.organizationIds).toEqual([OTHER]);
     expect(post.body.inviteTeamIds).toEqual([TEAM]);
