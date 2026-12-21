@@ -121,9 +121,7 @@ export function useSales(programId) {
 
   const admin = !!(view?.isAdmin || data?.isAdmin);
   const available = !!data?.available;
-  // DEV-OPEN-STAGES (development only): VITE_DEV_OPEN_STAGES=true in frontend/.env.development opens Sales training
-  // and all its topics and steps, as for admins. Off when the variable is not set.
-  const unlocked = admin || import.meta.env.VITE_DEV_OPEN_STAGES === 'true';
+  const unlocked = admin;
   const state = useMemo(() => salesState(data, progress, unlocked), [data, progress, unlocked]);
   const learning = learningOf(view);
 
