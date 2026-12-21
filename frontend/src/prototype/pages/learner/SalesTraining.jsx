@@ -1,7 +1,7 @@
 import { useProto } from '../../store.jsx';
 import { TOPIC_STEPS } from '../../salesData.js';
 import Icon from '../../icons.jsx';
-import { Bar2, CardHead, CheckItem, Hl, LinkButton, PageHead, StatusPill } from '../../ui.jsx';
+import { ArrowLink, Bar2, CardHead, CheckItem, Hl, LinkButton, PageHead, StatusPill } from '../../ui.jsx';
 import { courseView, stageOf, stagesFor } from '../../selectors.js';
 import LockedStage from './LockedStage.jsx';
 import { BetaCards, TopicTable, salesBand } from './SalesParts.jsx';
@@ -40,10 +40,10 @@ function Finished({ state, stages, preview }) {
   return (
     <>
       <PageHead
-        kicker={`${stageOf(stages, 'sales')} · Sales training`}
+        kicker={`${stageOf(stages, 'sales')} · Learning · Sales learning`}
         title={
           <>
-            Sales training is <Hl>finished</Hl>
+            Sales learning is <Hl>finished</Hl>
           </>
         }
         pill={<StatusPill status="done" />}
@@ -70,7 +70,7 @@ function Finished({ state, stages, preview }) {
   );
 }
 
-/** Sales training: the next topic, Sales basics and the Beta categories (approved image 02). */
+/** Sales learning (Sales training before G-07): the next topic, Sales basics and the Beta categories (approved image 02). */
 export default function SalesTraining() {
   const { state } = useProto();
   const view = courseView(state);
@@ -85,7 +85,7 @@ export default function SalesTraining() {
   return (
     <>
       <PageHead
-        kicker={`${stageOf(stages, 'sales')} · Sales training`}
+        kicker={`${stageOf(stages, 'sales')} · Learning · Sales learning`}
         title={
           <>
             Learn how to <Hl>sell</Hl>
@@ -128,6 +128,17 @@ export default function SalesTraining() {
               </li>
             ))}
           </ol>
+          {/* G-07: Try it left the topic; its hands-on practice is the topic's drill in Practise (approved image 04) */}
+          <div style={{ background: '#F3F0FF', borderRadius: 16, padding: 20, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <b style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 16, color: '#3D22A3' }}>
+              <Icon name="practise" size={20} width={2} />
+              Hands-on practice is in Practise
+            </b>
+            <p className="tq-p" style={{ margin: 0 }}>
+              After {sales.category.name}, Practise has a short AI chat for each topic, with a {view.product.name} buyer. It gives you feedback on the same steps.
+            </p>
+            <ArrowLink to="/prototype/learn/practise">See Practise</ArrowLink>
+          </div>
         </section>
       </div>
       <BetaCards />

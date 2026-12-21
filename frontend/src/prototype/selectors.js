@@ -142,8 +142,9 @@ export function trackNames(product) {
 
 /**
  * The learner's Sales basics: each topic's state (done, here, locked), its steps and the
- * next one to take. Topics open in order, and so do the four steps of a topic; the quiz
- * opens after Try it. A topic is done when its quiz is passed, and it stays open after that.
+ * next one to take. Topics open in order, and so do the three steps of a topic; the quiz
+ * opens after See it (G-07: Try it moved to Practise as the topic's drill). A topic is done
+ * when its quiz is passed, and it stays open after that.
  */
 export function salesView(state) {
   const { steps, quiz, last } = state.learner.sales;
@@ -151,12 +152,14 @@ export function salesView(state) {
   const topics = BASICS.topics.map((t, i) => {
     const q = quiz[t.id];
     const done = !!q?.passed;
-    const stepsDone = done ? ['learn', 'see', 'try'] : steps[t.id] ?? [];
+    // Retired by G-07: const stepsDone = done ? ['learn', 'see', 'try'] : steps[t.id] ?? [];
+    // Saved data from before G-07 may still hold 'try': it is no longer a step, so it is left out
+    const stepsDone = done ? ['learn', 'see'] : (steps[t.id] ?? []).filter((k) => k !== 'try');
     const status = done ? 'done' : previousDone ? 'here' : 'locked';
     previousDone = previousDone && done;
     const at = TOPIC_STEPS.findIndex((s) => s.key !== 'quiz' && !stepsDone.includes(s.key));
     const now = at === -1 ? TOPIC_STEPS.length - 1 : at;
-    return { ...t, n: i + 1, status, quizResult: q, stepsDone, now, nextStep: TOPIC_STEPS[now].key, count: done ? 4 : stepsDone.length };
+    return { ...t, n: i + 1, status, quizResult: q, stepsDone, now, nextStep: TOPIC_STEPS[now].key, count: done ? TOPIC_STEPS.length : stepsDone.length }; // Retired by G-07: count: done ? 4 : …
   });
   const doneCount = topics.filter((t) => t.status === 'done').length;
   return {
@@ -172,11 +175,18 @@ export function salesView(state) {
 
 export const SALES_PATH = '/prototype/learn/sales';
 export const topicPath = (topic, step = topic.status === 'done' ? 'learn' : topic.nextStep) => `${SALES_PATH}/${topic.id}/${step}`;
+// G-07: Practise, its drills (Practise the basics) and its role play chats (Practise by role)
+export const PRACTISE_PATH = '/prototype/learn/practise';
+export const BASICS_PATH = `${PRACTISE_PATH}#basics`;
+export const drillPath = (topic) => `${PRACTISE_PATH}/basics/${topic.id}`;
+export const rolePath = (role) => `${PRACTISE_PATH}/role/${role.id}`;
 
-// ---- The stages (Design v2, 14 Dec 2026; Sales training added 17 Dec) ----------------
+// ---- The stages (Design v2, 14 Dec 2026; Sales training added 17 Dec; three stages G-07, 21 Dec) ----
 
 /**
- * Product learning, Sales training, Practise, then Certification; each opens only when the
+ * Since G-07 learners see three stages: Learning (its parts: Product learning, then Sales
+ * learning), Practise and Certification. The parts keep their own keys and gates below:
+ * Product learning, Sales learning (`sales`), Practise, then Certification; each opens only when the
  * one before it is finished. Product learning is finished when every live module's quiz is
  * passed at the pass mark, and it is left out for a learner who has it switched off;
  * Sales training when every Sales basics quiz is passed; Practise when readiness reaches the target (and, if the Super Admin set one, the
@@ -206,7 +216,12 @@ export function stagesFor(state, view = courseView(state)) {
   return {
     current,
     learnOff,
-    order: learnOff ? ['sales', 'practise', 'cert'] : ['learning', 'sales', 'practise', 'cert'],
+    // G-07 (21 Dec 2026): three stages. Product learning and Sales learning are the two parts of
+    // Learning, so a learner with Product learning switched off has three stages too.
+    // Retired: order: learnOff ? ['sales', 'practise', 'cert'] : ['learning', 'sales', 'practise', 'cert'],
+    order: ['learn', 'practise', 'cert'],
+    // Learning is finished when both of its parts are (the gates below do not change)
+    learn: { done: salesDone, current: current === 'learning' || current === 'sales' },
     // What each stage needs, met or not, for the stage boxes and the menu
     learning: { done: learningDone, at: f.learning, met: learningMet },
     sales: { open: learningDone, done: salesDone, at: f.sales, view: sales },
@@ -217,8 +232,15 @@ export function stagesFor(state, view = courseView(state)) {
   };
 }
 
-/** "Stage 2 of 4", or "Stage 1 of 3" with Product learning switched off. */
-export const stageOf = (stages, key) => `Stage ${stages.order.indexOf(key) + 1} of ${stages.order.length}`;
+// Retired by G-07 (four stages):
+// /** "Stage 2 of 4", or "Stage 1 of 3" with Product learning switched off. */
+// export const stageOf = (stages, key) => `Stage ${stages.order.indexOf(key) + 1} of ${stages.order.length}`;
+
+/** The stage a part belongs to: Product learning and Sales learning are both Learning (G-07). */
+export const stageKey = (key) => (key === 'learning' || key === 'sales' ? 'learn' : key);
+
+/** "Stage 1 of 3" for Product learning or Sales learning, "Stage 2 of 3" for Practise. */
+export const stageOf = (stages, key) => `Stage ${stages.order.indexOf(stageKey(key)) + 1} of ${stages.order.length}`;
 
 /** The certification buyer the learner meets next: the first one not passed yet. */
 export function certBuyer(state) {
@@ -242,6 +264,9 @@ export function callRows(state) {
 export function shortTitle(title) {
   if (/financ/i.test(title)) return 'CFO';
   if (/technolog/i.test(title)) return 'CTO';
+  // G-07: the two buyers added for Practise by role
+  if (/human resources/i.test(title)) return 'CHRO';
+  if (/operating/i.test(title)) return 'COO';
   return title;
 }
 
@@ -492,7 +517,7 @@ export function weekTiles(state, view, stages) {
       {
         kicker: 'Modules done',
         value: `${view.doneCount} of ${view.modules.length}`,
-        label: `${left} to go before Sales training opens${notLive ? `; ${notLive} more still in review` : ''}`,
+        label: `${left} to go before Sales learning opens${notLive ? `; ${notLive} more still in review` : ''}`,
       },
     ];
   }

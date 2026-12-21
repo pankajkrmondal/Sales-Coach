@@ -213,7 +213,11 @@ export const DEFAULT_SETTINGS = {
 };
 
 /** The stages a learner goes through, in order. "Product learning" was "Learning" until 17 Dec 2026. */
-export const STAGE_LABEL = { learning: 'Product learning', sales: 'Sales training', practise: 'Practise', cert: 'Certification', certified: 'Certified', none: 'Not started' };
+// G-07 (21 Dec 2026): admins see three stages, so both parts of Learning read "Learning".
+// Retired: { learning: 'Product learning', sales: 'Sales training', ... }
+export const STAGE_LABEL = { learning: 'Learning', sales: 'Learning', practise: 'Practise', cert: 'Certification', certified: 'Certified', none: 'Not started' };
+/** The two parts of Learning, by their stage keys, where the part matters (the Prototype chip, the Activity log). */
+export const PART_LABEL = { learning: 'Product learning', sales: 'Sales learning' };
 /** Certificate number shown on Asha's example certificate. */
 export const CERT_NO = 'TQ-MW-0241';
 
@@ -425,6 +429,33 @@ export const BUYERS = [
     workOn: 'Use numbers: hours saved and better client billing for a team of her size.',
     wentWell: 'you asked about her team before you pitched.',
   },
+  // G-07 (21 Dec 2026): two more example buyers, so each role of "Practise by role" has one
+  {
+    id: 'meera',
+    name: 'Meera Iyer',
+    title: 'Chief Human Resources Officer',
+    org: 'Tessaline Health · hospitals and clinics · 900 people in four cities',
+    note: 'Cares about how employees will feel about time tracking, and about fair appraisals.',
+    trains: 'Understanding the customer',
+    facts: ['Tessaline Health', 'Healthcare', '900 people · 4 cities'],
+    opening: 'My people are already stretched. Why would they welcome one more tool?',
+    followUp: 'And how would this help a team lead give a fair appraisal?',
+    workOn: 'Ask how appraisals work today before you talk about the product.',
+    wentWell: 'you spoke about her people, not only about the tool.',
+  },
+  {
+    id: 'arjun',
+    name: 'Arjun Bhatia',
+    title: 'Chief Operating Officer',
+    org: 'Corvane Logistics · transport and warehousing · 400 people in office and field teams',
+    note: 'Wants to know how long the rollout takes and how it fits the way his teams work today.',
+    trains: 'Pitching',
+    facts: ['Corvane Logistics', 'Logistics', '400 people · office and field'],
+    opening: 'We run on tight schedules. What exactly would change for my teams?',
+    followUp: 'How long does it take to roll out to 400 people?',
+    workOn: 'Link each point of your pitch to a problem he told you about.',
+    wentWell: 'you kept your pitch to what matters for his teams.',
+  },
 ];
 
 /**
@@ -481,7 +512,8 @@ export function learnerAt(stage, product) {
     const done = BASICS.topics.slice(0, n).map((t, i) => [t.id, [100, 80, 80, 100, 80][i]]);
     const [lastId, lastScore] = done[done.length - 1];
     return {
-      steps: Object.fromEntries(done.map(([id]) => [id, ['learn', 'see', 'try']])),
+      // Retired by G-07: steps: Object.fromEntries(done.map(([id]) => [id, ['learn', 'see', 'try']])),
+      steps: Object.fromEntries(done.map(([id]) => [id, ['learn', 'see']])),
       quiz: Object.fromEntries(done.map(([id, best]) => [id, { best, tries: 1, passed: true, last: best }])),
       last: { id: lastId, score: lastScore },
     };
@@ -502,6 +534,8 @@ export function learnerAt(stage, product) {
     finished: {},
     // Sales training, by topic: the steps done and the quiz result
     sales: { steps: {}, quiz: {}, last: null },
+    // G-07: the drills of Practise the basics, by topic: { best, last, of, tries, at } (steps used)
+    drills: {},
     // The prototype's stand-in for the team and person switch: no Product learning for this learner
     learnOff: false,
     week: { lessons: 4, quiz: { n: 2, score: 85, first: true } },
@@ -531,6 +565,11 @@ export function learnerAt(stage, product) {
   const practising = {
     ...selling,
     sales: salesProgress(5),
+    // Two drills done, as on the approved image 06 (G-07)
+    drills: {
+      words: { best: 4, last: 4, of: 4, tries: 1, at: daysAgo(3) },
+      steps: { best: 3, last: 3, of: 4, tries: 1, at: daysAgo(2) },
+    },
     calls: [
       { id: 'c1', buyer: 'nandita', score: 52, at: daysAgo(2) },
       { id: 'c2', buyer: 'farhan', score: 58, at: daysAgo(1) },
@@ -724,7 +763,8 @@ export function seedState() {
   };
 
   return {
-    version: 7,
+    // Same as DATA_VERSION in store.jsx (8: G-07, 21 Dec 2026)
+    version: 8,
     role: null,
     companies: [
       { id: 'internal', name: 'Internal', owner: true, active: true, createdAt: daysAgo(40) },

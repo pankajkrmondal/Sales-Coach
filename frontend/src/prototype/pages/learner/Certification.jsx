@@ -246,7 +246,7 @@ function Certified({ state, view, stages, preview }) {
             title={view.settings.certTitle}
             name={PERSONAS.learner.name}
             issued={cert}
-            note={`For completing the ${view.product.name} ${stages.learnOff ? 'sales training' : 'product learning and sales training'}, reaching ${view.readiness}% sales readiness in practice calls and passing the certification call with ${cert.score}%.`}
+            note={`For completing the ${view.product.name} ${stages.learnOff ? 'sales learning' : 'product learning and sales learning'}, reaching ${view.readiness}% sales readiness in practice calls and passing the certification call with ${cert.score}%.`}
           />
         </div>
         <div style={{ flex: '2 1 300px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 24 }}>
@@ -285,7 +285,7 @@ function Certified({ state, view, stages, preview }) {
                 </tr>
               )}
               <tr>
-                <th scope="row">Sales training</th>
+                <th scope="row">Sales learning</th>
                 <td>{stages.sales.view.doneCount} topics</td>
                 <td className="nowrap">{day(L.finished?.sales)}</td>
               </tr>

@@ -4,6 +4,11 @@ import { test, expect } from './fixtures.js';
  * F-18: Sales training in the Phase 1 prototype (learner side, 17 Dec 2026).
  * Product learning, Sales training, Practise, Certification. No backend: the prototype
  * keeps example data in the browser and never calls the API.
+ *
+ * G-07 (21 Dec 2026): three stages. Product learning and Sales learning (was Sales training)
+ * are the two parts of stage 1, Learning; a topic is Learn it, See it and the quiz (Try it
+ * moved to Practise as a drill, see G-07-prototype-learning-practise.spec.js). Assertions
+ * G-07 retired stay below as comments, each with its replacement under it.
  */
 
 const HOME = '/prototype/learn';
@@ -37,13 +42,15 @@ const setStage = (page, value) => page.locator('#proto-stage').selectOption(valu
 const menuLink = (page, name) => page.getByRole('navigation', { name: 'Main menu' }).getByRole('link', { name });
 const learner = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('sc.prototype.v1')).learner);
 
-/** Learn it, See it, Try it: from the first step of a topic to its quiz. */
+/** Learn it, See it: from the first step of a topic to its quiz (G-07: Try it left the topic). */
 async function takeSteps(page) {
   await page.getByRole('button', { name: 'Mark as read and continue' }).click();
-  await page.getByRole('button', { name: 'Try it yourself' }).click();
-  await page.locator('input[name="reply"]').first().check();
-  await page.getByRole('button', { name: 'Get feedback' }).click();
-  await expect(page.getByRole('heading', { name: 'Your feedback' })).toBeVisible();
+  // Retired by G-07 (Try it):
+  // await page.getByRole('button', { name: 'Try it yourself' }).click();
+  // await page.locator('input[name="reply"]').first().check();
+  // await page.getByRole('button', { name: 'Get feedback' }).click();
+  // await expect(page.getByRole('heading', { name: 'Your feedback' })).toBeVisible();
+  await expect(page.getByText('Try it out loud in Practise')).toBeVisible();
   await page.getByRole('button', { name: 'Go to the quiz' }).click();
 }
 
@@ -57,16 +64,20 @@ async function takeQuiz(page, answers) {
 
 test('Sales training is locked until Product learning is finished, also by its address', async ({ page, consoleErrors }) => {
   await signIn(page);
-  await expect(page.getByText('You are in stage 1 of 4: Product learning.')).toBeVisible();
-  await expect(menuLink(page, 'Sales training, locked')).toBeVisible();
+  // Retired by G-07: await expect(page.getByText('You are in stage 1 of 4: Product learning.')).toBeVisible();
+  await expect(page.getByText('You are in stage 1 of 3: Learning. Finish Product learning to open Sales learning.')).toBeVisible();
+  // Retired by G-07: await expect(menuLink(page, 'Sales training, locked')).toBeVisible();
+  await expect(menuLink(page, 'Sales learning, locked')).toBeVisible();
 
   for (const path of [SALES, `${SALES}/words/learn`, `${SALES}/calling`]) {
     await page.goto(path);
-    await expect(page.getByRole('heading', { level: 1, name: 'Sales training opens when Product learning is finished' })).toBeVisible();
+    // Retired by G-07: await expect(page.getByRole('heading', { level: 1, name: 'Sales training opens when Product learning is finished' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Sales learning opens when Product learning is finished' })).toBeVisible();
     await expect(page.getByText('You have finished 2 of 13 modules.')).toBeVisible();
   }
   await page.goto(`${HOME}/practise`);
-  await expect(page.getByRole('heading', { level: 1, name: 'Practise opens when Sales training is finished' })).toBeVisible();
+  // Retired by G-07: await expect(page.getByRole('heading', { level: 1, name: 'Practise opens when Sales training is finished' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Practise opens when Learning is finished' })).toBeVisible();
   expect(consoleErrors).toEqual([]);
 });
 
@@ -84,7 +95,8 @@ test('passing the last module quiz opens Sales training', async ({ page, console
   await page.goto(`${HOME}/quiz/13`);
   await takeQuiz(page, MODULE_ANSWERS);
   await expect(page.getByRole('heading', { name: 'Passed: 100%' })).toBeVisible();
-  await page.getByRole('link', { name: 'Go to Sales training' }).click();
+  // Retired by G-07: await page.getByRole('link', { name: 'Go to Sales training' }).click();
+  await page.getByRole('link', { name: 'Go to Sales learning' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Learn how to sell' })).toBeVisible();
   expect((await learner(page)).finished.learning).toBeTruthy();
   expect(consoleErrors).toEqual([]);
@@ -106,7 +118,8 @@ test('all five topics in order, then Practise opens', async ({ page, consoleErro
   }
   await expect(page.getByText('Practise is open.')).toBeVisible();
   await page.getByRole('link', { name: 'See what opens next' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Sales training is finished' })).toBeVisible();
+  // Retired by G-07: await expect(page.getByRole('heading', { level: 1, name: 'Sales training is finished' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Sales learning is finished' })).toBeVisible();
   await page.getByRole('link', { name: 'Go to Practise' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Practise selling' })).toBeVisible();
   await expect(page.getByText('Stage 2 of 3 · Practise')).toBeVisible();
@@ -114,9 +127,12 @@ test('all five topics in order, then Practise opens', async ({ page, consoleErro
 });
 
 test('a failed quiz starts the topic again, and progress is kept after a reload', async ({ page, consoleErrors }) => {
+  // G-07 (21 Dec): three quizzes and eight page loads; on a busy machine it ran past 30 s, so it gets the slow budget
+  test.slow();
   await signIn(page);
   await setStage(page, 'sales');
-  await expect(page.getByText('You are in stage 2 of 4: Sales training.')).toBeVisible();
+  // Retired by G-07: await expect(page.getByText('You are in stage 2 of 4: Sales training.')).toBeVisible();
+  await expect(page.getByText('You are in stage 1 of 3: Learning. Finish Sales learning to open Practise.')).toBeVisible();
   await page.getByRole('link', { name: 'Start the topic' }).click();
 
   // A later step or topic does not open by its address
@@ -131,13 +147,16 @@ test('a failed quiz starts the topic again, and progress is kept after a reload'
   await page.reload();
   expect((await learner(page)).sales.steps.objection).toEqual(['learn']);
 
-  // A reply in the learner's own words: two of the four steps used
-  await page.getByRole('button', { name: 'Try it yourself' }).click();
-  await page.getByRole('radio', { name: 'Write my own' }).check();
-  await expect(page.getByRole('button', { name: 'Get feedback' })).toBeDisabled();
-  await page.getByLabel('Your own reply').fill('I understand. MeraWork gives you accurate hours for payroll and billing, so your team does not have to type them in.');
-  await page.getByRole('button', { name: 'Get feedback' }).click();
-  await expect(page.getByText('2 of 4 used')).toBeVisible();
+  // Retired by G-07 (Try it, now the drill in Practise; G-07 spec checks the drill's feedback):
+  // // A reply in the learner's own words: two of the four steps used
+  // await page.getByRole('button', { name: 'Try it yourself' }).click();
+  // await page.getByRole('radio', { name: 'Write my own' }).check();
+  // await expect(page.getByRole('button', { name: 'Get feedback' })).toBeDisabled();
+  // await page.getByLabel('Your own reply').fill('I understand. MeraWork gives you accurate hours for payroll and billing, so your team does not have to type them in.');
+  // await page.getByRole('button', { name: 'Get feedback' }).click();
+  // await expect(page.getByText('2 of 4 used')).toBeVisible();
+  // G-07: See it ends with the drill note, and the quiz follows
+  await expect(page.getByText('Try it out loud in Practise')).toBeVisible();
   await page.getByRole('button', { name: 'Go to the quiz' }).click();
 
   const wrong = ['The call is over', 'Price', 'Listen, Ask, Answer, Check', 'Offer a discount', 'Your best guess'];
@@ -164,7 +183,8 @@ test('a failed quiz starts the topic again, and progress is kept after a reload'
 test('Product learning off: three stages and no Product learning in the menu', async ({ page, consoleErrors }) => {
   await signIn(page);
   await page.getByRole('checkbox', { name: 'Product learning' }).uncheck();
-  await expect(page.getByText('You already know MeraWork, so you start with stage 1 of 3: Sales training.')).toBeVisible();
+  // Retired by G-07: await expect(page.getByText('You already know MeraWork, so you start with stage 1 of 3: Sales training.')).toBeVisible();
+  await expect(page.getByText('You already know MeraWork, so you are in stage 1 of 3: Learning, starting with Sales learning.')).toBeVisible();
   await expect(page.getByRole('list', { name: 'Your stages' }).getByRole('listitem')).toHaveCount(3);
   await expect(menuLink(page, 'Product learning')).toHaveCount(0);
   await page.goto(`${HOME}/lesson/1/0`);
@@ -172,7 +192,9 @@ test('Product learning off: three stages and no Product learning in the menu', a
 
   await page.getByRole('checkbox', { name: 'Product learning' }).check();
   await page.goto(HOME);
-  await expect(page.getByRole('list', { name: 'Your stages' }).locator('> li')).toHaveCount(4);
+  // Retired by G-07: await expect(page.getByRole('list', { name: 'Your stages' }).locator('> li')).toHaveCount(4);
+  // G-07: three stages either way; Product learning is a part of Learning
+  await expect(page.getByRole('list', { name: 'Your stages' }).locator('> li')).toHaveCount(3);
   await expect(menuLink(page, 'Product learning')).toBeVisible();
   expect(consoleErrors).toEqual([]);
 });
@@ -186,7 +208,8 @@ test('the Beta pages change no progress', async ({ page, consoleErrors }) => {
     await page.getByRole('link', { name: `Preview ${name}` }).click();
     await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
     await expect(page.getByText('This is an early preview.')).toBeVisible();
-    await page.locator('.tq-crumb').getByRole('link', { name: 'Sales training' }).click();
+    // Retired by G-07: await page.locator('.tq-crumb').getByRole('link', { name: 'Sales training' }).click();
+    await page.locator('.tq-crumb').getByRole('link', { name: 'Sales learning' }).click();
   }
   expect(await learner(page)).toEqual(before);
   expect(consoleErrors).toEqual([]);
@@ -197,9 +220,10 @@ test('an admin previewing can open every topic and saves nothing', async ({ page
   const before = await learner(page);
   await page.goto(`${SALES}/next-step/learn`);
   await page.getByRole('button', { name: 'Go to See it' }).click();
-  await page.getByRole('button', { name: 'Try it yourself' }).click();
-  await page.locator('input[name="reply"]').first().check();
-  await page.getByRole('button', { name: 'Get feedback' }).click();
+  // Retired by G-07 (Try it):
+  // await page.getByRole('button', { name: 'Try it yourself' }).click();
+  // await page.locator('input[name="reply"]').first().check();
+  // await page.getByRole('button', { name: 'Get feedback' }).click();
   await page.getByRole('button', { name: 'Go to the quiz' }).click();
   await takeQuiz(page, ANSWERS['next-step']);
   await expect(page.getByText('Preview: this result is not saved.')).toBeVisible();
@@ -209,11 +233,13 @@ test('an admin previewing can open every topic and saves nothing', async ({ page
 
 test('each stage in the chip opens its pages, and the admin counts add up', async ({ page, consoleErrors }) => {
   await signIn(page);
+  // Retired by G-07: 'You are in stage 1 of 4: Product learning.', 'You are in stage 2 of 4: Sales training.',
+  // 'You are in stage 3 of 4: Practise.', 'You are in stage 4 of 4: Certification.'
   for (const [stage, text] of [
-    ['learning', 'You are in stage 1 of 4: Product learning.'],
-    ['sales', 'You are in stage 2 of 4: Sales training.'],
-    ['practise', 'You are in stage 3 of 4: Practise.'],
-    ['cert', 'You are in stage 4 of 4: Certification.'],
+    ['learning', 'You are in stage 1 of 3: Learning. Finish Product learning to open Sales learning.'],
+    ['sales', 'You are in stage 1 of 3: Learning. Finish Sales learning to open Practise.'],
+    ['practise', 'You are in stage 2 of 3: Practise.'],
+    ['cert', 'You are in stage 3 of 3: Certification.'],
     ['certified', 'You are certified.'],
   ]) {
     await page.goto(HOME);
@@ -222,13 +248,17 @@ test('each stage in the chip opens its pages, and the admin counts add up', asyn
     await expect(page.getByText(text).first()).toBeVisible();
   }
   await page.goto(`${HOME}/certification`);
-  await expect(page.getByRole('row', { name: /Sales training 5 topics/ })).toBeVisible();
+  // Retired by G-07: await expect(page.getByRole('row', { name: /Sales training 5 topics/ })).toBeVisible();
+  await expect(page.getByRole('row', { name: /Sales learning 5 topics/ })).toBeVisible();
 
   await page.locator('#proto-role').selectOption('company_admin');
   // Scoped to the counts: 23 example learners and Asha
   const counts = await page.locator('.tq-stagecard .n').allTextContents();
-  expect(counts).toHaveLength(6);
+  // Retired by G-07: expect(counts).toHaveLength(6);
+  // G-07: one Learning count for both parts (7 in Product learning and 3 in Sales learning)
+  expect(counts).toHaveLength(5);
   expect(counts.reduce((sum, n) => sum + Number(n), 0)).toBe(24);
-  await expect(page.locator('.tq-stagecard').filter({ hasText: 'Sales training' }).locator('.n')).toHaveText('3');
+  // Retired by G-07: await expect(page.locator('.tq-stagecard').filter({ hasText: 'Sales training' }).locator('.n')).toHaveText('3');
+  await expect(page.locator('.tq-stagecard').filter({ has: page.getByText('Learning', { exact: true }) }).locator('.n')).toHaveText('10');
   expect(consoleErrors).toEqual([]);
 });

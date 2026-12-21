@@ -5,14 +5,18 @@
  * learner screens read only what is here. Customer lines and replies are examples, never
  * real calls. Product facts come from the lesson text in data.js.
  *
- * A topic has four steps: Learn it (`learn`), See it (`see`), Try it (`tryIt`) and a quiz.
- * The prototype calls no AI, so a reply is checked against `tryIt.steps` by the words it
- * uses: a step counts when one of its `words` is in the reply and none of its `avoid` is.
+ * A topic has three steps: Learn it (`learn`), See it (`see`) and a quiz. Since G-07 (21 Dec
+ * 2026) Try it is no longer a step: its customer line, steps and model reply (`tryIt`) are
+ * the topic's drill in Practise ("Practise the basics"), with the buyer's scripted follow-ups
+ * in `drill.replies`. The prototype calls no AI, so the learner's messages are checked against
+ * `tryIt.steps` by the words they use: a step counts when one of its `words` is in the messages
+ * and none of its `avoid` is.
  */
 export const TOPIC_STEPS = [
   { key: 'learn', name: 'Learn it', minutes: 4, note: 'A short lesson.' },
   { key: 'see', name: 'See it', minutes: 2, note: 'A customer’s words, with a good and a poor reply.' },
-  { key: 'try', name: 'Try it', minutes: 3, note: 'You reply, then see what to improve.' },
+  // Retired by G-07 (21 Dec 2026): Try it moved to Practise as a drill
+  // { key: 'try', name: 'Try it', minutes: 3, note: 'You reply, then see what to improve.' },
   { key: 'quiz', name: 'Quiz', note: '5 questions. Pass at 80% to open the next topic.' },
 ];
 
@@ -81,6 +85,13 @@ const TOPICS = [
         { name: 'A question', done: 'You ended with a question, so they can talk.', add: 'End with a question, so the talk goes on.', words: ['?'] },
       ],
       model: 'Many teams type their hours from memory on a Friday. MeraWork fills the timesheets from the recorded time, so your team gets accurate hours for payroll. How do you track time today?',
+    },
+    // G-07: the drill in Practise. The buyer opens with tryIt.text, then answers your first two
+    // messages with these lines; the last one ends the drill. `goal` and `lead` are the drill
+    // page's words; `role` is the practice buyer's role (CFO, CHRO), when it has one.
+    drill: {
+      goal: 'Pitch in one or two sentences', lead: 'Pitch MeraWork to the buyer in a short chat.', role: null,
+      replies: ['We track time in a spreadsheet. Why would we change?', 'OK, that could help. Send me something short to read.'],
     },
     quiz: [
       { q: 'What is a lead?', options: ['A person or company that may want to buy', 'A signed order', 'The head of the sales team'], answer: 0 },
@@ -152,6 +163,13 @@ const TOPICS = [
       ],
       model: 'Thank you. This is Asha from MeraWork. We help teams get accurate hours for payroll, without typing them in. How does your team record time today?',
     },
+    // G-07: the drill in Practise. The buyer opens with tryIt.text, then answers your first two
+    // messages with these lines; the last one ends the drill. `goal` and `lead` are the drill
+    // page's words; `role` is the practice buyer's role (CFO, CHRO), when it has one.
+    drill: {
+      goal: 'Open the call in four steps', lead: 'Open the call with the buyer in a short chat.', role: 'CHRO',
+      replies: ['Everyone fills in a sheet on Friday. Why do you ask?', 'Fine. I have a meeting now. Call me next week.'],
+    },
     quiz: [
       { q: 'Which step comes first?', options: ['Show', 'Contact', 'Agree'], answer: 1 },
       { q: 'What do you do in Discover?', options: ['Ask about their work, and listen', 'Show every screen', 'Send the price'], answer: 0 },
@@ -222,6 +240,13 @@ const TOPICS = [
         { name: 'Wait with the pitch', done: 'You did not pitch too early.', add: 'Leave the product and the price for later.', avoid: ['merawork', 'our product', 'our software', 'price', 'discount', 'demo', 'feature'] },
       ],
       model: 'I see, late billing is a real problem. How do the hours from each city reach you today, and where do they get stuck?',
+    },
+    // G-07: the drill in Practise. The buyer opens with tryIt.text, then answers your first two
+    // messages with these lines; the last one ends the drill. `goal` and `lead` are the drill
+    // page's words; `role` is the practice buyer's role (CFO, CHRO), when it has one.
+    drill: {
+      goal: 'Ask before you pitch', lead: 'Find out more about the buyer’s problem in a short chat.', role: 'CFO',
+      replies: ['Each city sends us a sheet at the end of the month. Some come in late.', 'Yes, that is where it gets stuck. What do you suggest?'],
     },
     quiz: [
       { q: 'Which of these is an open question?', options: ['Do you use timesheets?', 'How do you collect timesheets today?', 'Is your team in Pune?'], answer: 1 },
@@ -295,6 +320,13 @@ const TOPICS = [
       ],
       model: 'I understand, cost matters. What are you comparing it with? If your team types in hours today, MeraWork fills the timesheets from the recorded time. Shall we work out what that would save you?',
     },
+    // G-07: the drill in Practise. The buyer opens with tryIt.text, then answers your first two
+    // messages with these lines; the last one ends the drill. `goal` and `lead` are the drill
+    // page's words; `role` is the practice buyer's role (CFO, CHRO), when it has one.
+    drill: {
+      goal: 'Answer the objection in four steps', lead: 'Answer the buyer’s objection in a short chat.', role: 'CFO',
+      replies: ['Our spreadsheets. They cost us nothing.', 'Maybe. Let me think about it.'],
+    },
     quiz: [
       { q: 'What does an objection often mean?', options: ['The customer needs to know something more', 'The call is over', 'The customer wants a discount'], answer: 0 },
       { q: '“Call me next quarter.” Which kind of objection is this?', options: ['Price', 'Trust', 'Time'], answer: 2 },
@@ -365,6 +397,13 @@ const TOPICS = [
         { name: 'Yes', done: 'You asked for their answer.', add: 'End with a question they can say yes to.', words: ['?'] },
       ],
       model: 'Of course, take your time. To help you decide, shall we show it to your team in a 15-minute demo? Would Tuesday or Wednesday suit you?',
+    },
+    // G-07: the drill in Practise. The buyer opens with tryIt.text, then answers your first two
+    // messages with these lines; the last one ends the drill. `goal` and `lead` are the drill
+    // page's words; `role` is the practice buyer's role (CFO, CHRO), when it has one.
+    drill: {
+      goal: 'Agree a clear next step', lead: 'Agree a next step with the buyer in a short chat.', role: 'CHRO',
+      replies: ['I need to check with my team first.', 'Alright. Let me see what my team says.'],
     },
     quiz: [
       { q: 'What does a good next step always have?', options: ['A discount', 'An action and a date', 'A long email'], answer: 1 },
@@ -452,6 +491,32 @@ export const SALES_CATEGORIES = [
 /** The category learners must finish: Practise opens after it. */
 export const BASICS = SALES_CATEGORIES.find((c) => c.required);
 export const BETA_CATEGORIES = SALES_CATEGORIES.filter((c) => c.beta);
+
+/** The most messages in a drill, the buyer's included (G-07). */
+export const DRILL_MESSAGES = 6;
+
+/**
+ * A drill's goal steps: each step's name with its short line from the lesson when the lesson
+ * names the same step, else what to add (G-07).
+ */
+export function drillSteps(topic) {
+  const lesson = topic.learn.blocks.find((b) => b.t === 'steps')?.items ?? [];
+  return topic.tryIt.steps.map((s) => ({ name: s.name, text: lesson.find(([n]) => n === s.name)?.[1] ?? s.add }));
+}
+
+/** "the price is too high": a drill's name, from its topic's Try it title (G-07). */
+export const drillTitle = (topic) => topic.tryIt.title.replace(/^Try it:\s*/, '');
+
+/**
+ * Which steps a drill's messages use (G-07): the words are looked for in all of the
+ * learner's messages; a step with `avoid` words ("wait with the pitch") is judged on the
+ * first message only, since a later message may name the product.
+ */
+export function checkDrill(tryIt, messages) {
+  const all = checkReply(tryIt, messages.join(' \n '));
+  const first = checkReply(tryIt, messages[0] ?? '');
+  return all.map((c, i) => (c.avoid ? first[i] : c));
+}
 
 /** Which steps a reply uses, by its words (the prototype's stand-in for the AI's feedback). */
 export function checkReply(tryIt, reply) {

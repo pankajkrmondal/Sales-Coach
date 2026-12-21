@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { App as AntApp } from 'antd';
 import { useProto } from './store.jsx';
-import { BETA_ROLES, HOME_OF, PERSONAS, PHASE1_ROLES, PRODUCT_NAME, ROLE_LABEL, STAGE_LABEL } from './data.js';
+import { BETA_ROLES, HOME_OF, PART_LABEL, PERSONAS, PHASE1_ROLES, PRODUCT_NAME, ROLE_LABEL, STAGE_LABEL } from './data.js';
 import { stagesFor } from './selectors.js';
 
 const DEMO_STAGES = ['learning', 'sales', 'practise', 'cert', 'certified'];
@@ -67,7 +67,8 @@ export default function ProtoChip() {
       <select id="proto-stage" className="tq-select" value={stagesFor(state).current} onChange={(e) => act('DEMO_STAGE', { stage: e.target.value })}>
         {DEMO_STAGES.filter((st) => !(learnOff && st === 'learning')).map((st) => (
           <option key={st} value={st}>
-            {STAGE_LABEL[st]}
+            {/* G-07: two starting points in Learning, named by their part */}
+            {PART_LABEL[st] ? `Learning: ${PART_LABEL[st]}` : STAGE_LABEL[st]}
           </option>
         ))}
       </select>

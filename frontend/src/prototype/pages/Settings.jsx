@@ -125,7 +125,7 @@ function CompanyRules() {
             icon="award"
             tone="cert"
             title={`Certification rules: ${p.name}`}
-            sub="When each of the four stages is finished"
+            sub="When each of the three stages is finished"
             id={`rules-${p.id}`}
             extra={<Pill tone="new">Read-only</Pill>}
           />
@@ -190,24 +190,24 @@ export default function Settings({ beta = false }) {
 
         <Card title="Rules for new products" aria-labelledby="rules-h" extra={<Pill tone="new" sm>Read only here</Pill>} headAlign="center">
           <p className="tq-small">
-            Each product can change these on its Go live step. The four stages always open in turn: Product learning, Sales training, Practise, then
+            Each product can change these on its Go live step. The three stages always open in turn: Learning (Product learning, then Sales learning), Practise, then
             Certification.
           </p>
-          <p className="tq-eyebrow">Stage 1 · Product learning</p>
+          <p className="tq-eyebrow">Stage 1 · Learning: Product learning</p>
           <ul className="tq-list">
             <Row label="Quiz pass mark" detail="A module is finished when its quiz is passed at this mark." value={`${DEFAULT_SETTINGS.passMark}%`} />
             <Row label="Modules open in order" detail="Each module opens when the one before it is finished." value={DEFAULT_SETTINGS.inOrder ? 'On' : 'Off'} />
           </ul>
-          <p className="tq-eyebrow">Stage 2 · Sales training</p>
+          <p className="tq-eyebrow">Stage 1 · Learning: Sales learning</p>
           <ul className="tq-list">
             <Row label="Topic quiz pass mark" detail="Finished when every Sales basics quiz is passed. The same for every product." value={`${BASICS.passMark}%`} />
           </ul>
-          <p className="tq-eyebrow">Stage 3 · Practise</p>
+          <p className="tq-eyebrow">Stage 2 · Practise</p>
           <ul className="tq-list">
             <Row label="Readiness needed" value={`${DEFAULT_SETTINGS.readiness}%`} />
             <Row label="Minimum practice calls" detail="Optional: none means readiness alone finishes Practise." value={DEFAULT_SETTINGS.minCalls ? DEFAULT_SETTINGS.minCalls : 'None'} />
           </ul>
-          <p className="tq-eyebrow">Stage 4 · Certification</p>
+          <p className="tq-eyebrow">Stage 3 · Certification</p>
           <ul className="tq-list">
             <Row label="Certification calls to pass" value={DEFAULT_SETTINGS.certBuyers} />
             <Row label="Scoring confirmed by a sales lead" detail={'When off, certificates are marked "Pilot".'} value="Off" />

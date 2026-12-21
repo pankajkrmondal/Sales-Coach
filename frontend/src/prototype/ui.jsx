@@ -377,10 +377,12 @@ export function StatusPill({ status, children }) {
   );
 }
 
-/** A learner's stage as a pill, for admins: Not started, then the four stages, then Certified. */
+/** A learner's stage as a pill, for admins: Not started, then the three stages, then Certified. */
 export function StagePill({ stage }) {
+  // G-07: a learner in Sales learning is in Learning, with Learning's look
+  const look = stage === 'sales' ? 'learning' : stage;
   return (
-    <span className={cx('tq-pill', stage !== 'learning' && `st-${stage}`)}>
+    <span className={cx('tq-pill', look !== 'learning' && `st-${look}`)}>
       <span className="pdot" />
       {STAGE_LABEL[stage]}
     </span>

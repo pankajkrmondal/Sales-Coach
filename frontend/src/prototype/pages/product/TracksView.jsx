@@ -6,6 +6,7 @@ import { TRACK_PURPOSES } from '../../data.js';
 import { ArrowLink, BetaTag, Button, Card, CardHead, IconTile, Pill, TBox, cx } from '../../ui.jsx';
 import Icon from '../../icons.jsx';
 import { inProductLearning, productTracks, trackLook, trackOf } from '../../selectors.js';
+import { buyersSummary } from '../../buyersData.js';
 
 /**
  * Learning tracks (agreed 14 Dec 2026, the TProductTracks board). Every product has its
@@ -118,6 +119,14 @@ export function TrackStrip({ product, current }) {
           </Link>
         );
       })}
+      {/* G-07 step 6: the AI buyers tab, as the real strip (pages/admin2/product/TracksView.jsx, F-25); look only */}
+      <Link to={{ search: '?view=buyers' }} className="tq-tracktab" aria-current={current === 'buyers' ? 'page' : undefined}>
+        <IconTile icon="phone" tone="practise" size={36} />
+        <span className="tq-tracktab-text">
+          <span className="t">AI buyers</span>
+          <span className="s">{buyersSummary(product)}</span>
+        </span>
+      </Link>
       {product.step !== 'build' && (
         <>
           <button type="button" className="tq-tracktab soon" onClick={() => setAdding(true)}>
@@ -330,7 +339,7 @@ function LearnersSee({ product }) {
   };
   return (
     <Card as="aside" style={{ flex: '2 1 280px' }} aria-labelledby="ls-h">
-      <CardHead id="ls-h" icon="learn" tone="mist" title="What learners see" sub="Product learning, before Sales training" />
+      <CardHead id="ls-h" icon="learn" tone="mist" title="What learners see" sub="Learning: Product learning, before Sales learning" />
       {tracks.map((t) => (
         <div key={t.id} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <p className="tq-cs-group" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -343,8 +352,8 @@ function LearnersSee({ product }) {
       <div className="tq-infonote">
         <Icon name="info" size={18} />
         <p>
-          Sales training opens when every quiz in {counted.map((t) => t.name).join(', ') || 'Product learning'} is passed. A module that is not live yet
-          shows as coming soon.{salesTrack && ' Learners do not see the Sales track here: Sales training is a separate part now.'}
+          Sales learning opens when every quiz in {counted.map((t) => t.name).join(', ') || 'Product learning'} is passed. A module that is not live yet
+          shows as coming soon.{salesTrack && ' Learners do not see the Sales track here: Sales learning is a separate part of Learning.'}
         </p>
       </div>
     </Card>

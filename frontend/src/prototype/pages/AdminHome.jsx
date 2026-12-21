@@ -32,11 +32,12 @@ const ACTION_TILE = {
   'Send it again': { icon: 'mail', tone: 'learn' },
 };
 
-const STAGE_ORDER = ['none', 'learning', 'sales', 'practise', 'cert', 'certified'];
+// G-07 (21 Dec 2026): three stages. Learners in Product learning or Sales learning count under Learning.
+// Retired: ['none', 'learning', 'sales', 'practise', 'cert', 'certified'], with sales: 'Learning how to sell'
+const STAGE_ORDER = ['none', 'learning', 'practise', 'cert', 'certified'];
 const STAGE_NOTE = {
   none: 'Have not opened the training',
-  learning: 'Reading modules and taking quizzes',
-  sales: 'Learning how to sell',
+  learning: 'Learning the product, then how to sell',
   practise: 'Practising with AI buyers',
   cert: 'Ready for the certification call',
   certified: 'Certificate issued',
@@ -60,7 +61,9 @@ export default function AdminHome() {
 
   const ids = isSuper ? (company === 'all' ? state.companies.map((c) => c.id) : [company]) : [me.company];
   const t = totals(state, ids);
-  const counts = stageCounts(state, ids);
+  const raw = stageCounts(state, ids);
+  // Both parts of Learning in one count (G-07)
+  const counts = { ...raw, learning: raw.learning + raw.sales };
   const learners = STAGE_ORDER.reduce((sum, k) => sum + counts[k], 0);
   const products = state.products.filter((p) =>
     isSuper ? company === 'all' || p.companies.includes(company) : p.companies.includes(me.company) && p.step === 'live',
@@ -94,8 +97,8 @@ export default function AdminHome() {
         }
         lead={
           isSuper
-            ? 'What needs you, where each product stands, how learners move through the four stages, and what the AI costs. Example numbers.'
-            : `What needs you, where ${companyName(state, me.company)}'s course stands, and how your learners move through the four stages. Example numbers.`
+            ? 'What needs you, where each product stands, how learners move through the three stages, and what the AI costs. Example numbers.'
+            : `What needs you, where ${companyName(state, me.company)}'s course stands, and how your learners move through the three stages. Example numbers.`
         }
         extra={
           isSuper && (

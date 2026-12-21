@@ -1,0 +1,181 @@
+{
+  "v": 3,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2026-12-21T12:00:00Z"
+  },
+  "title": "G-07 · Learning and Practise: proposal for Sachin",
+  "launch": {
+    "view": "canvas",
+    "page": "proposal"
+  },
+  "pages": [
+    {
+      "id": "proposal",
+      "name": "Proposal"
+    },
+    {
+      "id": "screens",
+      "name": "Screens after the change"
+    }
+  ],
+  "boards": {
+    "Main.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1280,
+      "h": 3410,
+      "title": "The proposal",
+      "page": "proposal",
+      "expand": "fill"
+    },
+    "Menu.dc.html": {
+      "x": 1360,
+      "y": 0,
+      "w": 1120,
+      "h": 860,
+      "title": "The learner menu, today and proposed",
+      "page": "proposal"
+    },
+    "Home.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1800,
+      "title": "Home",
+      "page": "screens",
+      "expand": "fill"
+    },
+    "SalesLearning.dc.html": {
+      "x": 0,
+      "y": 1920,
+      "w": 1440,
+      "h": 1560,
+      "title": "Learning › Sales learning",
+      "page": "screens",
+      "expand": "fill"
+    },
+    "Topic.dc.html": {
+      "x": 0,
+      "y": 3600,
+      "w": 1440,
+      "h": 1280,
+      "title": "A sales topic: three steps",
+      "page": "screens",
+      "expand": "fill"
+    },
+    "Practise.dc.html": {
+      "x": 0,
+      "y": 5000,
+      "w": 1440,
+      "h": 1450,
+      "title": "Practise, with Practise the basics",
+      "page": "screens",
+      "expand": "fill"
+    },
+    "Drill.dc.html": {
+      "x": 0,
+      "y": 7770,
+      "w": 1440,
+      "h": 1180,
+      "title": "A drill, at the end: feedback",
+      "page": "screens",
+      "expand": "fill"
+    },
+    "DrillChat.dc.html": {
+      "x": 0,
+      "y": 6570,
+      "w": 1440,
+      "h": 1080,
+      "title": "A drill, while you chat",
+      "page": "screens",
+      "expand": "fill"
+    },
+    "RoleplayChat.dc.html": {
+      "x": 0,
+      "y": 9070,
+      "w": 1440,
+      "h": 1340,
+      "title": "Practise by role: the chat, in the new look",
+      "page": "screens",
+      "expand": "fill"
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "Menu.dc.html",
+    "Home.dc.html",
+    "SalesLearning.dc.html",
+    "Topic.dc.html",
+    "Practise.dc.html",
+    "DrillChat.dc.html",
+    "Drill.dc.html",
+    "RoleplayChat.dc.html"
+  ],
+  "notes": {
+    "noteHome": {
+      "x": 1520,
+      "y": 0,
+      "w": 440,
+      "page": "screens",
+      "fill": "purple",
+      "size": "m",
+      "text": "What changes on Home\n\n• Three stage boxes, not four.\n• The Learning box shows both parts: Product learning and Sales learning.\n• The next step names the sales topic, so Sales stays up front.\n\nExample data: Asha, a MeraWork learner, 3 of 5 sales topics done."
+    },
+    "noteSales": {
+      "x": 1520,
+      "y": 1920,
+      "w": 440,
+      "page": "screens",
+      "fill": "purple",
+      "size": "m",
+      "text": "What changes in Sales learning\n\n• It sits under Learning in the menu: Stage 1 of 3.\n• A topic has three steps: Learn it, See it, Quiz. Try it moves to Practise.\n• Same five topics, lessons, quizzes, order and 80% pass mark.\n• Calling and Emails previews stay."
+    },
+    "noteTopic": {
+      "x": 1520,
+      "y": 3600,
+      "w": 440,
+      "page": "screens",
+      "fill": "purple",
+      "size": "m",
+      "text": "What changes in a topic\n\n• The step bar has three steps.\n• The quiz opens after See it.\n• A line points to this topic's AI drill in Practise."
+    },
+    "notePractise": {
+      "x": 1520,
+      "y": 5000,
+      "w": 440,
+      "page": "screens",
+      "fill": "purple",
+      "size": "m",
+      "text": "What changes in Practise\n\n• New: Practise the basics. One short AI chat per sales topic, with MeraWork's approved buyer.\n• Warm-ups: they do not count towards readiness or certification.\n• Practise by role, readiness and certification: as today."
+    },
+    "noteDrill": {
+      "x": 1520,
+      "y": 7770,
+      "w": 440,
+      "page": "screens",
+      "fill": "purple",
+      "size": "m",
+      "text": "A drill, at the end\n\n• Chat only for now. Email, then call, come later.\n• Up to 6 messages.\n• The AI checks the chat against the topic's steps, using MeraWork's approved buyer and facts.\n• This chat is an example, not a real one."
+    },
+    "noteDrillChat": {
+      "x": 1520,
+      "y": 6570,
+      "w": 440,
+      "page": "screens",
+      "fill": "purple",
+      "size": "m",
+      "text": "A drill, while you chat\n\n• The buyer is MeraWork's approved practice buyer for the topic's role: here, a Finance head for the CFO role.\n• Up to 6 messages. End drill stops early and goes to feedback.\n• The topic's four steps sit beside the chat as a reminder. They are not ticked off during the chat: the AI checks them once, at the end.\n• Type or use the mic, as in role play today.\n• Warm-up: does not count towards readiness.\n• This chat is an example, not a real one."
+    },
+    "noteRoleplay": {
+      "x": 1520,
+      "y": 9070,
+      "w": 440,
+      "page": "screens",
+      "fill": "purple",
+      "size": "m",
+      "text": "Practise by role: the chat\n\n• Today's features, in the new look: the four stages, buyer sentiment, concerns, 16 messages, End conversation, mic, like or dislike on buyer replies, and the scorecard at the end.\n• One change: the concerns list moves from under the chat to the side, so it stays in view.\n• The pace tip (\"N messages left: move to close\") shows above the reply box, as today.\n• The buyer's name and agency are written by AI for each chat. This one is an example."
+    }
+  },
+  "designSystems": []
+}

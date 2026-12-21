@@ -10,6 +10,7 @@ import {
   ROLE_LABEL,
   SKILLS,
   STAGE_LABEL,
+  PART_LABEL,
   TRACK_DRAFTS,
   TRACK_PURPOSES,
   learnerAt,
@@ -19,7 +20,7 @@ import {
   pilotTracks,
   seedState,
 } from './data.js';
-import { BASICS, TOPIC_STEPS } from './salesData.js';
+import { BASICS, TOPIC_STEPS, drillTitle } from './salesData.js';
 import { salesView, stagesFor, trackOf } from './selectors.js';
 
 /**
@@ -34,8 +35,9 @@ const STORAGE_KEY = 'sc.prototype.v1';
 const ROLE_KEY = 'sc.prototype.role';
 // Bumped when the example data gains fields, so a browser with older data starts fresh
 // (4: the three certification stages; 5: learning tracks; both 14 Dec 2026; 6: the
-// Activity log's details and the track library; 7: Sales training; both 17 Dec 2026)
-const DATA_VERSION = 7;
+// Activity log's details and the track library; 7: Sales training; both 17 Dec 2026;
+// 8: G-07 drills and role play buyers, 21 Dec 2026)
+const DATA_VERSION = 8;
 
 function savedRole() {
   try {
@@ -208,15 +210,16 @@ function settle(state) {
   const st = stagesFor(state);
   const f = state.learner.finished ?? {};
   const add = {};
-  if (!f.learning && st.met.learning) add.learning = 'Finished Product learning: every module quiz passed. Sales training is open.';
-  if ((st.learnOff || f.learning || add.learning) && !f.sales && st.met.sales) add.sales = 'Finished Sales training: every Sales basics quiz passed. Practise is open.';
+  if (!f.learning && st.met.learning) add.learning = 'Finished Learning · Product learning: every module quiz passed. Sales learning is open.';
+  if ((st.learnOff || f.learning || add.learning) && !f.sales && st.met.sales) add.sales = 'Finished Learning · Sales learning: every Sales basics quiz passed. Practise is open.';
   if ((f.sales || add.sales) && !f.practise && st.met.practise) add.practise = 'Finished Practise: readiness target reached. Certification is open.';
   const keys = Object.keys(add);
   if (!keys.length) return state;
   const at = new Date().toISOString();
   let next = { ...state, learner: { ...state.learner, finished: { ...f, ...Object.fromEntries(keys.map((k) => [k, at])) } } };
   keys.forEach((k) => {
-    next = log(next, add[k], { did: 'finished', item: STAGE_LABEL[k], place: 'Training stage', result: 'Next stage open' });
+    // G-07: the item names the part of Learning that finished (both parts are the Learning stage)
+    next = log(next, add[k], { did: 'finished', item: PART_LABEL[k] ? `Learning · ${PART_LABEL[k]}` : STAGE_LABEL[k], place: 'Training stage', result: k === 'learning' ? 'Sales learning open' : 'Next stage open' });
   });
   return next;
 }
@@ -1033,12 +1036,14 @@ function reducer(state, a) {
         const { sales } = state.learner;
         next = { ...state, learner: { ...state.learner, sales: { ...sales, steps: { ...sales.steps, [topic.id]: [...topic.stepsDone, a.step] } } } };
       }
-      const place = `Sales training · ${topic.title}`;
-      // Try it gives feedback each time; the other steps are logged once
-      if (a.step === 'try') {
-        next = aiCall(next, 'Gave feedback on a sales training reply', 0.006, 'MeraWork');
-        return log(next, `Tried a reply in the topic "${topic.title}": ${a.used} of ${a.of} steps used`, { did: 'finished', item: 'Try it', place, result: `${a.used} of ${a.of} steps used` });
-      }
+      const place = `Sales learning · ${topic.title}`;
+      // Retired by G-07: Try it is no longer a step (its practice is the drill in Practise, DRILL_DONE).
+      // // Try it gives feedback each time; the other steps are logged once
+      // if (a.step === 'try') {
+      //   next = aiCall(next, 'Gave feedback on a sales training reply', 0.006, 'MeraWork');
+      //   return log(next, `Tried a reply in the topic "${topic.title}": ${a.used} of ${a.of} steps used`, { did: 'finished', item: 'Try it', place, result: `${a.used} of ${a.of} steps used` });
+      // }
+      // Each step is logged once
       if (done) return state;
       const { name } = TOPIC_STEPS[at];
       return log(next, `Finished "${name}" in the topic "${topic.title}"`, { did: 'finished', item: name, place, result: 'Done' });
@@ -1070,7 +1075,7 @@ function reducer(state, a) {
         log(next, `Took the quiz of the topic "${topic.title}": ${a.score}%, ${passed ? 'passed' : 'not passed'} (pass mark ${passMark}%)`, {
           did: 'finished',
           item: `Quiz: ${topic.title}`,
-          place: `Sales training · pass mark ${passMark}%`,
+          place: `Sales learning · pass mark ${passMark}%`,
           result: `${a.score}%, ${passed ? 'passed' : 'not passed'}`,
         }),
       );
@@ -1078,7 +1083,7 @@ function reducer(state, a) {
 
     case 'CALL_DONE': {
       const buyer = BUYERS.find((b) => b.id === a.buyer);
-      if (!stagesFor(state).practise.open) return refuse(state, `a practice call with ${buyer.name}`, 'Practise opens when Sales training is finished');
+      if (!stagesFor(state).practise.open) return refuse(state, `a practice call with ${buyer.name}`, 'Practise opens when Learning is finished');
       // The first call sets the six skills; later calls move them a quarter of the way to the new score
       const first = !state.learner.skills;
       const skills = { ...state.learner.skills };
@@ -1098,6 +1103,34 @@ function reducer(state, a) {
       next = aiCall(next, 'Played the buyer in a practice call', 0.018, 'MeraWork');
       next = aiCall(next, 'Scored a practice call', 0.03, 'MeraWork');
       return settle(log(next, `Finished a practice call with ${buyer.name}: score ${a.score}`, { did: 'finished', item: `Practice call with ${buyer.name}`, place: 'Practise', result: `Score ${a.score}` }));
+    }
+
+    // G-07: a drill of Practise the basics. A warm-up: it keeps the steps used, and never
+    // changes readiness, the six skills or the stages
+    case 'DRILL_DONE': {
+      const topic = BASICS.topics.find((t) => t.id === a.topic);
+      if (!topic) return state;
+      const name = drillTitle(topic);
+      if (!stagesFor(state).practise.open) return refuse(state, `the drill “${name}”`, 'Practise opens when Learning is finished');
+      const drills = state.learner.drills ?? {};
+      const prev = drills[topic.id];
+      const entry = { best: Math.max(prev?.best ?? 0, a.used), last: a.used, of: a.of, tries: (prev?.tries ?? 0) + 1, at: new Date().toISOString() };
+      let next = { ...state, learner: { ...state.learner, drills: { ...drills, [topic.id]: entry } } };
+      next = aiCall(next, 'Played the buyer in a drill', 0.004, 'MeraWork');
+      next = aiCall(next, 'Gave feedback on a drill', 0.006, 'MeraWork');
+      return log(next, `Did the drill "${name}": ${a.used} of ${a.of} steps used`, {
+        did: 'finished',
+        item: `Drill: ${name}`,
+        place: 'Practise · Practise the basics',
+        result: `${a.used} of ${a.of} steps used`,
+      });
+    }
+
+    // G-07: the learner rates a buyer reply in the role play chat (the app keeps it to improve the buyers)
+    case 'BUYER_REPLY_RATED': {
+      const buyer = BUYERS.find((b) => b.id === a.buyer);
+      const result = a.good ? 'Realistic reply' : 'Unrealistic or wrong';
+      return log(state, `Rated a reply of ${buyer.name} in a practice call: ${result}`, { did: 'rated', item: `Reply of ${buyer.name}`, place: 'Practise · Practise by role', result });
     }
 
     case 'CERT_CALL_DONE': {
@@ -1149,7 +1182,7 @@ function reducer(state, a) {
     case 'DEMO_STAGE': {
       const product = productOf(state, state.learner.productId);
       const next = { ...state, learner: { ...learnerAt(a.stage, product), learnOff: state.learner.learnOff } };
-      const where = STAGE_LABEL[a.stage];
+      const where = PART_LABEL[a.stage] ? `Learning: ${PART_LABEL[a.stage]}` : STAGE_LABEL[a.stage];
       return log(next, `Prototype: set ${learnerName()}'s example progress to ${where}`, { did: 'demo', item: `${learnerName()}’s example progress`, place: 'Prototype menu', result: `Set to ${where}` });
     }
 
@@ -1161,7 +1194,7 @@ function reducer(state, a) {
         did: 'demo',
         item: `Product learning for ${learnerName()}`,
         place: 'Prototype menu',
-        result: a.off ? 'Off: starts with Sales training' : 'On: starts with Product learning',
+        result: a.off ? 'Off: starts with Sales learning' : 'On: starts with Product learning',
       });
     }
 

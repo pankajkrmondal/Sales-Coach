@@ -5,6 +5,129 @@ Phase 1 covers three roles: Super Admin, Company Admin and User (learner). Every
 
 ---
 
+## 21 Dec 2026 · G-07 built in the prototype
+
+What Sachin approved, built in the clickable prototype (`frontend/src/prototype/`, `/prototype`). Only the prototype changed: the real app, the API and the database are untouched. Steps and files are in [G-07](super-admin/features/G-07-learning-and-practise.md).
+
+**What changed for the learner**
+- **Three stages: Learning, Practise, Certification.** In the menu, Learning is a group with Product learning and Sales learning under it. Its chevron folds the group; Harish's check found that it did nothing at first, and that is fixed. Home and the stage texts say "of 3".
+- **Topics are Learn it, See it, Quiz.** Try it left Learning and is commented out. See it ends with "Try it out loud in Practise".
+- **Practise the basics:** five warm-up drills, each a short AI chat (up to 6 messages) with feedback on the topic's steps and a model reply. Drills do not change readiness.
+- **Practise by role:** five role cards (CEO, CFO, CHRO, CIO/CTO, COO) open the role play chat as a page. It has:
+  - the four stages;
+  - buyer sentiment;
+  - concerns at the side, one of them hidden;
+  - the pace tip;
+  - like and dislike on the latest reply;
+  - the scorecard with a buyer concerns review.
+
+  Calls still move readiness as before. Two new example buyers were added for CHRO and COO.
+
+**What changed for the admin.** Learners in either part of Learning count under Learning.
+
+**Tests**
+- **Specs:** F-18 was updated to the new wording and three steps; retired checks are kept as comments. New G-07 spec, 7 tests.
+- **Prototype specs:** G-07 + F-18, 15 of 15 pass, against the staging build.
+- **Other specs:** smoke + F-16, 12 of 12 pass.
+- **Builds:** production (no prototype code in the bundle) and staging both pass.
+- **How the runs were set up** (details in the feature doc):
+  - Two V2 Vite servers kept this machine busy, so runs on the dev server timed out. The specs were run against `vite preview` of the staging build instead.
+  - They also need `E2E_STUBBED=1`; otherwise `.env.e2e` sends them back to port 5174.
+
+**For Sachin:** image 09 names the CFO "Kavita Rao", who is the company admin in the prototype. The prototype uses the existing buyer Nandita Kulkarni.
+
+**Rohit:** ask E in [ROHIT-HANDOFF.md](super-admin/ROHIT-HANDOFF.md).
+
+**Step 6: the AI buyers tab in the prototype (Harish, 21 Dec: "there is no AI roleplay in prototype").**
+- **What it is.** On a product page, the Super Admin now has the real app's AI buyers tab (F-25, G-03, G-04), as a look-only copy with example data. It has:
+  - Practise by role;
+  - the eight AI buyers, with Edit buyer (mood, short prompt, hidden objections) and Add a buyer;
+  - the objections, with search and category;
+  - "What the AI builds buyers from".
+- **Look only (Harish's choice).** Save, Add, Approve, Retire and the AI steps only say what the app would do. Nothing is saved or logged, and learners see no change.
+- **Tests.** F-18 + G-07 (new test 7) + smoke: 21 of 21 pass against the staging build. The production build has none of it.
+
+**Commit:** not committed.
+
+---
+
+## 21 Dec 2026 · G-07 started in the prototype: approved by Sachin
+
+**Approval.** Sachin approved the G-07 proposal (entry below) as proposed: all six decisions, and the role play concerns list moving to the side.
+
+**Plan.** Harish: build it in the clickable prototype first (`frontend/src/prototype/`, `/prototype`). The real app (backend and Rohit's learner screens) follows in its own plan.
+
+**Scope (Harish, 21 Dec)**
+- Three stages, with Learning as a menu group (Product learning, Sales learning).
+- Topics have three steps; Try it leaves.
+- Practise gets "Practise the basics" (five drills, with chat and feedback).
+- Practise by role uses five role cards and the role play chat as a page, as the real app has it (stages, buyer sentiment, concerns), in the canvas look.
+- Admin pages show three stages: learners in either part count under Learning.
+
+**Progress:** the steps and their progress are in [G-07](super-admin/features/G-07-learning-and-practise.md).
+
+**Commit:** not committed.
+
+---
+
+## 21 Dec 2026 · G-07 proposal: one Learning stage, drills in Practise, waiting for Sachin
+
+Design and proposal only. No change to the app, the API or the database. G-06 is taken by another chat, so this is G-07.
+
+**Why:** Harish asked why Sales training has its own page and stage when Learning can hold both Product learning and Sales learning, and suggested that Practise teach the sales basics through AI while practice by buyer role carries on. On 17 Dec Sachin decided otherwise:
+- "both should be different";
+- Learn is for the product only;
+- sales inside Learn "will create confusion";
+- sales is split into parts such as calling and emails;
+- Learn, Sales and Practise each get an on/off switch per team and per person.
+
+So this goes to Sachin before any work.
+
+**Debated with Claude, where it landed (Harish, 21 Dec)**
+- **Menu:** one "Learning" group with Product learning and Sales learning under it. Three stages: Learning, Practise, Certification. Sales keeps its own line in the menu, which answers "buried or confused". The other options were one Learning item with tabs, or keeping today's stage.
+- **Gate:** Practise opens only after both parts of Learning, as today. The backend gates would not change.
+- **Try it moves to Practise as AI chat drills** ("Practise the basics", one per topic). Harish's call, for the link to the product's data; Claude first argued for keeping Try it, then agreed.
+  - The Practise buyer is built from the product's approved objections, pricing, competitors and summary.
+  - The default Try it is product-neutral (G-02 §3) and checks a few key words.
+  - Learning makes no AI calls, so it is never blocked by AI credit or an outage.
+  - Lost: the hands-on step before each quiz. The gap is at most about an hour.
+- **Channels:** chat only for now. Email, then call, come later.
+- **Drills are warm-ups.** They give feedback, not readiness or certification.
+- Try it leaves Sales learning in the same release that adds the drills.
+
+**Design canvas** (private until Harish shares it): [G-07 · Learning and Practise: proposal for Sachin](https://claude.ai/artifact/CsWuGyr32ZhLcn8YtdQQJQ)
+- **Page "Proposal":**
+  - the proposal: the question, the 17 Dec decision, what would change, his four points and how each is kept, why Try it moves, what stays the same, and six yes/no decisions;
+  - the learner menu, today and proposed.
+- **Page "Screens after the change":** Home, Sales learning, a topic (three steps), Practise with "Practise the basics", and a drill with AI feedback. Each has a note on what changes.
+- **Look:** the app's own (`tq` colours and fonts), matched to the 17 Dec approved images. Real topic titles, steps, customer lines and the topic 4 model reply come from `prisma/data/sales-training/merawork.js`; roles come from G-03. Example data: Asha, a MeraWork learner, 3 of 5 topics done.
+- **Checked** by reading each artboard back. Table columns, a cramped label row and the frame heights were fixed. Not looked at rendered.
+- **Added later on 21 Dec, at Harish's request: two chat screens.**
+  - **A drill, while you chat** (topic 4, the price is too high). It shows the buyer, "2 of 6 messages used", End drill, the chat so far, the reply box with the mic, and the topic's four steps beside the chat. The steps are not ticked off during the chat; the AI checks them once, at the end.
+  - **Practise by role: the chat**, today's role play (`RoleplaySession.jsx`) in the new look. Same features and wording:
+    - the four stages with their help text;
+    - buyer sentiment (Sceptical to Ready to commit, "▲ That landed well");
+    - concerns ("2 raised · 1 settled");
+    - 16 messages and End conversation;
+    - the Practice and "Realistic buyer" tags;
+    - mic, like or dislike, the pace tip and the scorecard.
+  - **One proposed change:** the concerns list moves from under the chat to the side, so it stays in view.
+  - **Example names:** the buyer "Kavita Rao" is an example; the AI writes the name for each chat.
+  - **Links:** Practise and the proposal page now link to both screens.
+- **Saved to the project (21 Dec):** `docs/g07-design/` has the 9 screens as PNGs (2×, like `docs/sales-training-design/`), a README, and the canvas source in `source/`. They were rendered with headless Chrome and every image was looked at: nothing is cut off or overlapping. That check caught one problem: the drill chat and drill feedback screens showed two different chats. The drill chat now shows the first 4 messages of the feedback screen's chat ("4 of 6 messages").
+
+**If Sachin says yes:** a G-07 feature doc and build plan.
+- Learning menu group and 3 stages: `AppLayout.jsx`, `SidebarShell.jsx` `openKeys`, `stageLabel`, and the wording on learner and admin pages.
+- The quiz opens after See it: `salesTraining.service.js`, `TOPIC_STEPS`.
+- A `drill` mode in `roleplay.service.js`, kept out of readiness and certificates, with a new feedback prompt and the band on `RoleplayHub.jsx`.
+- Items in ROHIT-HANDOFF.md.
+
+**If no:** Sales training stays its own stage.
+
+**Commit:** not committed.
+
+---
+
 ## 20 Dec 2026 · G-04 Add a buyer out of Beta, with a mood and a short prompt: done (started 19 Dec)
 
 **Why:** Harish's decisions of 19 Dec: "Add a buyer comes out of Beta, with a mood and a short prompt", and the admin's mood replaces the learner's picker (agree with Rohit). G-03 is done. He approved the design ("Go G-04") with answers 1 to 4 as recommended.

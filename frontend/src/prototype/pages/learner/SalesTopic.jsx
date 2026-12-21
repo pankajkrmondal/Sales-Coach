@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useProto } from '../../store.jsx';
-import { TOPIC_STEPS } from '../../salesData.js';
+import { TOPIC_STEPS, drillTitle } from '../../salesData.js';
 import Icon from '../../icons.jsx';
-import { Band, Button, IconTile, LinkButton, Pill } from '../../ui.jsx';
+import { ArrowLink, Band, Button, IconTile, LinkButton, Pill } from '../../ui.jsx';
 import { SALES_PATH, courseView, stagesFor, topicPath } from '../../selectors.js';
 import LockedStage from './LockedStage.jsx';
 import { AnswerReview, QuizFacts, QuizQuestion, scoreQuiz } from './QuizParts.jsx';
-import { LearnIt, MUTED, SeeIt, TryIt, col } from './SalesSteps.jsx';
+// G-07: TryIt is retired (commented out in SalesSteps.jsx); its practice is the topic's drill in Practise
+import { LearnIt, MUTED, SeeIt, col } from './SalesSteps.jsx';
 
 /** The steps of the topic on screen. A step opens when the one before it is done. */
 function Steps({ topic, step, preview }) {
@@ -160,7 +161,7 @@ function TopicQuiz({ topic, sales, stages, preview, crumb, onAgain }) {
     let sub = `Topic ${topic.n} is done.`;
     if (again) sub = `You need ${passMark}%. Go through the topic again, then take the quiz again.`;
     else if (!result.passed) sub = `You passed this quiz before, with ${topic.quizResult.best}%. That score stays.`;
-    else if (finished) sub = `Topic ${topic.n} is done, and so is Sales training. Practise is open.`;
+    else if (finished) sub = `Topic ${topic.n} is done, and so is Sales learning. Practise is open.`;
     else if (goOn) sub = `Topic ${topic.n} is done. Topic ${following.n} is open.`;
     let saved = 'Your progress is saved.';
     if (preview) saved = 'Nothing is saved in a preview.';
@@ -187,7 +188,7 @@ function TopicQuiz({ topic, sales, stages, preview, crumb, onAgain }) {
             </Button>
           ) : (
             <LinkButton to={goOn ? topicPath(following) : SALES_PATH} kind="primary" arrow>
-              {goOn ? 'Start the next topic' : finished ? 'See what opens next' : 'Back to Sales training'}
+              {goOn ? 'Start the next topic' : finished ? 'See what opens next' : 'Back to Sales learning'}
             </LinkButton>
           )}
         </div>
@@ -215,6 +216,28 @@ function TopicQuiz({ topic, sales, stages, preview, crumb, onAgain }) {
         </Button>
       </div>
     </>
+  );
+}
+
+/**
+ * The end of See it (G-07): hands-on practice for this topic is its drill in Practise. A link
+ * when Practise is open; until then, when it opens.
+ */
+function DrillNote({ topic, product, practiseOpen }) {
+  const name = drillTitle(topic);
+  return (
+    <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start', border: '2px solid #DCD3FF', borderRadius: 16, padding: '18px 20px' }}>
+      <IconTile icon="practise" tone="practise" size={40} />
+      <div style={col(6)}>
+        <b style={{ fontSize: 16, color: '#120E35' }}>Try it out loud in Practise</b>
+        <p className="tq-p" style={{ margin: 0 }}>
+          {practiseOpen ? 'Practise has' : 'When Sales basics is finished, Practise has'} a short AI chat for this topic: <em>{name}</em>, with a {product} buyer.
+        </p>
+        {practiseOpen && (
+          <ArrowLink to={`/prototype/learn/practise/basics/${topic.id}`}>Start the drill</ArrowLink>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -266,7 +289,7 @@ function TopicPage({ topicId, step }) {
   const crumb = (
     <>
       <p className="tq-crumb">
-        <Link to={SALES_PATH}>Sales training</Link> / {sales.category.name} / {topic.title}
+        <Link to={SALES_PATH}>Sales learning</Link> / {sales.category.name} / {topic.title}
       </p>
       <span style={{ fontSize: 13, color: MUTED }}>
         Step {at + 1} of {TOPIC_STEPS.length} · {meta.name} · {meta.minutes ? `about ${meta.minutes} minutes` : `${topic.quiz.length} questions`}
@@ -299,18 +322,22 @@ function TopicPage({ topicId, step }) {
             {crumb}
             <h1 className="tq-lesson-h1">{topic.see.title}</h1>
             <SeeIt see={topic.see} />
-            {foot('Next: your turn to reply', 'Try it yourself', 'try')}
+            <DrillNote topic={topic} product={view.product.name} practiseOpen={stages.practise.open} />
+            {/* G-07: the quiz follows See it. Retired: foot('Next: your turn to reply', 'Try it yourself', 'try') */}
+            {foot(`Next: Quiz · ${topic.quiz.length} questions, pass mark ${sales.category.passMark}%`, 'Go to the quiz', 'quiz')}
           </>
         )}
-        {step === 'try' && <TryIt topic={topic} preview={preview} crumb={crumb} onQuiz={() => goTo('quiz')} />}
+        {/* Retired by G-07: {step === 'try' && <TryIt topic={topic} preview={preview} crumb={crumb} onQuiz={() => goTo('quiz')} />} */}
         {step === 'quiz' && <TopicQuiz topic={topic} sales={sales} stages={stages} preview={preview} crumb={crumb} onAgain={() => goTo('learn')} />}
       </article>
     </div>
   );
 }
 
-/** One topic of Sales basics: Learn it, See it, Try it and the quiz (approved images 03 to 06). */
+/** One topic of Sales basics: Learn it, See it and the quiz (approved images 03, 04 and 06; Try it moved to Practise in G-07). */
 export default function SalesTopic() {
   const { topicId, step } = useParams();
+  // G-07: an old link to Try it opens See it; the hands-on practice is the drill in Practise
+  if (step === 'try') return <Navigate to={`/prototype/learn/sales/${topicId}/see`} replace />;
   return <TopicPage key={`${topicId}:${step}`} topicId={topicId} step={step} />;
 }

@@ -50,7 +50,7 @@ export default function SalesBeta({ id }) {
   const { example } = c;
   return (
     <>
-      <PageHead crumbs={<Crumbs items={[{ label: 'Sales training', to: SALES_PATH }, { label: c.name }]} />} title={c.name} pill={<BetaTag sm={false} />} lead={c.text} />
+      <PageHead crumbs={<Crumbs items={[{ label: 'Sales learning', to: SALES_PATH }, { label: c.name }]} />} title={c.name} pill={<BetaTag sm={false} />} lead={c.text} />
       <Band icon="beta">
         <p>
           <strong>This is an early preview.</strong> You do not need it to open Practise. Topics and examples will change with input from the MeraWork sales team.

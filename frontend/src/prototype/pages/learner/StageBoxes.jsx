@@ -1,7 +1,8 @@
 import dayjs from 'dayjs';
 import Icon from '../../icons.jsx';
 import { ArrowLink, Bar2, CheckItem, IconTile, StatusPill, cx } from '../../ui.jsx';
-import { SALES_PATH, learnPath, stageOf, trackNames } from '../../selectors.js';
+// trackNames was used by the retired Product learning box (G-07)
+import { SALES_PATH, learnPath, stageOf } from '../../selectors.js';
 
 const day = (at) => (at ? dayjs(at).format('D MMM YYYY') : '');
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -16,6 +17,12 @@ export function finishesWhen(view, stages) {
       ? `You pass all ${view.modules.length} module quizzes at ${s.passMark}% or more.`
       : `You pass every module quiz at ${s.passMark}% or more.`,
     sales: `You pass all ${stages.sales.view.total} Sales basics quizzes at ${stages.sales.view.category.passMark}% or more.`,
+    // G-07: Learning is finished when both of its parts are
+    learn: stages.learnOff
+      ? `You pass all ${stages.sales.view.total} Sales basics quizzes at ${stages.sales.view.category.passMark}% or more.`
+      : s.passMark === stages.sales.view.category.passMark
+        ? `You pass every module quiz and all ${stages.sales.view.total} Sales basics quizzes at ${s.passMark}% or more.`
+        : `You pass every module quiz at ${s.passMark}% and all ${stages.sales.view.total} Sales basics quizzes at ${stages.sales.view.category.passMark}% or more.`,
     practise: min
       ? `Your readiness reaches ${s.readiness}% and you have made ${min} scored calls.`
       : `Your readiness reaches ${s.readiness}% in practice calls.`,
@@ -74,8 +81,8 @@ function Opens({ children }) {
 }
 
 /**
- * The stage boxes of Home: Product learning, Sales training, Practise, Certification. A
- * learner with Product learning switched off has three. Each box
+ * The stage boxes of Home: Learning (Product learning and Sales learning), Practise and
+ * Certification (G-07; four boxes before, three with Product learning switched off). Each box
  * shows its stage, a status, progress, what finishes it, and an action on the current one.
  * They appear on Home only (the user's comment of 14 Dec).
  */
@@ -89,67 +96,121 @@ export default function StageBoxes({ state, view, stages, preview }) {
   const lastPassed = passedCert[passedCert.length - 1];
   const certTries = (state.learner.certCalls ?? []).length;
 
-  const learnWhat = `${trackNames(view.product)}: read each module, then pass its quiz.`;
-  let learnBox;
-  if (learning.done) {
+  // G-07 (21 Dec 2026): one Learning box with its two parts, Product learning and Sales learning
+  const { sales } = stages;
+  const { doneCount, total: topics } = sales.view;
+  const learnBox = (() => {
+    const learnWhat = stages.learnOff
+      ? 'Learn how to sell: read, see an example, pass the quiz.'
+      : 'Know the product, then learn how to sell: read, see an example, pass the quiz.';
     const notLive = total - view.liveCount;
-    const right = view.doneCount === total ? 'All passed' : notLive ? `${notLive} coming soon` : `${total - view.doneCount} new to read`;
-    learnBox = (
-      <Box status="done" n={stageOf(stages, 'learning')} title="Product learning" what={learnWhat} foot={{ k: 'Finished', v: day(learning.at) || 'Today' }}>
-        <Progress left={`${view.doneCount} of ${total} modules`} right={right} percent={100} tone="green" label={`Product learning: ${view.doneCount} of ${total} modules`} />
-      </Box>
+    const productRow = !stages.learnOff && (
+      <Progress
+        left="Product learning"
+        right={learning.done ? (view.doneCount === total ? `${view.doneCount} of ${total} modules` : notLive ? `${notLive} coming soon` : `${total - view.doneCount} new to read`) : `${view.doneCount} of ${total} modules`}
+        percent={learning.done ? 100 : Math.round((view.doneCount / total) * 100)}
+        tone={learning.done ? 'green' : undefined}
+        label={`Product learning: ${view.doneCount} of ${total} modules`}
+      />
     );
-  } else {
-    const pct = Math.round((view.doneCount / total) * 100);
-    learnBox = (
+    const salesRow = (
+      <Progress
+        left="Sales learning"
+        right={sales.open ? `${doneCount} of ${topics} topics` : 'Opens after Product learning'}
+        percent={sales.done ? 100 : Math.round((doneCount / topics) * 100)}
+        tone={sales.done ? 'green' : undefined}
+        label={`Sales learning: ${doneCount} of ${topics} topics`}
+      />
+    );
+    if (stages.learn.done) {
+      return (
+        <Box status="done" n={stageOf(stages, 'learning')} title="Learning" what={learnWhat} foot={{ k: 'Finished', v: day(sales.at) || 'Today' }}>
+          {productRow}
+          {salesRow}
+        </Box>
+      );
+    }
+    const inProduct = !stages.learnOff && !learning.done;
+    return (
       <Box
         status="here"
         tile="learn"
         tone="learn"
         n={stageOf(stages, 'learning')}
-        title="Product learning"
+        title="Learning"
         what={learnWhat}
-        foot={{ k: 'Finishes when', v: fw.learning }}
-        go={<ArrowLink to={learnPath(view)}>Open the course</ArrowLink>}
+        foot={{ k: 'Finishes when', v: fw.learn }}
+        go={inProduct ? <ArrowLink to={learnPath(view)}>Open Product learning</ArrowLink> : <ArrowLink to={SALES_PATH}>Open Sales learning</ArrowLink>}
       >
-        <Progress left={`${view.doneCount} of ${total} modules`} right={`${pct}%`} percent={pct} label={`Product learning: ${view.doneCount} of ${total} modules`} />
+        {productRow}
+        {salesRow}
       </Box>
     );
-  }
+  })();
 
-  // Sales training
-  let salesBox;
-  const { sales } = stages;
-  const { doneCount, total: topics } = sales.view;
-  const salesWhat = 'Learn how to sell: see it, try it, then pass the quiz.';
-  if (!sales.open) {
-    salesBox = (
-      <Box status="locked" tile="target" n={stageOf(stages, 'sales')} title="Sales training" what={salesWhat} foot={{ k: 'Finishes when', v: fw.sales }} go={preview && <ArrowLink to={SALES_PATH}>Preview Sales training</ArrowLink>}>
-        <Opens>Opens when Product learning is finished.</Opens>
-      </Box>
-    );
-  } else if (sales.done) {
-    salesBox = (
-      <Box status="done" n={stageOf(stages, 'sales')} title="Sales training" what={salesWhat} foot={{ k: 'Finished', v: day(sales.at) || 'Today' }}>
-        <Progress left={`${doneCount} of ${topics} topics`} right="All passed" percent={100} tone="green" label={`Sales training: ${doneCount} of ${topics} topics`} />
-      </Box>
-    );
-  } else {
-    const pct = Math.round((doneCount / topics) * 100);
-    salesBox = (
-      <Box status="here" tile="target" tone="pink" n={stageOf(stages, 'sales')} title="Sales training" what={salesWhat} foot={{ k: 'Finishes when', v: fw.sales }} go={<ArrowLink to={SALES_PATH}>Open Sales training</ArrowLink>}>
-        <Progress left={`${doneCount} of ${topics} topics`} right={`${pct}%`} percent={pct} label={`Sales training: ${doneCount} of ${topics} topics`} />
-      </Box>
-    );
-  }
+  // Retired by G-07: Product learning and Sales training had a box each (four stages)
+  // const learnWhat = `${trackNames(view.product)}: read each module, then pass its quiz.`;
+  // let learnBox;
+  // if (learning.done) {
+  //   const notLive = total - view.liveCount;
+  //   const right = view.doneCount === total ? 'All passed' : notLive ? `${notLive} coming soon` : `${total - view.doneCount} new to read`;
+  //   learnBox = (
+  //     <Box status="done" n={stageOf(stages, 'learning')} title="Product learning" what={learnWhat} foot={{ k: 'Finished', v: day(learning.at) || 'Today' }}>
+  //       <Progress left={`${view.doneCount} of ${total} modules`} right={right} percent={100} tone="green" label={`Product learning: ${view.doneCount} of ${total} modules`} />
+  //     </Box>
+  //   );
+  // } else {
+  //   const pct = Math.round((view.doneCount / total) * 100);
+  //   learnBox = (
+  //     <Box
+  //       status="here"
+  //       tile="learn"
+  //       tone="learn"
+  //       n={stageOf(stages, 'learning')}
+  //       title="Product learning"
+  //       what={learnWhat}
+  //       foot={{ k: 'Finishes when', v: fw.learning }}
+  //       go={<ArrowLink to={learnPath(view)}>Open the course</ArrowLink>}
+  //     >
+  //       <Progress left={`${view.doneCount} of ${total} modules`} right={`${pct}%`} percent={pct} label={`Product learning: ${view.doneCount} of ${total} modules`} />
+  //     </Box>
+  //   );
+  // }
+  //
+  // // Sales training
+  // let salesBox;
+  // const { sales } = stages;
+  // const { doneCount, total: topics } = sales.view;
+  // const salesWhat = 'Learn how to sell: see it, try it, then pass the quiz.';
+  // if (!sales.open) {
+  //   salesBox = (
+  //     <Box status="locked" tile="target" n={stageOf(stages, 'sales')} title="Sales training" what={salesWhat} foot={{ k: 'Finishes when', v: fw.sales }} go={preview && <ArrowLink to={SALES_PATH}>Preview Sales training</ArrowLink>}>
+  //       <Opens>Opens when Product learning is finished.</Opens>
+  //     </Box>
+  //   );
+  // } else if (sales.done) {
+  //   salesBox = (
+  //     <Box status="done" n={stageOf(stages, 'sales')} title="Sales training" what={salesWhat} foot={{ k: 'Finished', v: day(sales.at) || 'Today' }}>
+  //       <Progress left={`${doneCount} of ${topics} topics`} right="All passed" percent={100} tone="green" label={`Sales training: ${doneCount} of ${topics} topics`} />
+  //     </Box>
+  //   );
+  // } else {
+  //   const pct = Math.round((doneCount / topics) * 100);
+  //   salesBox = (
+  //     <Box status="here" tile="target" tone="pink" n={stageOf(stages, 'sales')} title="Sales training" what={salesWhat} foot={{ k: 'Finishes when', v: fw.sales }} go={<ArrowLink to={SALES_PATH}>Open Sales training</ArrowLink>}>
+  //       <Progress left={`${doneCount} of ${topics} topics`} right={`${pct}%`} percent={pct} label={`Sales training: ${doneCount} of ${topics} topics`} />
+  //     </Box>
+  //   );
+  // }
 
   // Practise
   let practiseBox;
-  const practiseWhat = 'Practise with AI buyers until you are ready.';
+  // G-07: drills first. Retired: 'Practise with AI buyers until you are ready.'
+  const practiseWhat = 'Warm up with short AI drills, then practise with AI buyers until you are ready.';
   if (!practise.open) {
     practiseBox = (
       <Box status="locked" tile="practise" n={stageOf(stages, 'practise')} title="Practise" what={practiseWhat} foot={{ k: 'Finishes when', v: fw.practise }}>
-        <Opens>Opens when Sales training is finished.</Opens>
+        <Opens>Opens when Learning is finished.</Opens>
       </Box>
     );
   } else if (practise.done) {
@@ -159,7 +220,7 @@ export default function StageBoxes({ state, view, stages, preview }) {
       </Box>
     );
   } else {
-    const go = <ArrowLink to="/prototype/learn/practise">Practise a call</ArrowLink>;
+    const go = <ArrowLink to="/prototype/learn/practise">Go to Practise</ArrowLink>;
     practiseBox = (
       <Box status="here" tile="practise" tone="practise" n={stageOf(stages, 'practise')} title="Practise" what={practiseWhat} foot={{ k: 'Finishes when', v: fw.practise }} go={go}>
         {practise.minCalls ? (
@@ -230,16 +291,12 @@ export default function StageBoxes({ state, view, stages, preview }) {
     </span>
   );
 
+  // Retired by G-07: four boxes (Product learning, Sales training, Practise, Certification)
+  // <ol className={cx('tq-stages', !stages.learnOff && 'four')} ...> with a learnBox <li> (left out with Product learning off) and a salesBox <li>
   return (
-    <ol className={cx('tq-stages', !stages.learnOff && 'four')} aria-label="Your stages">
-      {!stages.learnOff && (
-        <li>
-          {learnBox}
-          {arrow}
-        </li>
-      )}
+    <ol className="tq-stages" aria-label="Your stages">
       <li>
-        {salesBox}
+        {learnBox}
         {arrow}
       </li>
       <li>
