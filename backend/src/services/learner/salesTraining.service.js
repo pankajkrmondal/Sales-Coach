@@ -16,6 +16,10 @@ import AppError from '../../utils/AppError.js';
 import { assertProgramAccess, isProgramAdmin, programView } from './progress.service.js';
 import { salesContentFor, salesOrigin } from './salesContent.js';
 
+// DEV-OPEN-STAGES (development only): DEV_OPEN_STAGES=true in backend/.env.development opens every
+// Sales training topic and step, as for admins. Off when the variable is not set.
+const DEV_OPEN_STAGES = process.env.DEV_OPEN_STAGES === 'true';
+
 async function contentFor(user, programId) {
   const program = await assertProgramAccess(user, programId);
   return { program, content: salesContentFor(program.product) };
@@ -55,7 +59,7 @@ async function assertStepOpen(user, programId, topicId, step) {
   if (idx < 0) throw new AppError('Topic not found.', 404);
   const rows = await progressRows(user.id, programId);
   const row = rows.get(topicId) || null;
-  if (!view.isAdmin) {
+  if (!view.isAdmin && !DEV_OPEN_STAGES) {
     const courseDone = view.totals.modules > 0 && view.totals.modulesComplete === view.totals.modules;
     if (!courseDone) throw new AppError('Sales training opens when Product learning is finished.', 403);
     const prevOpen = topics.slice(0, idx).every((t) => rows.get(t.id)?.passed_at);

@@ -62,8 +62,13 @@ export async function scoreInBackground(sessionId, { force = false } = {}) {
   }
 }
 
+// DEV-OPEN-STAGES (development only): DEV_OPEN_STAGES=true in backend/.env.development opens Practise and
+// Certification without finishing Product learning and Sales training. Off when the variable is not set.
+const DEV_OPEN_STAGES = process.env.DEV_OPEN_STAGES === 'true';
+
 /** Pure gate rules, unit-tested. */
-export function roleplayGates({ totals, settings = {}, admin = false, sales = null }) {
+export function roleplayGates({ totals, settings = {}, admin: isAdmin = false, sales = null }) {
+  const admin = isAdmin || DEV_OPEN_STAGES;
   const courseComplete = totals.modules > 0 && totals.modulesComplete === totals.modules;
   // Sales training, where the product has it, comes between Product learning and Practise
   const salesComplete = !sales || !!sales.complete;

@@ -48,7 +48,8 @@ function LearnerShell() {
   const salesNeeded = sales.available && !sales.complete;
   const admin = !!view?.isAdmin;
   // Practise opens when Product learning and (where there is one) Sales training are finished
-  const practiceOpen = admin || view?.program?.settings?.practice_requires_course === false || (courseDone && !salesNeeded);
+  // DEV-OPEN-STAGES (development only): VITE_DEV_OPEN_STAGES=true in frontend/.env.development unlocks Practise in the menu
+  const practiceOpen = admin || import.meta.env.VITE_DEV_OPEN_STAGES === 'true' || view?.program?.settings?.practice_requires_course === false || (courseDone && !salesNeeded);
 
   const paths = {
     home: '/learn',
