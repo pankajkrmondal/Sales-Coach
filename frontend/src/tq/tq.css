@@ -339,6 +339,11 @@
 .tq .tq-btn.lg { height: 48px; padding: 0 24px; font-size: 15px; }
 .tq .tq-btn.chip { height: 32px; padding: 0 12px; font-size: 13px; font-weight: 400; }
 .tq .tq-btn:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; }
+/* F-24: a step that cannot be undone, such as deleting a product */
+.tq .tq-btn.danger { background: var(--tq-bad); color: #ffffff !important; }
+.tq .tq-btn.danger:hover:not(:disabled) { background: #8a2222; }
+.tq .tq-btn.danger-outline { background: #ffffff; border: 1px solid var(--tq-bad); color: var(--tq-bad) !important; font-weight: 500; padding: 0 18px; }
+.tq .tq-btn.danger-outline:hover:not(:disabled) { background: var(--tq-bad-bg); }
 .tq .tq-btn:focus-visible,
 .tq .tq-linkbtn:focus-visible,
 .tq .tq-nav-item:focus-visible { outline: 2px solid var(--tq-violet); outline-offset: 2px; }

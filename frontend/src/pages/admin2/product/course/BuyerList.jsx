@@ -2,23 +2,33 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { App } from 'antd';
 import api from '../../../../services/api.js';
+// G-04 (19 Dec 2026): RETIRED, Add a buyer is no longer Beta: import { BetaTag, Button, Card, Pill, TextLink } from '../../../../tq/ui.jsx';
 import { Button, Card, Pill, TextLink } from '../../../../tq/ui.jsx';
+import AddBuyer from './AddBuyer.jsx';
 import BuyerEditor from './BuyerEditor.jsx';
-import { apiMessage, BUYER_STATUS } from './shared.js';
+// G-04 (19 Dec 2026): RETIRED, import { apiMessage, BUYER_STATUS } from './shared.js';
+import { apiMessage, BUYER_STATUS, moodText } from './shared.js';
+import { buyersPoll } from './queries.js';
+import FreshVersion, { replacesText } from '../buyers/FreshVersion.jsx';
 
 /**
  * F-19 step 3c: the product's AI buyers in the Course view. Loaded when opened.
  * Same query key as Review (['buyers', productId]). Buyers learners made for practice ("auto") are not listed.
+ * F-21 step 3: the Super Admin adds a buyer (Beta); buyer settings are the Super Admin's only (Harish, 18 Dec).
+ * G-03: a draft says which approved buyer it replaces; a buyer built before newer objections were approved says
+ * how many, with Build a fresh version (FreshVersion.jsx). The list follows Build the AI buyers while it runs.
+ * G-04 (19 Dec 2026): Add a buyer is out of Beta; a practice buyer with a mood says so ("Tough mood").
  */
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const ORDER = ['draft', 'approved'];
 
-export default function BuyerList({ product, ctx }) {
-  const { readOnly, editing, open, close, onSaved, setDirty, guard, stopEditing } = ctx;
+/** defaultShown (F-25): open from the start, as on the AI buyers tab; Edit course keeps it folded. */
+export default function BuyerList({ product, ctx, defaultShown = false }) {
+  const { readOnly, isSuper, editing, open, close, onSaved, setDirty, guard, stopEditing } = ctx;
   const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
-  const [shown, setShown] = useState(false);
+  const [shown, setShown] = useState(defaultShown);
   const [showRetired, setShowRetired] = useState(false);
   const key = ['buyers', product.id];
 
@@ -27,6 +37,7 @@ export default function BuyerList({ product, ctx }) {
     queryFn: async () => (await api.get(`/admin/products/${product.id}/personas`)).data,
     enabled: shown,
     retry: false,
+    refetchInterval: buyersPoll, // G-03
   });
   const setStatus = useMutation({
     mutationFn: async ({ ids, status }) => Promise.all(ids.map((id) => api.post(`/admin/personas/${id}/status`, { status }))),
@@ -49,7 +60,17 @@ export default function BuyerList({ product, ctx }) {
   const waiting = all.filter((p) => p.status === 'draft');
   const approved = all.filter((p) => p.status === 'approved');
   const retired = all.filter((p) => p.status === 'retired');
-  const editingHere = editing?.type === 'buyer';
+  const adding = editing?.type === 'addBuyer';
+  const editingHere = editing?.type === 'buyer' || adding;
+  const canAdd = !readOnly && isSuper;
+
+  /** The new buyer is a draft: it opens in the editor, to check and approve. */
+  const onBuilt = async (persona, costUsd) => {
+    const cost = Number(costUsd);
+    const used = Number.isFinite(cost) && cost > 0 ? ` It used $${cost.toFixed(2)} of AI credit.` : '';
+    await onSaved(persona, `${persona.name} is built as a draft.${used} Check the buyer, then approve them.`, { keepOpen: true });
+    open({ type: 'buyer', id: persona.id });
+  };
 
   const hide = () =>
     guard(() => {
@@ -81,7 +102,14 @@ export default function BuyerList({ product, ctx }) {
     const editingThis = editing?.type === 'buyer' && editing.id === p.id;
     const c = p.card || {};
     const who = [c.title, c.company?.name].filter(Boolean).join(' at ');
-    const detail = [who, p.is_certification ? 'Certification buyer' : 'Practice buyer', p.sessions ? plural(p.sessions, 'call') : null].filter(Boolean).join(' · ');
+    // RETIRED (G-03, 19 Dec 2026): const detail = [who, p.is_certification ? 'Certification buyer' : 'Practice buyer', p.sessions ? plural(p.sessions, 'call') : null].filter(Boolean).join(' · ');
+    // G-04 (19 Dec 2026): RETIRED, replaced below (adds the mood after the use)
+    // const detail = [who, p.is_certification ? 'Certification buyer' : 'Practice buyer', p.sessions ? plural(p.sessions, 'call') : null, replacesText(p)]
+    //   .filter(Boolean)
+    //   .join(' · ');
+    const detail = [who, p.is_certification ? 'Certification buyer' : 'Practice buyer', moodText(p), p.sessions ? plural(p.sessions, 'call') : null, replacesText(p)]
+      .filter(Boolean)
+      .join(' · ');
     return (
       <li key={p.id} className="tq-li p12 soft" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
@@ -110,6 +138,7 @@ export default function BuyerList({ product, ctx }) {
             </span>
           )}
         </div>
+        {!editingThis && <FreshVersion productId={product.id} persona={p} personas={all} options={q.data?.options} canBuild={canAdd} onBuilt={onBuilt} />}
         {editingThis && <BuyerEditor persona={p} readOnly={readOnly} onSaved={onSaved} onCancel={readOnly ? () => stopEditing() : close} onDirty={setDirty} />}
       </li>
     );
@@ -143,12 +172,26 @@ export default function BuyerList({ product, ctx }) {
       )}
       {shown && q.data && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {!readOnly && waiting.length > 0 && (
-            <div>
-              <Button size="sm" kind="primary" onClick={confirmApproveAll} disabled={setStatus.isPending}>
-                {setStatus.isPending ? 'Approving…' : `Approve all waiting (${waiting.length})`}
-              </Button>
+          {!readOnly && (waiting.length > 0 || (canAdd && !adding)) && (
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+              {waiting.length > 0 && (
+                <Button size="sm" kind="primary" onClick={confirmApproveAll} disabled={setStatus.isPending}>
+                  {setStatus.isPending ? 'Approving…' : `Approve all waiting (${waiting.length})`}
+                </Button>
+              )}
+              {canAdd && !adding && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <Button size="sm" onClick={() => open({ type: 'addBuyer', id: 'new' })}>
+                    Add a buyer
+                  </Button>
+                  {/* G-04 (19 Dec 2026): RETIRED, <BetaTag /> */}
+                </span>
+              )}
             </div>
+          )}
+          {/* F-25: editing.role is set when opened from "Add a <role> buyer" on the AI buyers tab */}
+          {adding && (
+            <AddBuyer key={editing.role || 'any'} productId={product.id} options={q.data.options} initialRole={editing.role} onBuilt={onBuilt} onCancel={close} onDirty={setDirty} />
           )}
           {all.length === 0 && <p className="tq-small">No AI buyers yet. The AI builds them once the objections are approved.</p>}
           {ORDER.map((status) => {

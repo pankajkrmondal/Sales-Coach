@@ -3,7 +3,7 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useRememberProgram } from '../../../context/ProgramContext.jsx';
 import { errorMessage } from '../../../services/api.js';
 import { Band, BetaTag, CardHead, CheckItem, Crumbs, PageHead, Pill } from '../../../tq/ui.jsx';
-import { salesPath, useSales } from './useSales.js';
+import { salesPath, salesTeam, useSales } from './useSales.js';
 import '../../../tq/fonts.js';
 import '../../../tq/tq.css';
 
@@ -69,7 +69,8 @@ export default function SalesMore() {
       />
       <Band icon="beta">
         <p>
-          <strong>This is an early preview.</strong> You do not need it to open Practise. Topics and examples will change with input from the MeraWork sales team.
+          {/* G-02 (19 Dec 2026): names the product's own sales team. RETIRED: "…with input from the MeraWork sales team." */}
+          <strong>This is an early preview.</strong> You do not need it to open Practise. Topics and examples will change with input from {salesTeam(sales.view?.program?.product?.name)}.
         </p>
       </Band>
       <div className="tq-wrap stretch">

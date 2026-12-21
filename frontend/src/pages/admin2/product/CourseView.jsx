@@ -168,7 +168,7 @@ export default function CourseView({ product, course, refetch }) {
   const readOnly = !product.canEdit || product.busy;
   const modules = course?.modules || [];
 
-  // { type: module | lesson | addLesson | addModule | question | addQuestion | objection | buyer, id }
+  // { type: module | lesson | addLesson | addModule | question | addQuestion | objection | buyer | addBuyer (F-21), id }
   const { editing, setEditing, setDirty, guard, open, close, stopEditing, saved } = useEditing();
 
   const refresh = () =>

@@ -12,6 +12,7 @@ import { CompaniesPanel, TeamsPanel, UsersPanel } from './UserAdmin.jsx';
 import ProductList from './ProductList.jsx';
 import { CostPanel, PendingUsersPanel } from './AdminPanels.jsx';
 import SettingsPage from './SettingsPage.jsx';
+import { withoutClassic } from './base.js';
 
 const SUPER = [ROLES.SUPER_ADMIN];
 
@@ -88,7 +89,8 @@ export const ADMIN_ITEMS =ADMIN_GROUPS.flatMap((g) => g.items.map((i) => ({ ...i
 
 /** The section an address belongs to (sub-paths count for their section). */
 export function adminItemFor(pathname) {
-  const path = pathname.replace(/\/+$/, '') || '/admin';
+  // The old screens also open at /admin/classic: match against the /admin/... paths
+  const path = withoutClassic(pathname).replace(/\/+$/, '') || '/admin';
   return (
     ADMIN_ITEMS.filter((i) => i.path !== '/admin' && (path === i.path || path.startsWith(`${i.path}/`)))[0]
     || ADMIN_ITEMS.find((i) => i.path === '/admin')

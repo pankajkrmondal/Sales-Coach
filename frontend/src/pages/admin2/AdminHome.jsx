@@ -1,11 +1,19 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../context/AuthContext.jsx';
 import api from '../../services/api.js';
 import {
-  PageHead, Pill, LinkButton, Band, Hl, CardHead, IconTile, ArrowLink, Bar2, TBox, Avatar, CompanySelect,
+  PageHead, Pill, LinkButton, Button, Band, Hl, CardHead, IconTile, ArrowLink, Bar2, TBox, Avatar, CompanySelect, Stat, StagePill,
 } from '../../tq/ui.jsx';
+import { STAGE_LABEL } from '../../tq/data.js';
 import './AdminHome.css';
+
+/**
+ * Admin Home (F-23): the V2AdminHome board on real data, from GET /admin/overview.
+ * A Super Admin sees every company or the one chosen, with AI cost; a Company Admin
+ * sees the same page for their own company only (the backend forces it), without AI cost.
+ */
 
 function getGreeting() {
   const hour = new Date().getHours();
@@ -14,103 +22,131 @@ function getGreeting() {
   return 'Good evening';
 }
 
+const money = (n) => `$${Number(n || 0).toFixed(2)}`;
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** "since today", "waiting 1 day", "waiting 3 days" */
+function waitingText(days) {
+  if (days === null || days === undefined || days <= 0) return 'since today';
+  return `waiting ${plural(days, 'day')}`;
+}
+
+/** Each kind of action: its tile (coloured by the area it belongs to), button and where it goes. */
+const ACTION = {
+  plan_approval: { icon: 'list', tone: 'plum', cta: 'Approve plan', view: 'build' },
+  module_review: { icon: 'checkbox', tone: 'learn', cta: 'Review module', view: 'review' },
+  questions: { icon: 'flag', tone: 'cert', cta: 'Fix questions', view: 'review' },
+  updates: { icon: 'sync', tone: 'practise', cta: 'See updates', view: 'update' },
+  go_live: { icon: 'award', tone: 'done', cta: 'Go live', view: 'golive' },
+  signup: { icon: 'people', tone: 'learn', cta: 'Review' },
+};
+
+function actionRow(a) {
+  const kind = ACTION[a.kind] || { icon: 'info', tone: 'learn', cta: 'Open' };
+  const to = a.kind === 'signup' || !a.productId ? '/admin/people' : `/admin/products/${a.productId}?view=${kind.view}`;
+  return { ...kind, to };
+}
+
+/** The overview's stage keys, in order, as the pill keys of the TrainIQ UI. */
+const STAGES = [
+  { k: 'not_started', pill: 'none', note: 'Have not opened the training' },
+  { k: 'learning', pill: 'learning', note: 'Reading modules and taking quizzes' },
+  { k: 'sales', pill: 'sales', note: 'Learning how to sell' },
+  { k: 'practise', pill: 'practise', note: 'Practising with AI buyers' },
+  { k: 'certification', pill: 'cert', note: 'Ready for the certification call' },
+  { k: 'certified', pill: 'certified', note: 'Certificate issued' },
+];
+const PILL = Object.fromEntries(STAGES.map((s) => [s.k, s.pill]));
+
+/** "13 of 15 live", "Plan written": the step in a few words, as the board's products table has it. */
+function stepShort(detail = '') {
+  return detail
+    .replace(' modules live', ' live')
+    .replace('Course plan written', 'Plan written')
+    .replace('Reading the website and documents', 'Reading the website')
+    .replace(' modules approved', ' approved')
+    .replace('Writing lessons and quizzes: ', 'Writing: ');
+}
+
+/** A card's own error, so one failed call does not blank the page. */
+function CardError({ query, what }) {
+  return (
+    <div role="alert" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+      <p className="tq-small tq-warn-text" style={{ margin: 0 }}>Could not load {what}.</p>
+      <Button size="sm" onClick={() => query.refetch()}>Try again</Button>
+    </div>
+  );
+}
+
+function CardLoading() {
+  return <p className="tq-small" aria-busy="true">Loading…</p>;
+}
+
 export default function AdminHome() {
   const { user } = useAuth();
   const isSuper = user?.role === 'super_admin';
   const [company, setCompany] = useState('all');
+  const orgId = isSuper && company !== 'all' ? company : undefined;
 
-  const [companies, setCompanies] = useState([]);
-  const [products, setProducts] = useState([]);
-  const [aiUsage, setAiUsage] = useState(null);
-  const [dash, setDash] = useState({ learnersByStage: {}, whoNeedsHelp: [], actionItems: [] });
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    const loadData = async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const requests = [
-          api.get('/admin/products'),
-          api.get('/admin/dashboard'),
-        ];
-        if (isSuper) {
-          requests.push(api.get('/admin/companies'));
-          requests.push(api.get('/admin/ai/usage'));
-        }
-
-        const [productsRes, dashboardRes, companiesRes, aiRes] = await Promise.all(
-          requests.map(r => r.catch(e => ({ error: e, data: {} })))
-        );
-
-        if (productsRes.data) {
-          setProducts(productsRes.data.products || []);
-        }
-        if (dashboardRes.data) {
-          setDash({ learnersByStage: {}, whoNeedsHelp: [], actionItems: [], ...dashboardRes.data });
-        }
-        if (isSuper && companiesRes && companiesRes.data) {
-          setCompanies(companiesRes.data.companies || []);
-        }
-        if (isSuper && aiRes && aiRes.data) {
-          setAiUsage(aiRes.data);
-        }
-      } catch (err) {
-        console.error('Failed to load admin home data:', err);
-        setError('Failed to load dashboard data');
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    if (user) {
-      loadData();
-    }
-  }, [user, isSuper]);
+  const overviewQ = useQuery({
+    queryKey: ['admin-overview', orgId || 'all'],
+    queryFn: async () => (await api.get('/admin/overview', { params: orgId ? { orgId } : {} })).data,
+    enabled: !!user,
+    retry: false,
+  });
+  const productsQ = useQuery({
+    queryKey: ['admin-products'],
+    queryFn: async () => (await api.get('/admin/products')).data.products || [],
+    enabled: !!user,
+    retry: false,
+  });
+  const companiesQ = useQuery({
+    queryKey: ['admin-companies'],
+    queryFn: async () => (await api.get('/admin/companies')).data.companies || [],
+    enabled: !!user && isSuper,
+    retry: false,
+  });
+  const aiQ = useQuery({
+    queryKey: ['admin-ai-usage'],
+    queryFn: async () => (await api.get('/admin/ai/usage')).data,
+    enabled: !!user && isSuper,
+    retry: false,
+  });
 
   if (!user) return null;
-  if (loading) return <PageHead title="Loading..." />;
 
-  const filteredProducts = products.filter(p => {
-    if (isSuper) {
-      return company === 'all' || p.companies?.some(c => c.organization?.id === company);
-    }
-    return p.companies?.some(c => c.organization?.id === user.organization_id) && p.status === 'published';
-  });
+  const companies = companiesQ.data || [];
+  const ov = overviewQ.data;
+  const myOrg = user.organization_id;
+  const scope = isSuper ? (orgId ? companies.find((c) => c.id === orgId)?.name || 'one company' : 'all companies') : user.organization?.name || 'your company';
 
-  const companyName = isSuper && company !== 'all' ? companies.find(c => c.id === company)?.name : (isSuper ? 'all companies' : user.organization?.name);
+  // Products the chosen company owns or is given; a Company Admin sees their live courses only
+  const inCompany = (p, id) => p.owner?.id === id || (p.companies || []).some((c) => c.id === id);
+  const products = (productsQ.data || []).filter((p) =>
+    isSuper ? !orgId || inCompany(p, orgId) : inCompany(p, myOrg) && (p.step?.key ?? p.stepKey) === 'live',
+  );
 
-  const dailySpend = aiUsage?.day?.totalUsd || 0;
-  const dailyCap = aiUsage?.day?.capUsd || 5;
-  const monthlySpend = aiUsage?.month?.totalUsd || 0;
-  const monthlyBudget = aiUsage?.month?.capUsd || 30;
-  const money = (n) => `$${n.toFixed(2)}`;
+  const actions = ov?.actions || [];
+  const counts = ov?.stages?.counts || {};
+  const learners = ov?.stages?.total ?? 0;
+  const week = ov?.week || {};
+  const help = ov?.help || [];
+  const learnersByProduct = ov?.learnersByProduct || {};
 
-  const actions = (dash.actionItems || []).map((a) => {
-    if (a.type === 'pending-signups') return { ...a, to: '/admin/people', icon: 'people', tone: 'learn', cta: 'Review' };
-    if (a.type === 'pending-updates') return { ...a, to: '/admin/products', icon: 'sync', tone: 'practise', cta: 'See updates' };
-    return { ...a, to: a.products?.[0] ? `/admin/products/${a.products[0].id}` : '/admin/products', icon: 'checkbox', tone: 'learn', cta: 'Review module' };
-  });
-  const stages = dash.learnersByStage || {};
-  const STAGES = [
-    { k: 'learning', label: 'Product learning', note: 'Reading modules and taking quizzes' },
-    { k: 'sales', label: 'Sales training', note: 'Learning how to sell, topic by topic' },
-    { k: 'practicing', label: 'Practise', note: 'Practising with AI buyers' },
-    { k: 'certified', label: 'Certified', note: 'Certificate issued' },
-  ];
-  const learners = STAGES.reduce((n, x) => n + (stages[x.k] || 0), 0);
-  const help = dash.whoNeedsHelp || [];
+  const day = aiQ.data?.day || {};
+  const month = aiQ.data?.month || {};
+  const dailyCap = day.capUsd || 0;
+  const monthCap = month.capUsd || 0;
 
   return (
     <>
       <PageHead
-        kicker={`${isSuper ? 'Super Admin' : 'Company Admin'} · ${companyName}`}
+        kicker={`${isSuper ? 'Super Admin' : 'Company Admin'} · ${scope}`}
         title={<>{getGreeting()}, <Hl>{user.name?.split(' ')[0] || 'Admin'}</Hl></>}
         lead={
           isSuper
-            ? 'What needs you, where each product stands, how learners move through the three stages, and what the AI costs.'
-            : 'What needs you, where your courses stand, and how your learners move through the three stages.'
+            ? 'What needs you, where each product stands, how learners move through the stages, and what the AI costs.'
+            : 'What needs you, where your course stands, and how your learners move through the stages.'
         }
         extra={
           isSuper && (
@@ -131,23 +167,36 @@ export default function AdminHome() {
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'stretch' }}>
         <section className="tq-card" aria-labelledby="act-h" style={{ flex: '3 1 520px' }}>
-          <CardHead icon="flag" title="Needs your action" id="act-h" sub={actions.length ? `${actions.length} item${actions.length === 1 ? '' : 's'}` : 'Nothing waiting'} />
-          {actions.length === 0 ? (
+          <CardHead
+            icon="flag"
+            title="Needs your action"
+            id="act-h"
+            sub={ov ? (actions.length ? `${plural(actions.length, 'item')}, oldest first` : 'Nothing waiting') : undefined}
+          />
+          {overviewQ.isError ? (
+            <CardError query={overviewQ} what="what needs you" />
+          ) : !ov ? (
+            <CardLoading />
+          ) : actions.length === 0 ? (
             <p className="tq-small">Nothing is waiting for you.</p>
           ) : (
-            <ul className="tq-list">
-              {actions.map((a) => (
-                <li key={a.type} className="tq-li">
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }}>
-                    <IconTile icon={a.icon} tone={a.tone} size={36} iconSize={17} />
-                    <span className="tq-li-text">
-                      <span className="tq-li-title">{a.title}</span>
-                      <span className="tq-li-detail">{a.action}</span>
+            <ul className="tq-list" aria-label="Needs your action">
+              {actions.map((a, i) => {
+                const row = actionRow(a);
+                return (
+                  <li key={`${a.kind}-${a.productId || a.userId || ''}-${i}`} className="tq-li">
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }}>
+                      <IconTile icon={row.icon} tone={row.tone} size={36} iconSize={17} />
+                      <span className="tq-li-text">
+                        {a.product && <span className="tq-label-caps">{a.product}</span>}
+                        <span className="tq-li-title">{a.title}</span>
+                        <span className="tq-li-detail">{[a.text, waitingText(a.waitingDays)].filter(Boolean).join(' · ')}</span>
+                      </span>
                     </span>
-                  </span>
-                  <LinkButton to={a.to} size="sm" w6>{a.cta}</LinkButton>
-                </li>
-              ))}
+                    <LinkButton to={row.to} size="sm" w6>{row.cta}</LinkButton>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>
@@ -155,54 +204,117 @@ export default function AdminHome() {
         {isSuper && (
           <section className="tq-card" aria-labelledby="ai-h" style={{ flex: '2 1 300px' }}>
             <CardHead icon="dollar" title="AI cost" id="ai-h" extra={<Pill>Super Admin only</Pill>} />
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>
-                <span>Today</span>
-                <span><strong>{money(dailySpend)}</strong> <span className="tq-muted">of {money(dailyCap)} daily cap</span></span>
-              </div>
-              <Bar2 percent={(dailySpend / dailyCap) * 100} label={`Today: ${money(dailySpend)} of ${money(dailyCap)}`} />
+            {aiQ.isError ? (
+              <CardError query={aiQ} what="the AI cost" />
+            ) : !aiQ.data ? (
+              <CardLoading />
+            ) : (
+              <>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>
+                    <span>Today</span>
+                    <span><strong>{money(day.totalUsd)}</strong> <span className="tq-muted">of {money(dailyCap)} daily cap</span></span>
+                  </div>
+                  <Bar2 percent={dailyCap ? (day.totalUsd / dailyCap) * 100 : 0} label={`Today: ${money(day.totalUsd)} of ${money(dailyCap)}`} />
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>
+                    <span>This month</span>
+                    <span><strong>{money(month.totalUsd)}</strong> <span className="tq-muted">of {money(monthCap)} budget</span></span>
+                  </div>
+                  <Bar2 percent={monthCap ? (month.totalUsd / monthCap) * 100 : 0} label={`This month: ${money(month.totalUsd)} of ${money(monthCap)}`} />
+                </div>
+                {orgId && <p className="tq-small" style={{ margin: 0 }}>Today and this month cover every company: the caps are shared.</p>}
+              </>
+            )}
+            <div
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', fontSize: 14, paddingTop: 14, borderTop: '1px solid #ECE8FA' }}
+              data-testid="ai-per-learner"
+            >
+              <span>Per active learner this month{orgId ? ` · ${scope}` : ''}</span>
+              <strong className="tq-title-font" style={{ fontSize: 20, fontWeight: 600 }}>
+                {ov?.ai?.perActiveLearnerUsd === null || ov?.ai?.perActiveLearnerUsd === undefined ? '–' : money(ov.ai.perActiveLearnerUsd)}
+              </strong>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>
-                <span>This month</span>
-                <span><strong>{money(monthlySpend)}</strong> <span className="tq-muted">of {money(monthlyBudget)} budget</span></span>
-              </div>
-              <Bar2 percent={(monthlySpend / monthlyBudget) * 100} label={`This month: ${money(monthlySpend)} of ${money(monthlyBudget)}`} />
+            <div style={{ marginTop: 'auto' }}>
+              <ArrowLink to="/admin/classic/ai-cost">See AI usage</ArrowLink>
             </div>
           </section>
         )}
       </div>
 
       <section className="tq-card" aria-labelledby="stage-h">
-        <CardHead icon="people" title="Learners by stage" id="stage-h" sub={`${learners} learner${learners === 1 ? '' : 's'}`} extra={<ArrowLink to="/admin/people">All learners</ArrowLink>} />
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 14 }}>
-          {STAGES.map((x) => (
-            <div key={x.k} className="tq-stagecard">
-              <Pill>{x.label}</Pill>
-              <span className="n">{stages[x.k] || 0}</span>
-              <span className="d">{x.note}</span>
+        <CardHead
+          icon="people"
+          title="Learners by stage"
+          id="stage-h"
+          sub={ov ? `${scope} · ${plural(learners, 'learner')}` : undefined}
+          extra={<ArrowLink to="/admin/people">All learners</ArrowLink>}
+        />
+        {overviewQ.isError ? (
+          <CardError query={overviewQ} what="the learners" />
+        ) : !ov ? (
+          <CardLoading />
+        ) : (
+          <>
+            <div className="tq-split" role="img" aria-label={STAGES.map((s) => `${STAGE_LABEL[s.pill]} ${counts[s.k] || 0}`).join(', ')}>
+              {STAGES.filter((s) => counts[s.k] > 0).map((s) => (
+                <span key={s.k} className={s.pill} style={{ flex: `${counts[s.k]} 1 0` }} />
+              ))}
             </div>
-          ))}
-        </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 14 }}>
+              {STAGES.map((s) => (
+                <div key={s.k} className="tq-stagecard" data-stage={s.k}>
+                  <StagePill stage={s.pill} />
+                  <span className="n">{counts[s.k] || 0}</span>
+                  <span className="d">{s.note}</span>
+                </div>
+              ))}
+            </div>
+            <div className="tq-stats" style={{ paddingTop: 6, borderTop: '1px solid #ECE8FA' }}>
+              <Stat kicker="Active this week" value={`${week.active ?? 0} of ${week.invited ?? 0}`} note="learners signed in" />
+              <Stat kicker="Lessons finished" value={week.lessons ?? 0} note="this week" />
+              <Stat
+                kicker="Quizzes passed first time"
+                value={week.quizFirstPass === null || week.quizFirstPass === undefined ? '–' : `${week.quizFirstPass}%`}
+                note={week.quizFirstTries ? `of ${plural(week.quizFirstTries, 'first try')} this week` : 'no first tries this week'}
+              />
+              {/* Per learner in Practise; with nobody in Practise, the week's total, as the classic dashboard does */}
+              {week.practiceCallsPerLearner === null || week.practiceCallsPerLearner === undefined ? (
+                <Stat kicker="Practice calls" value={week.practiceCalls ?? 0} note="this week, in all" />
+              ) : (
+                <Stat kicker="Practice calls" value={week.practiceCallsPerLearner} note="per learner in Practise, this week" />
+              )}
+            </div>
+          </>
+        )}
       </section>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'stretch' }}>
         <section className="tq-card" aria-labelledby="help-h" style={{ flex: '1 1 460px' }}>
-          <CardHead icon="people" title="Who may need help" id="help-h" />
-          {help.length === 0 ? (
+          <CardHead icon="people" title="Who may need help" id="help-h" sub={ov ? `${scope} · longest stuck first` : undefined} />
+          {overviewQ.isError ? (
+            <CardError query={overviewQ} what="who may need help" />
+          ) : !ov ? (
+            <CardLoading />
+          ) : help.length === 0 ? (
             <p className="tq-small">Nobody is stuck right now.</p>
           ) : (
-            <ul className="tq-list">
+            <ul className="tq-list" aria-label="Who may need help">
               {help.map((h) => (
-                <li key={h.user.id} className="tq-li p12">
+                <li key={h.id} className="tq-li p12">
                   <span className="tq-who">
-                    <Avatar name={h.user.name} />
+                    <Avatar name={h.name} />
                     <span style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
-                      <span style={{ fontSize: 14, fontWeight: 600 }}>{h.user.name}</span>
-                      <span style={{ fontSize: 13 }} className="tq-warn-text">{h.reasons.join(' · ')}</span>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: 14, fontWeight: 600 }}>{h.name}</span>
+                        <StagePill stage={PILL[h.stage] || 'learning'} />
+                        {isSuper && !orgId && h.company && <span className="tq-muted" style={{ fontSize: 13 }}>{h.company}</span>}
+                      </span>
+                      <span style={{ fontSize: 13 }} className="tq-warn-text">{h.reason}</span>
                     </span>
                   </span>
-                  <LinkButton to={`/admin/people?q=${encodeURIComponent(h.user.name)}`} size="sm" w6>View progress</LinkButton>
+                  <LinkButton to={`/admin/people?q=${encodeURIComponent(h.name)}`} size="sm" w6>View progress</LinkButton>
                 </li>
               ))}
             </ul>
@@ -210,19 +322,35 @@ export default function AdminHome() {
         </section>
 
         <section className="tq-card" aria-labelledby="prod-h" style={{ flex: '1 1 420px' }}>
-          <CardHead icon="products" title={isSuper ? 'Products' : 'Your course'} id="prod-h" extra={isSuper && <ArrowLink to="/admin/products">All products</ArrowLink>} />
-          {filteredProducts.length === 0 ? (
-            <p className="tq-small">No products for this company yet.</p>
+          <CardHead
+            icon="products"
+            title={isSuper ? 'Products' : 'Your course'}
+            id="prod-h"
+            extra={isSuper ? <ArrowLink to="/admin/products">All products</ArrowLink> : <ArrowLink to="/learn">Course preview</ArrowLink>}
+          />
+          {productsQ.isError ? (
+            <CardError query={productsQ} what="the products" />
+          ) : !productsQ.data ? (
+            <CardLoading />
+          ) : products.length === 0 ? (
+            <p className="tq-small">{isSuper ? 'No products for this company yet.' : 'No live course for your company yet.'}</p>
           ) : (
             <TBox
-              label="Products"
-              cols={[{ label: 'Product', width: '50%' }, { label: 'Status', width: '30%' }, { label: 'Companies', width: '20%', num: true }]}
+              label={isSuper ? 'Products' : 'Your course'}
+              cols={[{ label: 'Product', width: '34%' }, { label: 'Step', width: '44%' }, { label: 'Learners', width: '22%', num: true }]}
             >
-              {filteredProducts.map((p) => (
+              {products.map((p) => (
                 <tr key={p.id}>
-                  <th scope="row">{isSuper ? <Link to={`/admin/products/${p.id}`} style={{ color: '#120E35', textDecoration: 'none' }}>{p.name}</Link> : p.name}</th>
-                  <td><Pill tone={p.status === 'published' ? 'good' : 'warn'}>{p.status === 'published' ? 'Live' : 'Draft'}</Pill></td>
-                  <td className="num">{p.companies?.length || 0}</td>
+                  <th scope="row">
+                    {isSuper ? <Link to={`/admin/products/${p.id}`} style={{ color: '#120E35', textDecoration: 'none' }}>{p.name}</Link> : p.name}
+                  </th>
+                  <td>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <Pill tone={p.step?.tone}>{p.step?.step || '–'}</Pill>
+                      {p.step?.detail && <span>{stepShort(p.step.detail)}</span>}
+                    </span>
+                  </td>
+                  <td className="num">{ov ? learnersByProduct[p.id] || 0 : '–'}</td>
                 </tr>
               ))}
             </TBox>

@@ -50,6 +50,12 @@ export default defineConfig({
       testMatch: ['e2e/F-04-*.spec.js', 'e2e/F-05-*.spec.js'],
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
+    // F-22: routing, stubbed API, no backend needed
+    {
+      name: 'f22-stubbed',
+      testMatch: 'e2e/F-22-*.spec.js',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
     // F-15: stubbed API, no backend needed
     {
       name: 'f15-stubbed',
@@ -80,10 +86,69 @@ export default defineConfig({
       testMatch: 'e2e/F-19-edit-course.spec.js',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
+    // F-21: stubbed API, no backend needed
+    {
+      name: 'f21-stubbed',
+      testMatch: 'e2e/F-21-*.spec.js',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    // F-23: admin Home on /admin/overview, stubbed API, no backend needed
+    {
+      name: 'f23-stubbed',
+      testMatch: 'e2e/F-23-*.spec.js',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    // G-01: people get their course (Invite with Courses, Edit a person), stubbed API, no backend needed
+    {
+      name: 'g01-stubbed',
+      testMatch: 'e2e/G-01-*.spec.js',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    // G-02: default Sales training for every product (Sales track card, learner lines). Stubbed API, no backend needed
+    {
+      name: 'g02-stubbed',
+      testMatch: 'e2e/G-02-*.spec.js',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    // G-03: default customers, objection groups and AI buyers; Build the AI buyers; fresh versions. Stubbed API, no backend needed
+    {
+      name: 'g03-stubbed',
+      testMatch: 'e2e/G-03-*.spec.js',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    // G-04: Add a buyer out of Beta, with a mood and a short prompt. Stubbed API, no backend needed
+    {
+      name: 'g04-stubbed',
+      testMatch: 'e2e/G-04-*.spec.js',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    // F-24: delete a draft product, stubbed API, no backend needed
+    {
+      name: 'f24-stubbed',
+      testMatch: 'e2e/F-24-delete-product.spec.js',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    // F-25: AI buyers tab, stubbed API, no backend needed
+    {
+      name: 'f25-stubbed',
+      testMatch: 'e2e/F-25-*.spec.js',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
     // F-19 live run: real API and database, one throw-away product in E2E Test Co, no AI (needs frontend/.env.e2e and a running `npm run dev`)
     {
       name: 'f19-live',
       testMatch: 'e2e/F-19-edit-course-live.spec.js',
+      workers: 1,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        storageState: 'e2e/.auth/super-admin.json',
+      },
+    },
+    // F-24 live run: deletes the F-19 throw-away product in E2E Test Co (needs frontend/.env.e2e and a running `npm run dev`)
+    {
+      name: 'f24-live',
+      testMatch: 'e2e/F-24-delete-product-live.spec.js',
       workers: 1,
       use: {
         ...devices['Desktop Chrome'],

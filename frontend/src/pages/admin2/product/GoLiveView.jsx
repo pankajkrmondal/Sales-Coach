@@ -20,10 +20,13 @@ function toForm(s) {
     certBuyers: text(s.cert_required_personas),
     inOrder: s.strict_order !== false,
     certTitle: text(s.certificate_title),
+    // F-21: the two switches that were only in /admin/classic
+    afterCourse: s.practice_requires_course !== false,
+    scoringConfirmed: s.scoring_confirmed === true,
   };
 }
 
-/** The six rules in the API's words. The pass mark is left out: it opens up after the learner screens read it (F-15, item 7). */
+/** The rules in the API's words. The pass mark is left out: it opens up after the learner screens read it (F-15, item 7). */
 function toRules(f) {
   return {
     overall_pass_mark: Number(f.readiness),
@@ -31,7 +34,22 @@ function toRules(f) {
     certificate_title: f.certTitle.trim(),
     min_practice_calls: f.minCalls.trim() ? Number(f.minCalls) : null,
     cert_required_personas: Number(f.certBuyers),
+    practice_requires_course: f.afterCourse,
+    scoring_confirmed: f.scoringConfirmed,
   };
+}
+
+/** A rule that is on or off: its name and one line of help, the switch on the right (as "Modules open in order"). */
+function SwitchRule({ id, label, help, checked, onChange }) {
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16 }}>
+      <span style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <span id={id} style={{ fontSize: 14, fontWeight: 600, color: '#120E35' }}>{label}</span>
+        <span style={{ fontSize: 13, lineHeight: 1.5, color: '#5B5773' }}>{help}</span>
+      </span>
+      <Switch checked={checked} onChange={onChange} labelledBy={id} />
+    </div>
+  );
 }
 
 function validate(f) {
@@ -163,7 +181,7 @@ export default function GoLiveView({ product, goTo }) {
         </p>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
           <Button kind="primary" onClick={() => goTo('update')}>Keep it up to date</Button>
-          <LinkButton to="/learn">Preview as a learner</LinkButton>
+          <LinkButton to={product.program_id ? `/learn/programs/${product.program_id}` : '/learn'}>Preview as a learner</LinkButton>
         </div>
       </Card>
     );
@@ -262,6 +280,13 @@ export default function GoLiveView({ product, goTo }) {
             <RuleField id="f-calls" label="Minimum practice calls" optional unit="scored calls" help="Leave blank for no minimum. If you set one, it is shown here; it is not checked yet." error={errors.minCalls}>
               <input id="f-calls" className="tq-input w120" inputMode="numeric" placeholder="None" value={form.minCalls} onChange={(e) => set('minCalls')(e.target.value)} aria-invalid={!!errors.minCalls} aria-describedby="f-calls-help" />
             </RuleField>
+            <SwitchRule
+              id="f-after"
+              label="Practise opens after the learning"
+              help="Learners finish every module first, and Sales training where the product has it. Off: they can practise from the start. Certification always waits for the learning."
+              checked={form.afterCourse}
+              onChange={set('afterCourse')}
+            />
           </Stage>
 
           <Stage icon="award" tone="cert" label="Stage 3 · Certification">
@@ -271,6 +296,13 @@ export default function GoLiveView({ product, goTo }) {
             <RuleField id="f-title" label="Certificate title" help="Shown on the certificate and on the page customers check." error={errors.certTitle}>
               <input id="f-title" className="tq-input" style={{ width: '100%', fontSize: 15 }} value={form.certTitle} onChange={(e) => set('certTitle')(e.target.value)} aria-invalid={!!errors.certTitle} aria-describedby="f-title-help" />
             </RuleField>
+            <SwitchRule
+              id="f-confirmed"
+              label="Scoring confirmed by a sales lead"
+              help="Off: new certificates say “Pilot certificate”. Turn it on once a sales lead has checked the scoring. Certificates already issued keep what they say."
+              checked={form.scoringConfirmed}
+              onChange={set('scoringConfirmed')}
+            />
           </Stage>
 
           {isLive ? (
@@ -291,7 +323,19 @@ export default function GoLiveView({ product, goTo }) {
           <h2 id="see-h" className="tq-h2 lg" style={{ marginBottom: 8 }}>
             What learners and Company Admins see
           </h2>
-          <RulesPreview settings={{ passMark: form.passMark, readiness: form.readiness, minCalls: form.minCalls.trim(), certBuyers: form.certBuyers, certTitle: form.certTitle, inOrder: form.inOrder }} showHint />
+          <RulesPreview
+            settings={{
+              passMark: form.passMark,
+              readiness: form.readiness,
+              minCalls: form.minCalls.trim(),
+              certBuyers: form.certBuyers,
+              certTitle: form.certTitle,
+              inOrder: form.inOrder,
+              afterCourse: form.afterCourse,
+              scoringConfirmed: form.scoringConfirmed,
+            }}
+            showHint
+          />
           <div style={{ marginTop: 12, background: '#FFFFFF', border: '1px solid #E5E1F3', borderRadius: 14, padding: '14px 16px', display: 'flex', gap: 10, alignItems: 'flex-start' }}>
             <Icon name="info" size={18} stroke="#3D22A3" style={{ flex: 'none', marginTop: 1 }} />
             <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: '#3D22A3' }}>Company Admins see these rules in Settings, read-only. Only a Super Admin can change them.</p>

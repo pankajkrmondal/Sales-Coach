@@ -28,6 +28,7 @@ import { istPeriodStart } from '../../utils/time.js';
 import AppError from '../../utils/AppError.js';
 import { segmentTag } from '../segments/segmentRegistry.js';
 import { loadProductData } from '../products/productData.js';
+import { ADMIN_PROMPT_MAX, DIFFICULTIES } from './buyer.js';
 
 const PROMPT = { name: 'persona_card', version: 1 };
 export const PERSONA_DIMENSIONS = Object.freeze(['role', 'industry', 'size', 'team', 'need']);
@@ -109,13 +110,39 @@ export function practiceObjectionPool({ approved, drafts = [], profiles = [] }) 
 }
 
 /** Card as stored: hidden objections may carry the snapshot of their library item. */
+// G-04 (19 Dec 2026): RETIRED, replaced below (adds the admin's mood and short prompt)
+// export const storedCardSchema = personaCardSchema.extend({
+//   hidden_objections: z.array(
+//     personaCardSchema.shape.hidden_objections.element.extend({
+//       library: z.object({ id: z.string(), category: z.string(), objection: z.string(), response: z.string() }).optional(),
+//     }),
+//   ),
+// });
+/**
+ * G-04: the card also keeps how the buyer plays, set by the Super Admin (never written by the AI, so
+ * personaCardSchema, the AI's output contract, is unchanged):
+ *  - mood    easy | realistic | tough: used in practice calls instead of the learner's pick
+ *  - prompt  the admin's short prompt, followed in every call (buyer.js adminPromptNote)
+ */
 export const storedCardSchema = personaCardSchema.extend({
   hidden_objections: z.array(
     personaCardSchema.shape.hidden_objections.element.extend({
       library: z.object({ id: z.string(), category: z.string(), objection: z.string(), response: z.string() }).optional(),
     }),
   ),
+  mood: z.enum(DIFFICULTIES).optional(),
+  prompt: z.string().trim().max(ADMIN_PROMPT_MAX).optional(),
 });
+
+/** G-04: the admin's short prompt as stored: one line, trimmed, at most ADMIN_PROMPT_MAX characters. */
+export const cleanAdminPrompt = (text) => (typeof text === 'string' ? text.replace(/\s+/g, ' ').trim().slice(0, ADMIN_PROMPT_MAX) : '');
+
+/** G-04: how the build describes each mood, so the card's personality fits it. */
+const MOOD_SPEC = {
+  easy: 'easy: open and friendly, raises only the main concerns',
+  realistic: 'realistic: like a real busy buyer',
+  tough: 'tough: rushed and sceptical, pushes back and asks for proof',
+};
 
 /**
  * Code checks on a card (AI output or an admin's edit).
@@ -163,7 +190,9 @@ export function checkPersonaCard(card, { candidates = null, employees = null } =
   return { card: clean, errors, dropped };
 }
 
-function specText(spec, { isCertification, note, usedNames = [] }) {
+// G-04 (19 Dec 2026): RETIRED, function specText(spec, { isCertification, note, usedNames = [] }) {
+// now exported for tests, and takes the admin's mood (practice only) and short prompt
+export function specText(spec, { isCertification, note, usedNames = [], mood = null, prompt = null }) {
   const lines = [
     `- Role: ${spec.role}`,
     `- Industry: ${spec.industry || 'any industry that fits the role (choose one)'}`,
@@ -175,6 +204,10 @@ function specText(spec, { isCertification, note, usedNames = [] }) {
   if (usedNames.length) {
     lines.push(`- Names already used by other buyers in this course (choose a clearly different first name, surname and company name): ${usedNames.join('; ')}`);
   }
+  // G-04: the buyer plays this mood in practice calls; the card's personality should fit it
+  if (!isCertification && MOOD_SPEC[mood]) lines.push(`- Mood in practice calls: ${MOOD_SPEC[mood]}. Write a personality that fits this mood.`);
+  // G-04: the buyer also follows this prompt in every call, so the card must not contradict it
+  if (prompt) lines.push(`- The admin's prompt for this buyer (the buyer follows it in every call; write the card so it fits): ${prompt}`);
   if (note) lines.push(`- Reviewer note: ${note}`);
   return lines.join('\n');
 }
@@ -200,15 +233,26 @@ async function segmentProfiles(productId, spec) {
  * @param {'admin'|'practice'} p.kind
  * @param {boolean} [p.isCertification]  admin builds only
  * @param {string} [p.note]              reviewer note for a fresh variant
+ * @param {string} [p.mood]              G-04: easy | realistic | tough, admin practice buyers only (stored in the card)
+ * @param {string} [p.prompt]            G-04: the admin's short prompt (stored in the card, followed in every call)
  * @param {string} [p.userId]
  * @returns {Promise<{ persona: object, reused: boolean, costUsd: number }>}
  */
-export async function buildPersona({ programId, spec: rawSpec, kind, isCertification = false, note = null, userId = null, organizationId = null }) {
+// G-04 (19 Dec 2026): RETIRED, export async function buildPersona({ programId, spec: rawSpec, kind, isCertification = false, note = null, userId = null, organizationId = null }) {
+// (prompt is read as promptText: `prompt` below is the persona_card prompt file)
+export async function buildPersona({ programId, spec: rawSpec, kind, isCertification = false, note = null, mood = null, prompt: promptText = null, userId = null, organizationId = null }) {
   const spec = normaliseSpec(rawSpec);
+  // G-04: how the buyer plays is the admin's; certification calls are always Realistic, so no mood is kept
+  const certification = kind === 'admin' && isCertification;
+  const adminMood = kind === 'admin' && !certification && DIFFICULTIES.includes(mood) ? mood : null;
+  const adminPrompt = kind === 'admin' ? cleanAdminPrompt(promptText) : '';
+  if (adminPrompt && mentionsDiscountAmount(adminPrompt)) {
+    throw new AppError('The short prompt names a discount amount. Buyers never quote one: leave the amount out.', 400);
+  }
   const program = await prisma.programs.findUniqueOrThrow({ where: { id: programId }, include: { product: true } });
   const product = program.product;
   const hash = combinationHash(programId, spec);
-  const certification = kind === 'admin' && isCertification;
+  // G-04 (19 Dec 2026): RETIRED, moved above with the mood and prompt: const certification = kind === 'admin' && isCertification;
 
   if (kind === 'practice') {
     // An approved listed buyer or an earlier on-demand build of the same combination is reused at $0
@@ -268,7 +312,8 @@ export async function buildPersona({ programId, spec: rawSpec, kind, isCertifica
     counterpart: program.counterpart || 'buyer',
     program_name: program.name,
     product_name: product.name,
-    spec: specText(spec, { isCertification: certification, note, usedNames }),
+    // G-04 (19 Dec 2026): RETIRED, spec: specText(spec, { isCertification: certification, note, usedNames }),
+    spec: specText(spec, { isCertification: certification, note, usedNames, mood: adminMood, prompt: adminPrompt || null }),
     competitors: (facts.top_competitors || []).join(', ') || 'a competitor',
     pricing_rule: facts.pricing_rule || 'the prices on the website.',
   });
@@ -321,7 +366,8 @@ export async function buildPersona({ programId, spec: rawSpec, kind, isCertifica
       company_size: spec.size,
       team_type: spec.team,
       need: spec.need,
-      card: checked.card,
+      // G-04 (19 Dec 2026): RETIRED, card: checked.card,
+      card: { ...checked.card, ...(adminMood ? { mood: adminMood } : {}), ...(adminPrompt ? { prompt: adminPrompt } : {}) },
       is_certification: certification,
       combination_hash: hash,
       status: kind === 'admin' ? 'draft' : 'auto',

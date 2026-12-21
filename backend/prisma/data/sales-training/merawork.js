@@ -8,6 +8,8 @@
  * The quiz answers, the reply word lists and the model replies stay on the server.
  */
 export const PRODUCT = 'MeraWork';
+/** F-21 step 6: the product this content belongs to, by slug, so renaming the product keeps it. */
+export const SLUG = 'merawork';
 
 /**
  * Sales training: the example categories and topics (approved images in

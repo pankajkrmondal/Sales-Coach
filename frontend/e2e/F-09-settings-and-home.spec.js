@@ -80,7 +80,7 @@ test.describe('F-09 Settings and Home v1', () => {
     expect(page.locator('text=Products')).toBeVisible();
     // Look for table headers
     expect(page.locator('text=Product')).toBeVisible();
-    expect(page.locator('text=Status')).toBeVisible();
+    expect(page.locator('text=Step').first()).toBeVisible(); // F-23: the products table shows the step, not Live or Draft
   });
 
   test('Super Admin: Home page shows information banner', async ({ page }) => {

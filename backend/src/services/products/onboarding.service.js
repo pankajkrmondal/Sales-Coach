@@ -10,6 +10,10 @@
  *   objections  one Tier 3 call per objection group (+ one per segment dimension)
  *   personas    one Tier 3 call per persona preset not built yet
  *
+ * G-03 (19 Dec 2026): a segment or an objection group may have no page. It is written from a search
+ * of the product's own material (material.service.js); the default lists (productDefaults.js) have
+ * none. Persona presets whose customer profiles are not approved yet wait, and are skipped.
+ *
  * AI output is always a draft; nothing reaches learners until it is approved.
  */
 import prisma from '../../config/database.js';
@@ -19,9 +23,12 @@ import { assertBalanceAboveFloor, runPool } from '../../utils/bulkJob.js';
 import { syncWebsiteSources } from '../sync/websiteSync.service.js';
 import { indexSource } from '../ingestion/indexSource.service.js';
 import { registerSegments, SEGMENT_DIMENSIONS, tagChunksWithSegments } from '../segments/segmentRegistry.js';
-import { buildSegmentProfile } from '../segments/segmentProfile.service.js';
+// G-03 (19 Dec 2026): RETIRED, import { buildSegmentProfile } from '../segments/segmentProfile.service.js';
+import { buildSegmentProfile, buildSegmentProfileFromMaterial } from '../segments/segmentProfile.service.js';
 import { buildObjectionGroup } from '../objections/objectionLibrary.service.js';
-import { buildPersona, combinationHash } from '../roleplay/persona.service.js';
+// G-03 (19 Dec 2026): RETIRED, import { buildPersona, combinationHash } from '../roleplay/persona.service.js';
+import { buildPersona } from '../roleplay/persona.service.js';
+import { loadPresetStates } from '../roleplay/presets.js';
 import { loadProductData } from './productData.js';
 
 export const ONBOARDING_STEPS = Object.freeze(['ingest', 'segments', 'objections', 'personas']);
@@ -62,8 +69,60 @@ export function isStepBusy(state, now = Date.now()) {
   return Number.isFinite(since) && now - since < STALE_AFTER_MS;
 }
 
-/** Objection groups for a product: its own groups plus one per segment dimension in use. */
-export function objectionGroupsFor(config, dimensions) {
+/** "Time Doctor" → "time-doctor" */
+function keyPart(name) {
+  return name.toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
+/**
+ * G-03 (19 Dec 2026): one group per top competitor ("What the AI knows"), up to `template.max`,
+ * from the `competitor_groups` template of the default objection groups. A competitor that
+ * already has a group of its own (same key) is not added twice. Pure.
+ */
+export function competitorGroupsFor(template, competitors = [], own = []) {
+  if (!template?.focus) return [];
+  const max = Number.isInteger(template.max) ? template.max : 3;
+  const taken = new Set(own.map((g) => g.key));
+  const out = [];
+  for (const raw of competitors || []) {
+    const name = String(raw || '').trim();
+    const part = keyPart(name);
+    const key = `competitor:${part}`;
+    if (!part || taken.has(key)) continue;
+    taken.add(key);
+    out.push({
+      key,
+      label: `Competitor: ${name}`,
+      focus: template.focus.replaceAll('{{competitor}}', name),
+      target: template.target || '10 to 14',
+      competitor: name,
+    });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/**
+ * Objection groups for a product: its own groups plus one per segment dimension in use.
+ * G-03: plus one per top competitor when the groups have a competitor template (the defaults);
+ * `dimensions` should be only those whose segments have pages (segmentGroupSources reads those).
+ */
+// G-03 (19 Dec 2026): RETIRED, replaced by the version below (competitor groups)
+// export function objectionGroupsFor(config, dimensions) {
+//   const own = Array.isArray(config?.groups) ? config.groups : [];
+//   const seg = { ...DEFAULT_SEGMENT_GROUPS, ...(config?.segment_groups || {}) };
+//   const segmentGroups = dimensions
+//     .filter((d) => SEGMENT_DIMENSIONS.includes(d))
+//     .map((dimension) => ({
+//       key: `segments:${dimension}`,
+//       label: `Segment objections by ${dimension}`,
+//       focus: seg.focus.replace('{{dimension}}', dimension),
+//       target: seg.target,
+//       dimension,
+//     }));
+//   return [...own, ...segmentGroups];
+// }
+export function objectionGroupsFor(config, dimensions, { competitors = [] } = {}) {
   const own = Array.isArray(config?.groups) ? config.groups : [];
   const seg = { ...DEFAULT_SEGMENT_GROUPS, ...(config?.segment_groups || {}) };
   const segmentGroups = dimensions
@@ -75,7 +134,13 @@ export function objectionGroupsFor(config, dimensions) {
       target: seg.target,
       dimension,
     }));
-  return [...own, ...segmentGroups];
+  return [...competitorGroupsFor(config?.competitor_groups, competitors, own), ...own, ...segmentGroups];
+}
+
+/** G-03: the segment dimensions that have at least one page (only those get a segment objection group). */
+async function dimensionsWithPages(productId) {
+  const rows = await prisma.product_segments.groupBy({ by: ['dimension'], where: { product_id: productId, source_url: { not: null } } });
+  return rows.map((d) => d.dimension);
 }
 
 async function product(productId) {
@@ -133,33 +198,57 @@ export async function runIngest(productId) {
   return result;
 }
 
-/** Segment profile drafts for every registered segment page. */
+/**
+ * Segment profile drafts for every registered segment page.
+ * G-03 (19 Dec 2026): and for every listed segment without a page, written from the product's
+ * material; those that already have a profile are skipped unless `force`.
+ */
 export async function runSegments(productId, { userId = null, force = false } = {}) {
   const p = await product(productId);
   const listed = loadProductData(p, 'segments', []) || [];
   if (listed.length) await registerSegments(p.id, listed);
-  const segments = await prisma.product_segments.findMany({
-    where: { product_id: p.id, source_url: { not: null } },
-    orderBy: [{ dimension: 'asc' }, { name: 'asc' }],
-  });
-  if (!segments.length) throw new AppError('No segment pages. Add them under Segment pages and save.', 409);
+  // G-03 (19 Dec 2026): RETIRED, replaced by pages + listed rows without a page below
+  // const segments = await prisma.product_segments.findMany({
+  //   where: { product_id: p.id, source_url: { not: null } },
+  //   orderBy: [{ dimension: 'asc' }, { name: 'asc' }],
+  // });
+  // if (!segments.length) throw new AppError('No segment pages. Add them under Segment pages and save.', 409);
+  const order = [{ dimension: 'asc' }, { name: 'asc' }];
+  const noPage = listed.filter((s) => !s.url);
+  const [withPage, withoutPage] = await Promise.all([
+    prisma.product_segments.findMany({ where: { product_id: p.id, source_url: { not: null } }, orderBy: order }),
+    noPage.length
+      ? prisma.product_segments.findMany({
+        where: { product_id: p.id, source_url: null, OR: noPage.map((s) => ({ dimension: s.dimension, name: s.name })) },
+        orderBy: order,
+      })
+      : [],
+  ]);
+  const segments = [...withPage, ...withoutPage];
+  if (!segments.length) throw new AppError('No customers. Add them under Customers on the AI buyers tab and save.', 409);
 
   const sources = new Map(
-    (await prisma.kb_sources.findMany({ where: { product_id: p.id, url: { in: segments.map((s) => s.source_url) } } }))
+    (await prisma.kb_sources.findMany({ where: { product_id: p.id, url: { in: withPage.map((s) => s.source_url) } } }))
       .map((s) => [s.url, s]),
   );
-  const missing = segments.filter((s) => !sources.get(s.source_url)?.text);
+  const missing = withPage.filter((s) => !sources.get(s.source_url)?.text);
   if (missing.length) {
     throw new AppError(`Pages not read yet, run "Read website and documents" first: ${missing.map((s) => s.source_url).slice(0, 5).join(', ')}`, 409);
   }
-  await assertBalanceAboveFloor(STEP_COST_PER_ITEM.segments * segments.length);
+  // G-03: a row without a page that already has a profile costs nothing
+  const toWrite = withPage.length + withoutPage.filter((s) => force || !s.content_hash).length;
+  // G-03 (19 Dec 2026): RETIRED, await assertBalanceAboveFloor(STEP_COST_PER_ITEM.segments * segments.length);
+  await assertBalanceAboveFloor(STEP_COST_PER_ITEM.segments * toWrite);
 
   let costUsd = 0;
   let built = 0;
   let skipped = 0;
   const { failures } = await runPool(
     segments,
-    (s) => buildSegmentProfile({ sourceId: sources.get(s.source_url).id, dimension: s.dimension, segmentName: s.name, userId, force }),
+    // G-03 (19 Dec 2026): RETIRED, (s) => buildSegmentProfile({ sourceId: sources.get(s.source_url).id, dimension: s.dimension, segmentName: s.name, userId, force }),
+    (s) => (s.source_url
+      ? buildSegmentProfile({ sourceId: sources.get(s.source_url).id, dimension: s.dimension, segmentName: s.name, userId, force })
+      : buildSegmentProfileFromMaterial({ productId: p.id, dimension: s.dimension, segmentName: s.name, userId, force })),
     {
       concurrency: 3,
       onDone: ({ value, error }) => {
@@ -178,8 +267,11 @@ export async function runObjections(productId, { userId = null } = {}) {
   const p = await product(productId);
   const config = loadProductData(p, 'objection-groups', null);
   const facts = loadProductData(p, 'product', {}) || {};
-  const dimensions = (await prisma.product_segments.groupBy({ by: ['dimension'], where: { product_id: p.id } })).map((d) => d.dimension);
-  const groups = objectionGroupsFor(config, dimensions);
+  // G-03 (19 Dec 2026): RETIRED, segment groups only for dimensions with pages; competitor groups from the facts
+  // const dimensions = (await prisma.product_segments.groupBy({ by: ['dimension'], where: { product_id: p.id } })).map((d) => d.dimension);
+  // const groups = objectionGroupsFor(config, dimensions);
+  const dimensions = await dimensionsWithPages(p.id);
+  const groups = objectionGroupsFor(config, dimensions, { competitors: facts.top_competitors });
   if (!groups.length) throw new AppError('No objection groups and no segments. Add objection groups and save.', 409);
   await assertBalanceAboveFloor(STEP_COST_PER_ITEM.objections * groups.length);
 
@@ -200,7 +292,11 @@ export async function runObjections(productId, { userId = null } = {}) {
   return { groups: groups.length, items: kept, costUsd: round(costUsd), failed: failures.map((f) => ({ name: f.item.key, error: f.error.slice(0, 300) })) };
 }
 
-/** Persona drafts for every preset that has no draft or approved persona yet. */
+/**
+ * Persona drafts for every preset that has no draft or approved persona yet.
+ * G-03 (19 Dec 2026): presets whose customer profiles are not approved wait and are skipped
+ * (listed in `waiting`); with fewer than 3 approved objections nothing is built.
+ */
 export async function runPersonas(productId, { userId = null } = {}) {
   const p = await product(productId);
   const presets = loadProductData(p, 'personas', []) || [];
@@ -208,20 +304,27 @@ export async function runPersonas(productId, { userId = null } = {}) {
   const program = await prisma.programs.findFirst({ where: { product_id: p.id, type: 'sales' } });
   if (!program) throw new AppError('This product has no sales program.', 409);
 
-  const todo = [];
-  for (const preset of presets) {
-    const existing = await prisma.personas.findFirst({
-      where: {
-        program_id: program.id,
-        combination_hash: combinationHash(program.id, preset),
-        is_certification: !!preset.is_certification,
-        status: { in: ['draft', 'approved'] },
-      },
-      select: { id: true },
-    });
-    if (!existing) todo.push(preset);
-  }
-  if (!todo.length) return { presets: presets.length, built: 0, skipped: presets.length, costUsd: 0, failed: [] };
+  // G-03 (19 Dec 2026): RETIRED, replaced by loadPresetStates (built | waiting | todo)
+  // const todo = [];
+  // for (const preset of presets) {
+  //   const existing = await prisma.personas.findFirst({
+  //     where: {
+  //       program_id: program.id,
+  //       combination_hash: combinationHash(program.id, preset),
+  //       is_certification: !!preset.is_certification,
+  //       status: { in: ['draft', 'approved'] },
+  //     },
+  //     select: { id: true },
+  //   });
+  //   if (!existing) todo.push(preset);
+  // }
+  // if (!todo.length) return { presets: presets.length, built: 0, skipped: presets.length, costUsd: 0, failed: [] };
+  const { states, readiness } = await loadPresetStates(p, program.id);
+  const todo = presets.filter((_, i) => states[i].state === 'todo');
+  const waiting = states.filter((s) => s.state === 'waiting').map((s) => ({ name: s.key || s.role, reason: s.reason }));
+  const skipped = states.filter((s) => s.state === 'built').length;
+  if (!todo.length) return { presets: presets.length, built: 0, skipped, waiting, costUsd: 0, failed: [] };
+  if (!readiness.ready) throw new AppError(readiness.reason, 409);
   await assertBalanceAboveFloor(STEP_COST_PER_ITEM.personas * todo.length);
 
   let costUsd = 0;
@@ -237,7 +340,8 @@ export async function runPersonas(productId, { userId = null } = {}) {
       if (/spending limit|paused for today/i.test(err.message)) break;
     }
   }
-  return { presets: presets.length, built, skipped: presets.length - todo.length, costUsd: round(costUsd), failed };
+  // G-03 (19 Dec 2026): RETIRED, return { presets: presets.length, built, skipped: presets.length - todo.length, costUsd: round(costUsd), failed };
+  return { presets: presets.length, built, skipped, waiting, costUsd: round(costUsd), failed };
 }
 
 const RUNNERS = { ingest: runIngest, segments: runSegments, objections: runObjections, personas: runPersonas };
@@ -266,10 +370,16 @@ export async function courseReadiness(p) {
     // A built profile carries the hash of the page it was written from; registered pages have none
     prisma.product_segments.count({ where: { product_id: p.id, content_hash: { not: null } } }),
     prisma.objections.count({ where: { product_id: p.id, status: { not: 'rejected' } } }),
-    prisma.product_segments.groupBy({ by: ['dimension'], where: { product_id: p.id } }),
+    // G-03 (19 Dec 2026): RETIRED, prisma.product_segments.groupBy({ by: ['dimension'], where: { product_id: p.id } }),
+    prisma.product_segments.groupBy({ by: ['dimension'], where: { product_id: p.id, source_url: { not: null } } }),
   ]);
-  const dimensions = [...new Set([...dims.map((d) => d.dimension), ...segmentsListed.map((s) => s.dimension)])];
-  const objectionGroups = objectionGroupsFor(loadProductData(p, 'objection-groups', null), dimensions).length;
+  // G-03 (19 Dec 2026): RETIRED, segment groups only for dimensions with pages; competitor groups from the facts
+  // const dimensions = [...new Set([...dims.map((d) => d.dimension), ...segmentsListed.map((s) => s.dimension)])];
+  // const objectionGroups = objectionGroupsFor(loadProductData(p, 'objection-groups', null), dimensions).length;
+  const dimensions = [...new Set([...dims.map((d) => d.dimension), ...segmentsListed.filter((s) => s.url).map((s) => s.dimension)])];
+  const facts = loadProductData(p, 'product', {}) || {};
+  const objectionGroups = objectionGroupsFor(loadProductData(p, 'objection-groups', null), dimensions, { competitors: facts.top_competitors }).length;
+  // segmentPages: listed segments, with or without a page (G-03); the build writes their profiles
   return { passages, segmentPages: segmentsListed.length, profiles, objectionGroups, objections };
 }
 

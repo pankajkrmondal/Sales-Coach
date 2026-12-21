@@ -1,4 +1,11 @@
 /**
+ * RETIRED in F-23 (19 Dec 2026): no longer called. Its route (GET /admin/dashboard) and controller
+ * (getDashboard) are commented out in routes/index.js and admin.controller.js.
+ * Why: it had no "all companies" for the Super Admin, only four learner stages, a fixed 80 pass
+ * mark, and it flagged every learner without a certificate as needing help.
+ * Replaced by: GET /admin/overview (services/scoring/overview.service.js, adminOverview).
+ * Kept for reference; see docs/super-admin/features/F-23-admin-home.md.
+ *
  * Dashboard calculations: learner stages, help reasons, action items.
  * Set-based queries (no per-learner loops) to avoid N+1 performance issues.
  * Implements 60s cache layer.

@@ -20,7 +20,10 @@ api.interceptors.response.use(
       localStorage.removeItem(TOKEN_KEY);
       // The /prototype pages need no sign-in: an old token is cleared but the page stays
       const path = window.location.pathname;
-      if (!path.startsWith('/login') && !path.startsWith('/prototype')) window.location.assign('/login');
+      // Keep the page, so signing in again returns to it (LoginPage reads ?next=)
+      if (!path.startsWith('/login') && !path.startsWith('/prototype')) {
+        window.location.assign(`/login?next=${encodeURIComponent(path + window.location.search)}`);
+      }
     }
     return Promise.reject(error);
   },

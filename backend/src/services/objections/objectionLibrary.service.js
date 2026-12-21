@@ -15,6 +15,7 @@ import { OBJECTION_CATEGORIES, objectionLibrarySchema } from '../../ai/schemas/o
 import { sha256 } from '../../utils/hash.js';
 import { mentionsDiscount } from '../../utils/contentGuards.js';
 import { segmentTag } from '../segments/segmentRegistry.js';
+import { groupQuery, searchMaterial } from '../products/material.service.js';
 
 const PROMPT = { name: 'objection_library', version: 1 };
 
@@ -75,6 +76,19 @@ export async function websiteGroupSources(productId, group) {
     .map((r) => ({ url: r.url, body: `${r.title ? `${r.title}\n\n` : ''}${r.text}` }));
 }
 
+/** G-03: a group with listed pages or a URL prefix reads those; one with neither searches the material. */
+export function hasPages(group) {
+  return Boolean(group.urls?.length || group.url_prefix);
+}
+
+/**
+ * G-03 (19 Dec 2026): source blocks for a group with no pages (the default groups and the
+ * competitor groups): the passages of the product's material that best match the group's focus.
+ */
+export async function materialGroupSources(productId, group, { userId = null } = {}) {
+  return searchMaterial(productId, groupQuery(group), { userId });
+}
+
 /** Source blocks for a segment group: the objections and FAQs of one dimension's profiles. */
 export async function segmentGroupSources(productId, dimension) {
   const segments = await prisma.product_segments.findMany({
@@ -101,13 +115,20 @@ export async function segmentGroupSources(productId, dimension) {
  * @param {object} p
  * @param {string} p.productId
  * @param {{ key: string, label: string, focus: string, target: string, urls?: string[], url_prefix?: string, dimension?: string }} p.group
+ *        G-03: with no urls, url_prefix or dimension, the group is written from the product's material
  * @param {string} p.pricingRule
  */
 export async function buildObjectionGroup({ productId, group, pricingRule, userId = null }) {
   const product = await prisma.products.findUniqueOrThrow({ where: { id: productId } });
+  // G-03 (19 Dec 2026): RETIRED, a group with no pages now searches the product's material
+  // const sources = group.dimension
+  //   ? await segmentGroupSources(productId, group.dimension)
+  //   : await websiteGroupSources(productId, group);
   const sources = group.dimension
     ? await segmentGroupSources(productId, group.dimension)
-    : await websiteGroupSources(productId, group);
+    : hasPages(group)
+      ? await websiteGroupSources(productId, group)
+      : await materialGroupSources(productId, group, { userId });
   if (!sources.length) throw new Error(`No source material for group ${group.key}`);
 
   const allSegments = await prisma.product_segments.findMany({

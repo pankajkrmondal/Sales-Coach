@@ -16,3 +16,32 @@
   flex: 1;
   overflow-y: auto;
 }
+
+/* Foot of the menu: the user card and the theme picker side by side */
+.tq .tq-nav-foot { margin-top: auto; display: flex; align-items: center; gap: 8px; }
+.tq .tq-nav-foot .tq-usercard { margin-top: 0; flex: 1; min-width: 0; }
+
+/* The user card is a button that opens the account menu (Learner view, Change password, Log out) */
+.tq .tq-usercard-btn {
+  width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.tq .tq-usercard-btn:hover { border-color: var(--tq-violet); }
+.tq .tq-usercard-btn:focus-visible { outline: 2px solid var(--tq-violet); outline-offset: 2px; }
+.tq .tq-usercard-btn .tq-usercard-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.tq .tq-usercard-btn .tq-usercard-text .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tq .tq-usercard-btn .sb { text-transform: capitalize; }
+
+/* Wide screens: the menu stays in place while the page scrolls; the user card stays at its foot.
+   Small screens keep the menu above the page (tq.css, max-width 800px). */
+@media (min-width: 801px) {
+  .tq .tq-frame { flex-wrap: nowrap; }
+  .tq .tq-nav {
+    flex: 0 0 248px;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+    align-self: flex-start;
+  }
+}

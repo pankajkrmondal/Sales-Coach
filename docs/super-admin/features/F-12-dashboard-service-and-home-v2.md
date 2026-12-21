@@ -1,5 +1,7 @@
 # F-12 · Dashboard service and Home v2
 
+> **Replaced by F-23 (19 Dec 2026).** The Home no longer calls `GET /admin/dashboard`. It uses `GET /admin/overview` instead (`scoring/overview.service.js`). The route and controller are commented out with notes, and `dashboard.service.js` is kept for reference. See [F-23-admin-home.md](F-23-admin-home.md).
+
 **Status:** Done · **Chat date:** 16 Dec 2026 · **Branch:** `feature/F-12-dashboard-service-and-home-v2` · **Commit:** pending merge
 
 ## 1. Goal

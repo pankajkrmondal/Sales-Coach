@@ -5,6 +5,430 @@ Phase 1 covers three roles: Super Admin, Company Admin and User (learner). Every
 
 ---
 
+## 20 Dec 2026 · G-04 Add a buyer out of Beta, with a mood and a short prompt: done (started 19 Dec)
+
+**Why:** Harish's decisions of 19 Dec: "Add a buyer comes out of Beta, with a mood and a short prompt", and the admin's mood replaces the learner's picker (agree with Rohit). G-03 is done. He approved the design ("Go G-04") with answers 1 to 4 as recommended.
+
+**Plan and progress** (step by step in [super-admin/features/G-04-buyer-mood-prompt.md](super-admin/features/G-04-buyer-mood-prompt.md))
+
+| # | Step | Status |
+|---|---|---|
+| 0 | Design and approval | Done |
+| 1 | Log the plan (G-04 doc, FEATURES.md, this entry) | Done |
+| 2 | Backend: short prompt in every call (`adminPromptNote`), `mood` and `prompt` stored in the buyer card and given to the AI at the build, the buyer's mood wins in `startSession` (certification stays Realistic), `publicPersona.mood`, `replacedBuyers` | Done |
+| 3 | Frontend: Add a buyer without Beta, with Mood and Short prompt; Edit buyer "How the buyer plays"; mood in the rows; Build a fresh version keeps both | Done |
+| 4 | Tests | Done |
+| 5 | Close | Done |
+
+**Decisions:** the short prompt is stored with the buyer and used in the build and in every call (it replaces "Note to the AI"); moods are Easy, Realistic and Tough; the buyer's mood wins over the learner's pick, and buyers without one keep the pick; certification stays Realistic.
+
+**What changed**
+- **Backend:**
+  - `buyer.js`: `adminPromptNote()` adds the short prompt at the end of the buyer's system prompt, in every call (`buyerSystemPrompt`). The prompt file `roleplay_buyer` v4 is unchanged.
+  - `persona.service.js`: `storedCardSchema` keeps `mood` and `prompt` (the AI's output schema is unchanged); `buildPersona` takes them, tells the AI (`specText`, now exported) and stores them in the card; a prompt naming a discount amount is refused.
+  - `persona.controller.js` and `routes/index.js`: `POST .../personas` takes `mood` and `prompt` (`note` still accepted for `/admin/classic`); an edit keeps the prompt trimmed and drops it when empty.
+  - `roleplay.service.js` (learner-side backend): `sessionDifficulty()`: in practice the buyer's mood wins over the learner's pick; no mood keeps the pick; certification stays Realistic.
+  - `ai/schemas/persona.js`: `publicPersona` gains `mood`; the prompt is never sent to learners.
+  - `presets.js`: `replacedBuyers` also needs the same mood and prompt.
+- **Frontend:**
+  - Add a buyer: no Beta tag; Mood (Realistic by default, hidden for certification buyers with the reason); "Short prompt" replaces "Note to the AI".
+  - Edit buyer: "How the buyer plays" with the mood ("Not set: learners choose" for buyers built before G-04) and the short prompt.
+  - Buyer rows: "Tough mood" and the like; Build a fresh version sends the mood and the prompt.
+  - Shared texts in `course/shared.js`.
+- Replaced code is commented out with "G-04 (19 Dec 2026) … RETIRED" notes, in the F-21 spec too.
+
+No schema change (`mood` and `prompt` live in `personas.card`). ROHIT-HANDOFF item 7 and ask D (remove the picker, show the buyer's mood); README heads-up entry.
+
+**Tested**
+- Backend unit tests: 237 of 237 (6 new in `buyerMoodPrompt.test.js`; the total includes G-02's).
+- New spec `e2e/G-04-buyer-mood-prompt.spec.js` (project `g04-stubbed`): 11 of 11. With `g02-stubbed`: 15 of 15.
+- All other stubbed projects (without `g02-stubbed`, still being built in the G-02 chat), 3 workers: 185 passed and 8 failed in 22.6 minutes, while the G-02 chat ran Playwright on the same dev server. The 8 (F-05 1, F-22 2, F-17 1, F-19 1, F-21 step 2 1, F-24 2) passed alone with 1 worker: 8 of 8. None is on the buyer screens.
+- Production build (no prototype code in `dist/`) and staging build: pass.
+- Read-only look at MeraWork (local API, E2E Super Admin, every non-GET request blocked; none was tried): 7 buyers, none with a mood; Add a buyer without Beta; the form shows Mood (Realistic) and Short prompt; no console errors.
+- Not run: the AI building a buyer with a mood and a prompt, and a call with it (OpenRouter credit below the $10 floor): G-05.
+
+**Open**
+- MeraWork's buyers have no mood, so its learners keep their pick until the Super Admin sets one (an edit needs approval again).
+- Mood and short prompt on G-03's buyer presets.
+
+**Commit:** not committed.
+
+---
+
+## 19 Dec 2026 · G-02 Default Sales training for every product: done
+
+**Why:** Harish (19 Dec): "Sales training: one product-neutral default for every product now. AI-written Sales training per product comes later." Today only MeraWork has Sales training (a data file found by slug, F-21 step 6), so every other product's learners skip stage 2. Harish approved the design ("G-02 Approved"), with decisions 1 to 5 as recommended.
+
+**Plan and progress** (step by step in [super-admin/features/G-02-default-sales-training.md](super-admin/features/G-02-default-sales-training.md))
+
+| # | Step | Status |
+|---|---|---|
+| 0 | Design and approval | Done |
+| 1 | Log the plan (G-02 doc, FEATURES.md, this entry) | Done |
+| 2 | Backend: the default content (`prisma/data/sales-training/default.js`), the fallback in `salesContent.js` | Done |
+| 3 | Backend: `origin` in `GET /learn/programs/:id/sales` | Done |
+| 4 | Frontend: Default or Own content on the Sales track card; two learner lines name the product's sales team | Done |
+| 5 | Tests | Done |
+| 6 | Close | Done |
+
+**Decisions:** every product without its own file gets it, also products added before G-02 (a fallback; a read-only check found only MeraWork live with learners); MeraWork's Sales basics with product-neutral examples and the product's name; the AI build is unchanged (its Sales track modules stay hidden from learners); the two "MeraWork sales team" lines on learner pages name the product's sales team; no per-product switch.
+
+**What changed**
+- **Backend:**
+  - `prisma/data/sales-training/default.js` (new): `defaultSalesTraining(product)`. MeraWork's five topics, 25 quiz questions, 80% pass mark and Beta previews, with the MeraWork examples (timesheets, payroll, "Asha from MeraWork") made product-neutral and the product's name put in. Same shape and topic ids as `merawork.js`.
+  - `salesContent.js`: `salesContentFor(product)` gives the product's own file by slug, else the default; new `salesOrigin()`. The old function is commented out with a "RETIRED" note.
+  - `salesTraining.service.js`: `GET /learn/programs/:id/sales` gains `origin` (`file` or `default`).
+  - No change needed in `progress.service.js`, `roleplay.service.js`, `certificate.service.js` or `overview.service.js`: they read the content through `salesContentFor`, so every product now has stage 2 and hides its Sales track modules from learners.
+- **Frontend:**
+  - Sales track card (`SalesTrainingSee.jsx`): a Default or Own content pill, with its note.
+  - Learner pages (Rohit's): `SalesHome.jsx` and `SalesMore.jsx` name the product's sales team (`salesTeam()` in `useSales.js`). The old lines are commented out.
+- No schema change, no AI call. ROHIT-HANDOFF item 6; README heads-up entry.
+
+**Tested**
+- Backend unit tests: 237 of 237 (new `defaultSalesTraining.test.js` 5; `salesContent.test.js` 5, with two retired assertions commented out and replaced). They check the shape against MeraWork's, the product's name, no MeraWork words, and that each model reply uses every Try it step.
+- New spec `e2e/G-02-default-sales-training.spec.js` (project `g02-stubbed`): 4 of 4.
+- All stubbed projects except `g04-stubbed` (G-04 was being built in another chat at the same time), 3 workers: 183 passed and 8 failed in 21.3 minutes, while the other chat ran Playwright on the same dev server. The 8 (F-17 3, F-21 2, F-23 1, G-03 2) passed alone, with 1 worker: 8 of 8. None of them touches what G-02 changed.
+- Production build (no prototype code) and staging build: pass. Built to a separate folder, not `dist/`.
+- Read-only live check on the shared database (the real `salesView` and `programView`, as the E2E Super Admin): E2E Test Product gets `origin` `default`, five topics, "What does E2E Test Product do for a team like mine?", no MeraWork text, no quiz answers or model replies, and no Sales track module in Product learning. MeraWork gets `origin` `file`, unchanged.
+
+**Commit:** not committed.
+
+---
+
+## 19 Dec 2026 · G-03 Default customer roles, objection groups and AI buyers: done
+
+**Why:** Harish (19 Dec): "for any company, we give the roleplay datasets; it learns from them and asks the learners that version of the questions." A product added in the new admin has no customer roles, objection groups or buyer presets, so no buyer can be built and learners see no roles. Harish approved the design ("Go ahead with G-03"), with decisions 1 to 6 as recommended.
+
+**Plan and progress** (step by step in [super-admin/features/G-03-default-buyers.md](super-admin/features/G-03-default-buyers.md))
+
+| # | Step | Status |
+|---|---|---|
+| 0 | Design and approval | Done |
+| 1 | Log the plan (G-03 doc, FEATURES.md, this entry) | Done |
+| 2 | Backend: defaults (`productDefaults.js`), third fallback in `productData.js` (origin `default`) | Done |
+| 3 | Backend: customers and objection groups with no page, written from the product's material (new prompt `segment_profile_material` v1) | Done |
+| 4 | Backend: `presets` and `newObjections` in `GET .../personas` | Done |
+| 5 | Frontend: three editors in the AI buyers tab | Done |
+| 6 | Frontend: Build the AI buyers in Review part 4; new objections and Build a fresh version | Done |
+| 7 | Tests | Done |
+| 8 | Close | Done |
+
+**Decisions:** product-neutral copies of MeraWork's lists, with no pages; the defaults are a third fallback (saved, else data file, else default); 8 presets (one practice buyer per role and 3 certification buyers); the build writes profiles and objections, buyers are built from Review; Super Admin only; buyers learn from new datasets through fresh versions the Super Admin approves.
+
+**What changed**
+- **Backend:**
+  - `productDefaults.js` (new): 5 roles, 4 objection groups plus a competitor template (one group per top competitor, up to 3), 8 presets.
+  - `productData.js`: the third fallback; `origin` can be `default`.
+  - `material.service.js` (new) and prompt `segment_profile_material` v1: customers and groups with no page are written from the best passages of the product's material.
+  - `onboarding.service.js`: `runSegments` writes rows without a page (only those without a profile), `runObjections` adds the competitor groups and makes segment groups only for dimensions with pages, `runPersonas` skips presets waiting for a profile.
+  - `presets.js` (new): preset states, readiness, new objections, replaced buyers.
+  - `GET .../personas` gains `presets`, `readiness`, `build`, `newObjections` and `replaces`; `POST .../onboarding/personas` refuses with the reason; `PUT .../settings` takes rows and groups without pages.
+- **Frontend:**
+  - AI buyers tab: "What the AI builds buyers from" with Customers, Objection groups and Buyer presets (`buyers/BuyerSetup.jsx`). Each card is folded shut and shows Default, Changed or From the data file. The Super Admin can Change, Save, Use the default again, Write the profiles, Write the objections and Build the missing buyers.
+  - Review part 4: Build the AI buyers, with the cost, the reason when it cannot run, the running state, failed and waiting presets, and Try again (`buyers/BuildBuyers.jsx`).
+  - Each buyer: "n new objections since this buyer was built" and Build a fresh version; a draft says "Replaces <name>" (`buyers/FreshVersion.jsx`).
+  - Build view: "Built after you approve the customers and objections in the review."
+  - The tab fetches its lists again when the AI finishes. `/admin/classic` labels default lists.
+- Replaced code is commented out with "G-03 (19 Dec 2026) … RETIRED" notes.
+
+No schema change. No learner code change (ROHIT-HANDOFF item 5, information only).
+
+**Tested**
+- Backend unit tests: 224 of 224 (12 new in `defaultBuyers.test.js`).
+- New spec `e2e/G-03-default-buyers.spec.js` (project `g03-stubbed`): 9 of 9; 27 of 27 repeated 3 times with 3 workers. With 6 workers, one repeat stalled on a stubbed POST.
+- All stubbed projects with 3 workers: 182 of 182.
+- Production build (no prototype chunk) and staging build: pass.
+- Not run: the AI itself (profiles, objections and buyers from a new product's material). OpenRouter credit is below the $10 floor: G-05.
+
+**Open**
+- Playwright's global sign-in against the live API failed in this session ("No token found"); stubbed runs used `E2E_STUBBED=1`.
+
+**Commit:** not committed.
+
+---
+
+## 19 Dec 2026 · F-25 AI buyers and objections in their own tab: done
+
+**Why:** Harish asked where a product's objections and AI buyers are once it is opened. They were only at the bottom of Edit course, folded shut, and in Review parts 2 and 4. He wants one place to see everything in them and edit it, and chose its own tab in the track strip. It is also where he adds MeraWork's CEO practice buyer (F-21).
+
+**Plan and progress** (step by step in [super-admin/features/F-25-ai-buyers-tab.md](super-admin/features/F-25-ai-buyers-tab.md))
+
+| # | Step | Status |
+|---|---|---|
+| 0 | Log the plan (F-25 doc, FEATURES.md, this entry) | Done |
+| 1 | `defaultShown` on both lists, `initialRole` on Add a buyer, objection search and category filter | Done |
+| 2 | `BuyersView.jsx` (`?view=buyers`) with Practise by role | Done |
+| 3 | "AI buyers" tab in the track strip; route, crumb, sub text | Done (f25-stubbed 10 of 10) |
+| 4 | Tests, builds, close | Done |
+
+No backend change, no schema change, no learner change. G-04 (Add a buyer out of Beta) will build on the same Add a buyer form.
+
+**Tested**
+- New `e2e/F-25-ai-buyers-tab.spec.js` (`f25-stubbed`): 10 of 10. All stubbed projects: 167 of 167.
+- Backend unit 212 of 212 (unchanged by F-25). `npm run build` (no prototype chunk) and `npm run build:staging`: pass.
+- Read-only look at MeraWork on the local dev server (E2E Super Admin, nothing clicked): 4 roles learners can practise with, CEO with no practice buyer, 7 approved buyers, 211 objections all waiting for approval.
+
+**Open**
+- MeraWork's CEO buyer: Add a buyer needs at least 3 approved objections, and none of MeraWork's 211 are approved. Approve some (CEO-relevant) on the AI buyers tab first.
+
+**Commit:** not committed.
+
+---
+
+## 19 Dec 2026 · G-01 close: people in Internal get their course
+
+**What changed** (details in [super-admin/features/G-01-people-get-their-course.md](super-admin/features/G-01-people-get-their-course.md))
+- **Backend:** `GET /admin/access-options` gives each course `live` (its product is published) and its product's name, through the pure `courseOption` in `users.service.js`. The old select is commented out with a note. No other backend change: create and edit already saved courses.
+- **Invite people:**
+  - It starts with your own company (Internal for the Super Admin).
+  - A new Courses field shows tick boxes, with "not live yet" on courses whose product is not live. When there is one course, it is ticked for you.
+  - Changing the company clears the ticks.
+- **People:**
+  - Edit on each row you may manage: name, role, courses, teams, and products for a Product Manager (Beta). On your own row, only the name.
+  - The Course column lists every course.
+  - The lists reload in place after an invite, an edit or a new team.
+- **Shared parts:** new `admin2/peopleOptions.jsx` and `admin2/PersonDialog.jsx`.
+- **Fixed:**
+  - The page reloaded 2 seconds after an invitation, which closed the one-time password panel.
+  - Invite passed `loading` to the tq `Button`, which has no such prop (React warning). It now shows "Sending…".
+
+**Tested**
+- Backend unit tests: 212 of 212 (3 new in `peopleCourses.test.js`).
+- New stubbed spec `e2e/G-01-people-courses.spec.js` (project `g01-stubbed`): 6 of 6.
+- Every stubbed suite with 3 workers: 151 passed, 12 failed under load (14.5 minutes). The 12 passed alone with 1 worker: 15 of 15. None is on People or Invite except F-22's `/admin/users` redirect, which passed alone.
+- Production build (no prototype code) and staging build pass.
+- Not run: F-07's People spec, which needs the live API. A real invite in Internal is part of G-05.
+
+**Plan update:** another chat closed F-21 (steps 5 to 8) on 19 Dec:
+- F-21 step 5 leaves this plan.
+- G-02 is now only the default content; the slug match, the read-only card and "Sales calls" are done.
+- G-03 no longer includes "buyers only from the admin".
+
+**Open:** `TeamDialog.jsx` has the same `loading` prop problem; it was not touched.
+
+**Commit:** not committed.
+
+---
+
+## 19 Dec 2026 · Plan to close the Super Admin path (G-01 to G-05); G-01 started
+
+**Why:** Harish asked what is pending, apart from F-24, to meet the product concept (`AI Sales Coach Product Concept.docx`), with the focus on the Super Admin only:
+- add users to the default company, Internal;
+- add a product and have the AI generate the course;
+- Sales training, by default in this phase;
+- AI role play, by default in this phase.
+
+**What the code review found** (new admin, old admin at `/admin/classic`, backend)
+- **Users:** Invite sends no course, and nobody can be edited in the new admin. The old `UserAdmin.jsx` and the backend already handle courses (`programIds`). Go live enrols only the learners who exist at that moment, so anyone invited later cannot learn the course.
+- **AI course build:** built, but never run end to end on a live system. OpenRouter credit ($5.21 on 17 Dec) is below the $10 floor, and the email secret expired.
+- **Sales training:** only MeraWork has it (a data file matched by name). A new product has no Sales training stage.
+- **Role play:** a new product gets no objection groups, no buyer presets and no customer roles. Those come only from MeraWork's data files, and customer role profiles are written only from website segment pages. Buyers then cannot be built, and learners see no roles. The editors for groups and presets, and "Build buyers", exist only in the old admin.
+- **F-21 step 7** (learners cannot build buyers) is already in `roleplay.service.js`, uncommitted, while its doc says "Not started".
+
+**Decisions (Harish, 19 Dec)**
+- Sales training: one product-neutral default for every product now. AI-written Sales training per product comes later.
+- Role play: MeraWork's existing objection groups and buyer presets become the default for every product. Only the admin changes them, never the learner. "Add a buyer" comes out of Beta, with a mood and a short prompt.
+- Port what the old admin already does to the new admin; build only what neither has.
+
+**Plan** (rows in [super-admin/FEATURES.md](super-admin/FEATURES.md))
+
+| # | Feature | Status |
+|---|---|---|
+| G-01 | People get their course: Invite with Courses, Edit a person | In progress |
+| G-02 | Default Sales training for every product, found by slug | Open |
+| G-03 | Default customer roles, objection groups and AI buyers; editors and "Build buyers" in the new admin | Open |
+| G-04 | Add a buyer out of Beta, with mood and prompt | Open |
+| F-21 step 5 | Certificates card, then close F-21 | Open |
+| G-05 | Live run in Internal, end to end | Open: needs AI credit and the email secret |
+
+**Agree with Rohit:** buyers from the admin only; Sales training by slug and by default; the admin's mood replacing the learner's picker; Sales track modules hidden for every product.
+
+**G-01 plan** (step by step in [super-admin/features/G-01-people-get-their-course.md](super-admin/features/G-01-people-get-their-course.md))
+- `GET /admin/access-options` marks each course `live`.
+- Invite starts with your own company and gets a Courses field.
+- People rows get Edit (name, role, courses, teams).
+- The page no longer reloads after an invitation. The reload closed the one-time password after 2 seconds.
+
+No schema change. No learner-visible change.
+
+**Commit:** not committed.
+
+---
+
+## 19 Dec 2026 · F-23 close: Super Admin Home is done
+
+**What changed**
+- `backend/src/services/scoring/overview.service.js` (`GET /admin/overview`):
+  - "Ready to go live" items;
+  - a chosen company also covers the products it owns;
+  - AI cost per active learner (Super Admin only);
+  - learners per product;
+  - the IST month;
+  - a 60 s cache per user and company.
+- `GET /admin/dashboard` is retired. The route and controller are commented out with notes; `dashboard.service.js` is kept with a RETIRED header.
+- `frontend/src/pages/admin2/AdminHome.jsx` is rewritten to the V2AdminHome board on `/admin/overview`:
+  - a company filter that works on every card;
+  - actions per product, oldest first, linking to the right view;
+  - six stages with the split bar and this week's figures;
+  - real help reasons with a stage pill;
+  - AI cost per learner and "See AI usage";
+  - the products table with the step and learners;
+  - an error and Try again for each card.
+- Also fixed: the old Home read the products' companies from the wrong field, so a Company Admin's products table was always empty.
+- `tq/data.js`: stage labels for Sales training, Practise and Certification.
+- New spec `e2e/F-23-admin-home.spec.js`, project `f23-stubbed`. The F-12 spec is kept with a retired note. F-09 spec: "Status" → "Step".
+
+**Tested**
+- Backend unit tests: 203 of 203.
+- f23-stubbed: 5 of 5.
+- Regression (f04-f05, f22, f21): the 9 failures under heavy parallel load passed 11 of 11 when run again with 2 workers.
+- Production and staging builds pass.
+- Live check on staging (read only, E2E Super Admin, the API already running): All companies and E2E Test Co are correct, with the same numbers as the classic dashboard. `/admin/dashboard` answers 404. No console errors.
+
+**Open**
+- The first overview load is 3.5–4.9 s (cached afterwards).
+- Fill in "Told" in the README heads-up entry.
+
+**Commit:** not committed.
+
+---
+
+## 19 Dec 2026 · F-23 started: Super Admin Home on the prototype board
+
+**Why:** Harish asked for the Super Admin dashboard changes (18 Dec). Against the prototype board, the new Home had these gaps:
+- The company filter never reached the API, so "All companies" showed only the Super Admin's own company.
+- "Needs your action" had 3 summary rows, not items per product.
+- Only 4 learner stages, and no weekly figures.
+- "Who may need help" flagged every learner without a certificate.
+- No AI cost per learner.
+- The products table showed only Live or Draft.
+
+**Decisions (Harish, 18 Dec)**
+- The Home uses the existing `GET /admin/overview` (`scoring/overview.service.js`), which already has the right scope, the six stages from the learner rule, actions per product and real help reasons.
+- F-12's `GET /admin/dashboard` is retired: commented out with notes, not deleted.
+
+**Plan and progress** (step by step in [super-admin/features/F-23-admin-home.md](super-admin/features/F-23-admin-home.md))
+
+| # | Step | Status |
+|---|---|---|
+| 0 | Log the plan (F-23 doc, FEATURES.md, this entry, note in F-12) | Done |
+| 1 | Extend `adminOverview`: Go live items, owned products of a chosen company, AI cost per active learner, learners per product, 60 s cache | Done (unit: adminOverview 6 of 6) |
+| 2 | Retire `/admin/dashboard` (commented out, with notes) | Done |
+| 3 | Rewrite Home to the board's layout | Done (production build passes) |
+| 4 | Unit tests and stubbed Playwright spec (`f23-stubbed`) | Done (unit 203 of 203; f23-stubbed 5 of 5) |
+| 5 | Builds, live check against staging, docs | Done |
+
+No schema change, and no learner-visible change.
+
+**Commit:** not committed.
+
+---
+
+## 19 Dec 2026 · F-24 delete a draft product: done
+
+**Why:** Harish asked for a Delete button on the products page (18 Dec). Nothing can delete a product today. He chose:
+- **drafts only:** not live, and no learner enrolled or certified;
+- **both places:** each row of the Products list, and Edit product.
+
+The Super Admin types the product's name to confirm.
+
+**Plan and progress** (step by step in [super-admin/features/F-24-delete-draft-product.md](super-admin/features/F-24-delete-draft-product.md))
+
+| # | Step | Status |
+|---|---|---|
+| 0 | Log the plan (F-24 doc, FEATURES.md, this entry; first numbered F-23, renumbered because the Home work took F-23 at the same time) | Done |
+| 1 | Backend: `DELETE /admin/products/:productId` (Super Admin; refuses live products, products with learners, and products the AI is working on), `canDelete` in the list, unit tests | Done (`deleteProduct.test.js` 9 of 9) |
+| 2 | Frontend: Delete on the list rows and on Edit product, with a dialog where the name is typed | Done (`DeleteProductDialog.jsx`, `Products.jsx`, `AddedView.jsx`, red buttons in `tq.css`) |
+| 3 | Tests: stubbed spec, live run on a throw-away product in E2E Test Co, builds | Done (see Tested) |
+| 4 | Close: docs, README heads-up log | Done |
+
+No schema change. The AI cost log and the activity log are kept.
+
+**Tested**
+- Backend `npm run test:unit`: 203 of 203 (`deleteProduct.test.js` 9 of 9).
+- Stubbed `e2e/F-24-delete-product.spec.js` (`f24-stubbed`): 7 of 7. All stubbed projects together: 149 of 149.
+- Live `e2e/F-24-delete-product-live.spec.js` (`f24-live`, E2E Test Co, F-19 throw-away product): 5 of 5. The new read-only `backend/scripts/e2e-f24-check.mjs` found no row of the product left and the other E2E Test Co products unchanged.
+- `npm run build` (no prototype chunk in `dist/`) and `npm run build:staging`: pass.
+- Not run: F-01, F-02 and `f19-live` (live; unchanged by this work).
+
+F-21 was paused at step 5 for this work; it can resume.
+
+**Commit:** not committed.
+
+---
+
+## 19 Dec 2026 · F-22 routing fixes (Super Admin and learner first): done
+
+**Why:** Harish confirmed four routing problems (18 Dec): the new admin shell had no Log out or way to the learner side; a deep link lost its page at sign-in; old admin URLs showed "Permission denied"; "Preview as a learner" opened the course viewed last. During the work he also asked for a fixed side menu and the theme settings; the theme picker was then hidden (below).
+
+**What changed** (details in [super-admin/features/F-22-routing.md](super-admin/features/F-22-routing.md); no backend change)
+- **Sign-in keeps the page.** `RequireAuth` passes `state.from` to `/login` and `/change-password`; an expired session goes to `/login?next=<page>`. `safeNext()` (`constants/roles.js`) accepts only paths inside the app.
+- **Admin shell.** The user card opens Learner view (Super Admin), Change password and Log out. On screens wider than 800 px the side menu stays in place while the page scrolls.
+- **Admin routes.** Old addresses redirect (`users`, `teams`, `activity`, `home`; `signups` and `ai-cost` to the classic screens). Unknown addresses show "This page is not here". Companies is Super Admin only.
+- **Go live.** "Preview as a learner" opens the product's course.
+- **Classic admin.** Links stay under `/admin/classic` (`useAdminPath()` in `pages/admin/base.js`).
+
+**Decisions (Harish, 18 Dec)**
+- Only Companies is refused to a Company Admin. The plan also guarded Products, product pages and Tracks, but F-05, F-17 and F-19 give a Company Admin their own company's product pages.
+- No theme picker in the admin. The existing `ThemeToggle` (8 Dec) was tried, then hidden: the TrainIQ admin screens (`tq.css`) do not follow the theme, so it changed nothing there. The learner menu keeps its working Theme item.
+
+**Tested**
+- New stubbed spec `e2e/F-22-routing.spec.js` (project `f22-stubbed`): 21 of 21. F-15's go-live test also checks the preview link.
+- All stubbed suites: 122 of 122. The full run gave 111 and 11 failures while another session's Playwright run shared `test-results` and the dev server (missing trace files, timeouts). The 11 passed alone, one worker, own output folder.
+- `npm run build` (no prototype code in `dist/`) and `npm run build:staging`: pass.
+- Not run: F-01 and F-02 (live API). The global setup could not sign in learner1 once during the parallel run; stubbed runs use `E2E_STUBBED=1`.
+
+**Commit:** not committed.
+
+---
+
+## 19 Dec 2026 · F-21 everything a learner sees, set from the product page: done (started 18 Dec)
+
+**Why:** Harish asked for a review of the product page against the requirements: can the Super Admin set everything a learner learns and sees? Not yet. The review is in [super-admin/features/F-21-learner-coverage.md](super-admin/features/F-21-learner-coverage.md), section 3. In short:
+- **Covered:** Learn, the quiz questions, the certification rules and who learns it.
+- **Not settable in the new Super Admin:**
+  - the Sales training stage: a data file matched by the product's name, so renaming the product removes it;
+  - the product facts the AI uses;
+  - the buyer roles, and adding a buyer;
+  - the Practise and certificate switches;
+  - the certificates list;
+  - the quiz pass mark: locked at 80 until Rohit agrees.
+- Learners can also have an AI buyer built for them that nobody approved.
+
+**Decisions (Harish, 18 Dec)**
+- Fix the admin-only gaps now.
+- Buyers belong to the Super Admin. Learners cannot create or choose a new buyer role. "Add a buyer" is Beta. In December, learners practise only with existing approved buyers.
+- Sales training: made safe now (found by slug, read-only view); an editor comes later with Tracks.
+
+**Plan and progress** (step by step in the F-21 doc)
+
+| # | Step | Status |
+|---|---|---|
+| 0 | Log the plan (F-21 doc, FEATURES.md, this entry) | Done |
+| 1 | Product facts on Add and Edit product | Done (stubbed F-21 5 of 5; F-04 + F-05 34 of 34) |
+| 2 | Customers (buyer roles) in Review part 2 | Done (stubbed F-21 10 of 10; F-19 41 of 41, see the F-21 doc) |
+| 3 | Add a buyer (Beta) in Edit course | Done (stubbed F-21 17 of 17; F-19 41 of 41) |
+| 4 | Practise and certificate switches on Go live | Done: part of the certification rules, saved with them (changed from the plan, see the F-21 doc); backend `goLive.test.js` 8 of 8, stubbed F-21 + F-15 26 of 26 |
+| 5 | Certificates card in Keep up to date | Done (stubbed F-21 step 5 5 of 5; F-16 7 of 7) |
+| 6 | Sales training by slug, read-only card, "Sales calls" label | Done (unit 206 of 206; stubbed F-21 step 6 3 of 3; F-17 6 of 6). Learner-side files changed: `salesContent.js`, `progress.service.js`, `salesTraining.service.js` (no visible change; tell Rohit) |
+| 7 | Buyers only from the admin (learner-side backend; tell Rohit) | Done (unit 209 of 209; live 403 checked). MeraWork: the CEO card leaves Practise by role until a CEO practice buyer is approved |
+| 8 | Close: tests, builds, docs, heads-up log | Done |
+
+**Tested**
+- Backend `npm run test:unit`: 209 of 209.
+- All stubbed Playwright projects: 157 of 157 (F-21 spec 28 tests).
+- `npm run build` (no prototype chunk in `dist/`) and `npm run build:staging`: pass.
+- Live API check as the E2E learner: building a buyer answers 403. Read-only MeraWork checks before steps 6 and 7.
+- Not run: the live projects (F-01, F-02, `f19-live`, `f24-live`) and a manual browser run-through.
+
+**Open**
+- Tell Rohit: Sales training by slug, buyers only from the admin (learner-side backend; no learner page change). Collected with the F-19 and F-22 items in [super-admin/ROHIT-HANDOFF.md](super-admin/ROHIT-HANDOFF.md); Harish sends them in one go.
+- MeraWork's CEO card is gone from Practise by role until a CEO practice buyer is approved. Decided (Harish, 19 Dec): CEO stays in AI roleplay; he adds a new CEO practice buyer with Add a buyer (Beta) and approves it. No code change.
+
+**Commit:** not committed.
+
+---
+
 ## 18 Dec 2026 · F-19 step 7, close: F-19 is done
 
 **Why:** last step of the approved F-19 plan.

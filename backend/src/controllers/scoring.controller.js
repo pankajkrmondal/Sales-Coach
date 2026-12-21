@@ -79,7 +79,8 @@ export const learner = catchAsync(async (req, res) => {
 export const listCertificates = catchAsync(async (req, res) => {
   const certs = await prisma.certificates.findMany({
     where: { program: { product_id: req.params.productId, ...productOrgWhere(req.user) } },
-    include: { user: { select: { name: true, email: true } } },
+    // F-21 step 5: the learner's company too, for the Certificates card in Keep up to date (additive)
+    include: { user: { select: { name: true, email: true, organization: { select: { name: true } } } } },
     orderBy: { issued_at: 'desc' },
     take: 500,
   });

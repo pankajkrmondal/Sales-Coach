@@ -7,7 +7,7 @@ import { IconTile } from '../../../components/ui.jsx';
 import StageLocked from '../../../components/StageLocked.jsx';
 import { useRememberProgram } from '../../../context/ProgramContext.jsx';
 import { errorMessage } from '../../../services/api.js';
-import { STEPS, salesPath, stageLabel, useSales } from './useSales.js';
+import { STEPS, salesPath, salesTeam, stageLabel, useSales } from './useSales.js';
 import '../../../tq/fonts.js';
 import '../../../tq/tq.css';
 import Icon from '../../../tq/icons.jsx';
@@ -154,13 +154,15 @@ function Topics({ programId, data, state, short }) {
 }
 
 /** Calling and Emails, Beta: previews that are never needed for Practise. */
-function BetaCards({ programId, beta }) {
+function BetaCards({ programId, beta, product }) {
   if (!beta?.length) return null;
   return (
     <section aria-labelledby="more-h" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
         <h2 id="more-h" className="tq-sec">More ways to sell</h2>
-        <p className="tq-sub">Early previews. The final list comes from the MeraWork sales team.</p>
+        {/* G-02 (19 Dec 2026): every product has Sales training, so the line names its own sales team. RETIRED: */}
+        {/* <p className="tq-sub">Early previews. The final list comes from the MeraWork sales team.</p> */}
+        <p className="tq-sub">Early previews. The final list comes from {salesTeam(product)}.</p>
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20 }}>
         {beta.map((c) => (
@@ -231,7 +233,7 @@ export default function SalesHome() {
             </ul>
           </section>
         </div>
-        <BetaCards programId={programId} beta={data.beta} />
+        <BetaCards programId={programId} beta={data.beta} product={view?.program?.product?.name} />
       </div>
     );
   }
@@ -272,7 +274,7 @@ export default function SalesHome() {
           </ol>
         </section>
       </div>
-      <BetaCards programId={programId} beta={data.beta} />
+      <BetaCards programId={programId} beta={data.beta} product={view?.program?.product?.name} />
     </div>
   );
 }

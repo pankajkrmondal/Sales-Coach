@@ -12,6 +12,11 @@ import ObjectionEditor from './course/ObjectionEditor.jsx';
 import BuyerEditor from './course/BuyerEditor.jsx';
 import { canApproveQuestions } from './course/shared.js';
 import useEditing from './course/useEditing.js';
+import ReviewCustomers, { canApproveCustomer } from './ReviewCustomers.jsx';
+import { useAuth } from '../../../context/AuthContext.jsx';
+import { buyersPoll } from './course/queries.js';
+import BuildBuyers from './buyers/BuildBuyers.jsx';
+import FreshVersion, { replacesText } from './buyers/FreshVersion.jsx';
 
 const STATUS = {
   published: ['good', 'Approved'],
@@ -21,6 +26,7 @@ const STATUS = {
 };
 
 const apiMessage = (err, fallback) => err?.response?.data?.message || err?.message || fallback;
+const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 function moduleStatusKey(m) {
   if (!m) return 'draft';
@@ -47,6 +53,7 @@ function EditLink({ label, onClick, children = 'Edit' }) {
 export default function ReviewView({ product, refetch, goTo }) {
   const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
+  const { user } = useAuth();
   const productId = product?.id;
   const [moduleN, setModuleN] = useState(null);
   const [part, setPart] = useState('modules');
@@ -83,6 +90,17 @@ export default function ReviewView({ product, refetch, goTo }) {
     queryFn: async () => {
       const res = await api.get(`/admin/products/${productId}/personas`);
       return res.data || { personas: [] };
+    },
+    enabled: !!productId,
+    refetchInterval: buyersPoll, // G-03: follow Build the AI buyers while it runs
+  });
+
+  // F-21: the customer profiles (segments). The same key as /admin/classic ContentReview.jsx, with the same data.
+  const { data: customersData } = useQuery({
+    queryKey: ['segments', productId],
+    queryFn: async () => {
+      const res = await api.get(`/admin/products/${productId}/segments`);
+      return res.data?.segments || [];
     },
     enabled: !!productId,
   });
@@ -134,18 +152,37 @@ export default function ReviewView({ product, refetch, goTo }) {
     onError: (err) => message.error(apiMessage(err, 'Could not remove the question.')),
   });
 
-  // Mutation for approving objections
+  /** Approved customers are the choices of "Add a buyer" too (persona.controller.js listPersonas options). */
+  const refreshCustomers = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['segments', productId] }),
+      queryClient.invalidateQueries({ queryKey: ['buyers', productId] }),
+    ]);
+
+  // The part's one button: the objections, and since F-21 the customers waiting, as its name says.
+  // Customers one at a time, in order; a refusal stops there and the list shows what was approved.
   const approveObjectionsMutation = useMutation({
-    mutationFn: async (ids) => {
-      if (!ids.length) return;
-      await api.post('/admin/objections/review', { ids, decision: 'approved' });
+    mutationFn: async ({ objectionIds, customerIds }) => {
+      if (objectionIds.length) await api.post('/admin/objections/review', { ids: objectionIds, decision: 'approved' });
+      for (const id of customerIds) await api.post(`/admin/segments/${id}/approve`);
     },
-    onSuccess: () => {
-      message.success('Customers and objections approved.');
+    onSuccess: (_, { objectionIds }) => message.success(objectionIds.length ? 'Customers and objections approved.' : 'Customers approved.'),
+    onError: (err) => message.error(apiMessage(err, 'Could not approve customers and objections.')),
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['objections', productId] });
+      refreshCustomers();
       refetch?.();
     },
-    onError: (err) => message.error(apiMessage(err, 'Could not approve objections.')),
+  });
+
+  // F-21: one customer profile
+  const approveCustomerMutation = useMutation({
+    mutationFn: async (customer) => {
+      await api.post(`/admin/segments/${customer.id}/approve`);
+    },
+    onSuccess: (_, customer) => message.success(`${customer.name} approved.`),
+    onError: (err) => message.error(apiMessage(err, 'Could not approve the customer.')),
+    onSettled: () => refreshCustomers(),
   });
 
   // Mutation for approving buyers
@@ -198,6 +235,28 @@ export default function ReviewView({ product, refetch, goTo }) {
   const buyers = (buyersData?.personas || []).filter((b) => b.status !== 'auto' && b.status !== 'retired');
   const pendingBuyers = buyers.filter((b) => b.status !== 'approved');
   const buyersApproved = buyers.length > 0 && pendingBuyers.length === 0;
+  // G-03: the Super Admin builds the buyers here (BuildBuyers.jsx), as Add a buyer (F-21 decision 2)
+  const canBuildBuyers = user?.role === 'super_admin' && !readOnly;
+  const buyersPill = buyersApproved ? ['good', 'Approved'] : buyers.length ? ['info', 'Ready to approve'] : ['new', 'Not built yet'];
+  /** A fresh version arrives as a draft and opens in the buyer editor, to check and approve. */
+  const onFreshBuilt = async (persona, costUsd) => {
+    const cost = Number(costUsd);
+    const used = Number.isFinite(cost) && cost > 0 ? ` It used $${cost.toFixed(2)} of AI credit.` : '';
+    await onSaved(persona, `${persona.name} is built as a draft.${used} Check the buyer, then approve them.`, { keepOpen: true });
+    open({ type: 'buyer', id: persona.id });
+  };
+
+  // F-21: customers do not count in the part's "done" rule: a product may have none, or one the AI has not written.
+  // Only an editor approves them: an assigned company's admin reads the owner's content.
+  const customers = customersData || [];
+  const customersToApprove = product?.canEdit ? customers.filter(canApproveCustomer) : [];
+  const waitingNote = customersToApprove.length ? ` · ${count(customersToApprove.length, 'customer')} to approve` : '';
+  const approveAllNote = `Approves ${[
+    pendingObjections.length && count(pendingObjections.length, 'objection'),
+    customersToApprove.length && count(customersToApprove.length, 'customer'),
+  ]
+    .filter(Boolean)
+    .join(' and ')}.`;
 
   const firstPart = toReview.length ? 'modules' : !objectionsApproved ? 'objections' : !buyersApproved ? 'buyers' : 'modules';
   const currentPart = part || firstPart;
@@ -248,7 +307,7 @@ export default function ReviewView({ product, refetch, goTo }) {
       key: 'objections',
       title: '2. Customers and objections',
       pill: objectionsApproved ? ['good', 'Approved'] : ['warn', 'Needs your review'],
-      note: `${objections.length} objections with answers`,
+      note: `${objections.length} objections with answers${waitingNote}`,
     },
     {
       key: 'modules',
@@ -259,8 +318,10 @@ export default function ReviewView({ product, refetch, goTo }) {
     {
       key: 'buyers',
       title: '4. AI buyers',
-      pill: buyersApproved ? ['good', 'Approved'] : ['info', 'Ready to approve'],
-      note: `${buyers.length} buyers · try each in a test call`,
+      // RETIRED (G-03, 19 Dec 2026): pill: buyersApproved ? ['good', 'Approved'] : ['info', 'Ready to approve'],
+      // RETIRED (G-03, 19 Dec 2026): note: `${buyers.length} buyers · try each in a test call`,
+      pill: buyersPill,
+      note: buyers.length ? `${buyers.length} buyers · try each in a test call` : 'Not built yet',
     },
   ];
 
@@ -472,37 +533,64 @@ export default function ReviewView({ product, refetch, goTo }) {
                 </Pill>
               </div>
               <p className="tq-sub">
+                {customers.length > 0 && `${count(customers.length, 'customer profile')} and `}
                 {objections.length} common objections, each with a suggested answer, drafted from the website and documents.
               </p>
-              <div>
-                {objections.map((obj) => (
-                  <div key={obj.id} className="tq-rowline" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 2 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
-                      <span style={{ fontWeight: 600 }}>{obj.objection}</span>
-                      {!readOnly && !isEditing('objection', obj.id) && (
-                        <EditLink label={`Edit objection: ${obj.objection}`} onClick={() => open({ type: 'objection', id: obj.id })} />
+              {customers.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <h3 className="tq-h3 w6">Customers ({customers.length})</h3>
+                  <p className="tq-help">
+                    Approved customers are what AI buyers are written from, and each approved role is a card on the learners&apos; Practise page.
+                  </p>
+                  <ReviewCustomers
+                    customers={customers}
+                    canApprove={!!product?.canEdit}
+                    onApprove={(c) => approveCustomerMutation.mutate(c)}
+                    approvingId={approveCustomerMutation.isPending ? approveCustomerMutation.variables?.id : null}
+                    busy={approveCustomerMutation.isPending || approveObjectionsMutation.isPending}
+                  />
+                </div>
+              )}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {customers.length > 0 && <h3 className="tq-h3 w6">Objections ({objections.length})</h3>}
+                <div>
+                  {objections.map((obj) => (
+                    <div key={obj.id} className="tq-rowline" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 2 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+                        <span style={{ fontWeight: 600 }}>{obj.objection}</span>
+                        {!readOnly && !isEditing('objection', obj.id) && (
+                          <EditLink label={`Edit objection: ${obj.objection}`} onClick={() => open({ type: 'objection', id: obj.id })} />
+                        )}
+                      </div>
+                      <span className="tq-li-detail" style={{ color: '#222222' }}>
+                        {obj.response}
+                      </span>
+                      {isEditing('objection', obj.id) && (
+                        <div style={{ marginTop: 8 }}>
+                          <ObjectionEditor item={obj} onSaved={onSaved} onCancel={close} onDirty={setDirty} />
+                        </div>
                       )}
                     </div>
-                    <span className="tq-li-detail" style={{ color: '#222222' }}>
-                      {obj.response}
-                    </span>
-                    {isEditing('objection', obj.id) && (
-                      <div style={{ marginTop: 8 }}>
-                        <ObjectionEditor item={obj} onSaved={onSaved} onCancel={close} onDirty={setDirty} />
-                      </div>
-                    )}
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
-              {!objectionsApproved && pendingObjections.length > 0 && (
-                <div>
-                  <Button
-                    kind="primary"
-                    onClick={() => approveObjectionsMutation.mutate(pendingObjections.map((o) => o.id))}
-                    disabled={approveObjectionsMutation.isPending}
-                  >
-                    Approve customers and objections
-                  </Button>
+              {(pendingObjections.length > 0 || customersToApprove.length > 0) && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div>
+                    <Button
+                      kind="primary"
+                      onClick={() =>
+                        approveObjectionsMutation.mutate({
+                          objectionIds: pendingObjections.map((o) => o.id),
+                          customerIds: customersToApprove.map((c) => c.id),
+                        })
+                      }
+                      disabled={approveObjectionsMutation.isPending || approveCustomerMutation.isPending}
+                    >
+                      {pendingObjections.length ? 'Approve customers and objections' : 'Approve the customers'}
+                    </Button>
+                  </div>
+                  <p className="tq-help">{approveAllNote}</p>
                 </div>
               )}
             </>
@@ -512,9 +600,8 @@ export default function ReviewView({ product, refetch, goTo }) {
             <>
               <div className="tq-titlerow">
                 <h2 className="tq-h2 lg">AI buyers</h2>
-                <Pill tone={buyersApproved ? 'good' : 'info'}>
-                  {buyersApproved ? 'Approved' : 'Ready to approve'}
-                </Pill>
+                {/* RETIRED (G-03, 19 Dec 2026): tone and text were Approved or Ready to approve; now also Not built yet */}
+                <Pill tone={buyersPill[0]}>{buyersPill[1]}</Pill>
               </div>
               <p className="tq-sub">Built from the approved objections. Learners practise with them, and one is the certification buyer.</p>
               <ul className="tq-list">
@@ -528,6 +615,7 @@ export default function ReviewView({ product, refetch, goTo }) {
                             {b.name}{b.role ? `, ${b.role}` : ''}
                           </span>
                           <span className="tq-li-detail">{b.card?.bio || b.card?.summary || (b.is_certification ? 'Certification buyer' : 'Practice buyer')}</span>
+                          {replacesText(b) && <span className="tq-li-detail">{replacesText(b)}</span>}
                         </span>
                       </span>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 16, flex: 'none' }}>
@@ -537,10 +625,14 @@ export default function ReviewView({ product, refetch, goTo }) {
                         </Pill>
                       </span>
                     </div>
+                    {!isEditing('buyer', b.id) && (
+                      <FreshVersion productId={productId} persona={b} personas={buyers} options={buyersData?.options} canBuild={canBuildBuyers} onBuilt={onFreshBuilt} />
+                    )}
                     {isEditing('buyer', b.id) && <BuyerEditor persona={b} onSaved={onSaved} onCancel={close} onDirty={setDirty} />}
                   </li>
                 ))}
               </ul>
+              <BuildBuyers productId={productId} data={buyersData} canBuild={canBuildBuyers} />
               {!buyersApproved && pendingBuyers.length > 0 && (
                 <div>
                   <Button kind="primary" onClick={() => approveBuyersMutation.mutate(pendingBuyers.map((b) => b.id))} disabled={approveBuyersMutation.isPending}>

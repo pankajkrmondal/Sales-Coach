@@ -5,7 +5,9 @@ import { App } from 'antd';
 import api from '../../../services/api.js';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import Icon from '../../../tq/icons.jsx';
-import { ArrowLink, BetaTag, Card, CardHead, IconTile, Pill, TBox } from '../../../tq/ui.jsx';
+import { ArrowLink, BetaTag, Band, Card, CardHead, IconTile, Pill, TBox } from '../../../tq/ui.jsx';
+import SalesTrainingSee, { useSalesTraining } from './SalesTrainingSee.jsx';
+import { buyersQuery, objectionsQuery } from './course/queries.js';
 
 /**
  * F-17 tracks pilot. Every product has Product knowledge and Sales.
@@ -35,9 +37,22 @@ export function useTracks(programId) {
 /** Icon and colour of each track, as on the prototype (prototype/selectors.js TRACK_LOOK). */
 const TRACK_LOOK = { product: { icon: 'products', tone: 'learn' }, sales: { icon: 'target', tone: 'cert' } };
 
-/** The two tracks, one link each, under the step tracker. */
-export function TrackStrip({ programId, current }) {
+/** F-25: "5 buyers · 4 approved · 96 objections" for the AI buyers tab. Learner-built (auto) and retired buyers, and rejected objections, are not counted. */
+export function buyersSummary(buyers, objections) {
+  if (!buyers || !objections) return 'Loading…';
+  const list = (buyers.personas || []).filter((p) => !['auto', 'retired'].includes(p.status));
+  const approved = list.filter((p) => p.status === 'approved').length;
+  const objs = (objections.objections || []).filter((o) => o.status !== 'rejected').length;
+  if (!list.length && !objs) return 'None yet';
+  const n = (k, one) => `${k} ${one}${k === 1 ? '' : 's'}`;
+  return [n(list.length, 'buyer'), list.length && approved < list.length ? `${approved} approved` : null, n(objs, 'objection')].filter(Boolean).join(' · ');
+}
+
+/** The two tracks, one link each, under the step tracker; then the AI buyers tab (F-25). */
+export function TrackStrip({ programId, productId, current }) {
   const { data: tracks } = useTracks(programId);
+  const buyersQ = useQuery({ ...buyersQuery(productId), enabled: !!productId });
+  const objectionsQ = useQuery({ ...objectionsQuery(productId), enabled: !!productId });
   if (!tracks) return null;
   return (
     <nav aria-label="Tracks of this product" className="tq-tracks">
@@ -53,6 +68,16 @@ export function TrackStrip({ programId, current }) {
           </Link>
         );
       })}
+      {/* F-25: AI buyers and objections, everything in them, editable */}
+      {productId && (
+        <Link to={{ search: '?view=buyers' }} className="tq-tracktab" aria-current={current === 'buyers' ? 'page' : undefined}>
+          <IconTile icon="phone" tone="practise" size={36} />
+          <span className="tq-tracktab-text">
+            <span className="t">AI buyers</span>
+            <span className="s">{buyersQ.isError || objectionsQ.isError ? 'Open to see them' : buyersSummary(buyersQ.data, objectionsQ.data)}</span>
+          </span>
+        </Link>
+      )}
       <span className="tq-tracktab soon" aria-disabled="true" title="Adding tracks comes in a later release">
         <Icon name="plus" size={16} width={2} />
         Add a track
@@ -216,6 +241,8 @@ export default function TracksView({ programId, trackId, goTo }) {
   const queryClient = useQueryClient();
   const { data: tracks, isLoading, isError } = useTracks(programId);
   const [adding, setAdding] = useState(false);
+  // F-21 step 6: on the Sales track, what learners see in Sales training (read only)
+  const salesQ = useSalesTraining(trackId === 'sales' ? programId : null);
 
   const move = useMutation({
     mutationFn: async ({ id, direction }) => api.post(`/admin/modules/${id}/move`, { direction }),
@@ -248,10 +275,16 @@ export default function TracksView({ programId, trackId, goTo }) {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <StageChips stages={stages} />
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {track.id === 'sales' && <Link to={{ search: '?view=inputs' }} className="tq-btn outline">Sales training</Link>}
+            {/* F-21 step 6: the ?view=inputs screen is "Sales calls" (it was labelled "Sales training") */}
+            {track.id === 'sales' && <Link to={{ search: '?view=inputs' }} className="tq-btn outline">Sales calls</Link>}
             {canEdit && !adding && <button type="button" className="tq-btn primary" onClick={() => setAdding(true)}><Icon name="plus" size={16} />Add a module</button>}
           </div>
         </div>
+        {track.id === 'sales' && salesQ.data?.available && (
+          <Band>
+            <p>Learners do not see these modules while the product has Sales training: they take Sales training instead. The modules stay here.</p>
+          </Band>
+        )}
         {adding && <AddModule programId={programId} kind={track.id === 'sales' ? 'skills' : 'product'} onDone={() => setAdding(false)} />}
         {mods.length === 0 ? (
           <p className="tq-small">{track.editable ? 'This track has no modules yet. Add the first one.' : 'This track has no modules.'}</p>
@@ -293,7 +326,11 @@ export default function TracksView({ programId, trackId, goTo }) {
           Every new module goes through Review: learners see it only after you approve it. A live module cannot be moved. To change the text, use Edit course.
         </p>
       </Card>
-      {product && <LearnersSee modules={product.modules} />}
+      {track.id === 'sales' && salesQ.data?.available ? (
+        <SalesTrainingSee programId={programId} q={salesQ} />
+      ) : (
+        product && <LearnersSee modules={product.modules} />
+      )}
     </div>
   );
 }

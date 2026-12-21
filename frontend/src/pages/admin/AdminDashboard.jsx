@@ -14,6 +14,7 @@ import { useAdminProduct } from './AdminProduct.jsx';
 import { usd } from './AdminPanels.jsx';
 import { productStep } from './ProductList.jsx';
 import { STAGE_META, STAGES, StageTag } from './stages.jsx';
+import { useAdminPath } from './base.js';
 
 function greeting() {
   const h = new Date().getHours();
@@ -52,6 +53,7 @@ function CardHead({ icon, title, sub, extra }) {
 
 function ActionList({ items }) {
   const navigate = useNavigate();
+  const at = useAdminPath();
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const approve = useMutation({
@@ -73,7 +75,7 @@ function ActionList({ items }) {
         const k = ACTION_KIND[a.kind] || ACTION_KIND.module_review;
         const go = () => (a.kind === 'signup'
           ? approve.mutate(a.userId)
-          : navigate(`/admin/products/${a.productId}?tab=review&sub=${k.sub}`));
+          : navigate(at(`/admin/products/${a.productId}?tab=review&sub=${k.sub}`)));
         return (
           <div key={`${a.kind}-${i}`} className="mw-action">
             <span className={`mw-action-icon ${k.tone}`}>{k.icon}</span>
@@ -97,6 +99,7 @@ function ActionList({ items }) {
 }
 
 function CostCard({ activeMonth }) {
+  const at = useAdminPath();
   const { data, isLoading } = useQuery({
     queryKey: ['ai-usage'],
     queryFn: () => api.get('/admin/ai/usage').then((r) => r.data),
@@ -125,12 +128,13 @@ function CostCard({ activeMonth }) {
         </>
       )}
       <div style={{ flex: 1 }} />
-      <Link to="/admin/ai-cost" className="mw-link-arrow">See AI usage <ArrowRightOutlined /></Link>
+      <Link to={at('/admin/ai-cost')} className="mw-link-arrow">See AI usage <ArrowRightOutlined /></Link>
     </Card>
   );
 }
 
 function StagesCard({ stages, week, scopeLabel, isOrgAdmin }) {
+  const at = useAdminPath();
   const total = stages.total || 0;
   return (
     <Card className="mw-panel">
@@ -138,7 +142,7 @@ function StagesCard({ stages, week, scopeLabel, isOrgAdmin }) {
         icon={<TeamOutlined />}
         title="Learners by stage"
         sub={`${scopeLabel} · ${total} learner${total === 1 ? '' : 's'}`}
-        extra={isOrgAdmin && <Link to="/admin/users" className="mw-link-arrow">All learners <ArrowRightOutlined /></Link>}
+        extra={isOrgAdmin && <Link to={at('/admin/users')} className="mw-link-arrow">All learners <ArrowRightOutlined /></Link>}
       />
       <div className="mw-stage-bar">
         {STAGES.map((s) => (stages.counts[s] ? (
@@ -198,12 +202,13 @@ function HelpCard({ help, scopeLabel }) {
 }
 
 function ProductsCard({ products, loading, single }) {
+  const at = useAdminPath();
   return (
     <Card className="mw-panel" style={{ height: '100%' }}>
       <CardHead
         icon={<ShoppingOutlined />}
         title={single ? 'Your course' : 'Products'}
-        extra={<Link to="/admin/products" className="mw-link-arrow">{single ? 'Open' : 'All products'} <ArrowRightOutlined /></Link>}
+        extra={<Link to={at('/admin/products')} className="mw-link-arrow">{single ? 'Open' : 'All products'} <ArrowRightOutlined /></Link>}
       />
       {loading ? <Skeleton active /> : !products.length ? <Empty description="No products yet" /> : (
         <table className="mw-home-table">
@@ -213,7 +218,7 @@ function ProductsCard({ products, loading, single }) {
               const step = productStep(p);
               return (
                 <tr key={p.id}>
-                  <td><Link to={`/admin/products/${p.id}`}>{p.name}</Link></td>
+                  <td><Link to={at(`/admin/products/${p.id}`)}>{p.name}</Link></td>
                   <td><Tag color={step.color}>{step.tag}</Tag> <span className="muted">{step.text}</span></td>
                   <td style={{ textAlign: 'right' }}>{p.companies?.length || 1}</td>
                 </tr>

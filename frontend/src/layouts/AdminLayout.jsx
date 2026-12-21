@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { AdminProductProvider } from '../pages/admin/AdminProduct.jsx';
 import { adminGroupsFor, adminItemFor } from '../pages/admin/adminNav.jsx';
 import SidebarShell, { PortalSwitch } from './SidebarShell.jsx';
+import { useAdminPath } from '../pages/admin/base.js';
 
 /**
  * The Admin Panel: its own shell at /admin/*, separate from the learner portal
@@ -15,6 +16,7 @@ import SidebarShell, { PortalSwitch } from './SidebarShell.jsx';
 export default function AdminLayout() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const at = useAdminPath();
   const location = useLocation();
   const current = adminItemFor(location.pathname);
   const groups = adminGroupsFor(user.role);
@@ -25,7 +27,7 @@ export default function AdminLayout() {
     label: g.label,
     children: g.items.map((i) => ({ key: i.key, icon: i.icon, label: i.label })),
   }));
-  const pathOf = Object.fromEntries(groups.flatMap((g) => g.items.map((i) => [i.key, i.path])));
+  const pathOf = Object.fromEntries(groups.flatMap((g) => g.items.map((i) => [i.key, at(i.path)])));
 
   return (
     <AdminProductProvider>

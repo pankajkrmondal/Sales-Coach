@@ -122,11 +122,16 @@ export async function roleplayHub(user, programId) {
       where: { program_id: programId, status: admin ? { in: ['approved', 'draft'] } : 'approved' },
       orderBy: { created_at: 'asc' },
     }),
-    prisma.personas.findMany({
-      where: { program_id: programId, status: 'auto', created_by: user.id },
-      orderBy: { created_at: 'desc' },
-      take: 10,
-    }),
+    // F-21 step 7: learners no longer build buyers, so only admins (previews) still have their own ones.
+    // RETIRED: every learner's own buyers were listed:
+    // prisma.personas.findMany({ where: { program_id: programId, status: 'auto', created_by: user.id }, orderBy: { created_at: 'desc' }, take: 10 }),
+    admin
+      ? prisma.personas.findMany({
+        where: { program_id: programId, status: 'auto', created_by: user.id },
+        orderBy: { created_at: 'desc' },
+        take: 10,
+      })
+      : [],
     prisma.product_segments.findMany({
       where: { product_id: view.program.product.id, status: 'approved', dimension: { in: PERSONA_DIMENSIONS } },
       select: { dimension: true, name: true, profile: true },
@@ -162,10 +167,11 @@ export async function roleplayHub(user, programId) {
     practicePersonas: listed.filter((p) => !p.is_certification).map(publicPersona),
     myPracticePersonas: mine.map(publicPersona),
     options,
-    // Buyer roles to pick from, with what each one cares about (from the role segments)
-    roles: segments
-      .filter((s) => s.dimension === 'role')
-      .map((s) => roleBrief(s)),
+    // Buyer roles to pick from, with what each one cares about (from the role segments).
+    // F-21 step 7: only roles with a practice buyer the admin set up (approved; drafts too in an admin's preview).
+    // RETIRED: every approved role was listed, and a role without a buyer had one built for the learner:
+    // roles: segments.filter((s) => s.dimension === 'role').map((s) => roleBrief(s)),
+    roles: practiseRoles(segments, listed).map((s) => roleBrief(s)),
     readiness: readiness.overall === null ? { overall: null, passMark: readiness.passMark, dimensions: [] } : {
       overall: readiness.overall,
       passMark: readiness.passMark,
@@ -177,6 +183,18 @@ export async function roleplayHub(user, programId) {
     sessions: withScoreChange(sessions.map(sessionSummary)),
   };
 }
+
+/**
+ * F-21 step 7: the role segments a learner can practise with: those with a practice buyer among `buyers`
+ * (the listed ones: approved for learners). Pure, unit-tested.
+ */
+export function practiseRoles(segments, buyers) {
+  const withBuyer = new Set(buyers.filter((p) => !p.is_certification).map((p) => p.role));
+  return segments.filter((s) => s.dimension === 'role' && withBuyer.has(s.name));
+}
+
+/** F-21 step 7: what a learner is told when they try to build a buyer. */
+export const BUYERS_FROM_ADMIN = 'Buyers are set up by your admin.';
 
 /** A short line on what a role cares about, from its segment profile. */
 /** A role for the learner's role picker: the card line plus the brief shown before a chat. Objections stay hidden. */
@@ -231,9 +249,13 @@ export function recommendBuyer({ buyers, sessions, readiness }) {
   return { persona: publicPersona(buyer), reason, weak: weak.map((d) => d.key) };
 }
 
-/** A learner builds (or reuses) a practice buyer from a segment combination. */
+/**
+ * A practice buyer built from a segment combination. F-21 step 7 (Harish, 18 Dec): buyers belong to the
+ * Super Admin, so learners are refused; an admin previewing the learner pages still can.
+ */
 export async function createPracticePersona(user, programId, spec) {
   const view = await programView(user, programId);
+  if (!view.isAdmin) throw new AppError(BUYERS_FROM_ADMIN, 403);
   const gates = roleplayGates({ totals: view.totals, settings: view.program.settings, admin: view.isAdmin, sales: view.sales });
   if (!gates.practiceOpen) throw new AppError(gates.courseComplete ? 'Practice opens when Sales training is finished.' : 'Practice opens when every module is complete.', 403);
   try {
@@ -246,6 +268,18 @@ export async function createPracticePersona(user, programId, spec) {
     }
     throw err;
   }
+}
+
+/**
+ * G-04 (19 Dec 2026): the buyer's mood in a call. Certification is always Realistic, so every learner
+ * meets the same test. In practice, the mood the admin set on the buyer (card.mood) wins; a buyer
+ * without one (built before G-04, or from a preset) keeps the learner's pick, as before.
+ * @param {{ mode: string, card?: object, asked?: string }} p
+ */
+export function sessionDifficulty({ mode, card = {}, asked }) {
+  if (mode === 'certification') return 'realistic';
+  if (DIFFICULTIES.includes(card?.mood)) return card.mood;
+  return DIFFICULTIES.includes(asked) ? asked : 'realistic';
 }
 
 export async function startSession(user, { personaId, mode, difficulty = 'realistic' }) {
@@ -266,7 +300,9 @@ export async function startSession(user, { personaId, mode, difficulty = 'realis
     } else {
       if (!gates.practiceOpen) throw new AppError(gates.courseComplete ? 'Practice opens when Sales training is finished.' : 'Practice opens when every module is complete.', 403);
       if (persona.is_certification) throw new AppError('Certification buyers are met only in certification.', 400);
-      if (!['approved', 'auto'].includes(persona.status)) throw new AppError('This buyer is not available yet.', 400);
+      // F-21 step 7: only buyers the admin approved. RETIRED: a learner's own built buyer ('auto') was allowed too:
+      // if (!['approved', 'auto'].includes(persona.status)) throw new AppError('This buyer is not available yet.', 400);
+      if (persona.status !== 'approved') throw new AppError('This buyer is not available. Choose one of the buyers your admin set up.', 400);
     }
   }
   const limit = mode === 'certification' ? config.limits.certificationRoleplaysPerDay : config.limits.practiceRoleplaysPerDay;
@@ -294,7 +330,9 @@ export async function startSession(user, { personaId, mode, difficulty = 'realis
       meta: {
         stage: 'discovery', outcome: 'open', interest: 2, opener: true, questions,
         // Certification is always the realistic buyer, so every learner meets the same test
-        difficulty: mode === 'certification' || !DIFFICULTIES.includes(difficulty) ? 'realistic' : difficulty,
+        // G-04 (19 Dec 2026): RETIRED, difficulty: mode === 'certification' || !DIFFICULTIES.includes(difficulty) ? 'realistic' : difficulty,
+        // The admin's mood on the buyer wins over the learner's pick (sessionDifficulty)
+        difficulty: sessionDifficulty({ mode, card: persona.card, asked: difficulty }),
       },
     },
   });

@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import api from '../../../../services/api.js';
 import { Band, Button, Field, Switch, TextLink } from '../../../../tq/ui.jsx';
-import { apiMessage, BUYER_OBJECTIONS, categoryName, same, toLines } from './shared.js';
+// G-04 (19 Dec 2026): RETIRED, import { apiMessage, BUYER_OBJECTIONS, categoryName, same, toLines } from './shared.js';
+import { apiMessage, BUYER_MOODS, BUYER_OBJECTIONS, BUYER_PROMPT_MAX, categoryName, CERT_MOOD_NOTE, moodHelp, same, toLines } from './shared.js';
 
 /**
  * F-19 step 3c: edit one AI buyer with normal fields, not JSON (PATCH /admin/personas/:id).
@@ -10,6 +11,9 @@ import { apiMessage, BUYER_OBJECTIONS, categoryName, same, toLines } from './sha
  * card is sent whole, with any field this form does not show kept as it was.
  * Any edit puts the buyer back to "Needs approval"; after Save it stays open with Approve.
  * readOnly: the same fields, shown but not editable.
+ * G-04 (19 Dec 2026): "How the buyer plays": the mood (card.mood, practice buyers; it wins over the learner's
+ * pick) and the short prompt (card.prompt, followed in every call). A buyer built before G-04 has no mood:
+ * "Not set: learners choose" keeps the learner's pick.
  */
 
 const LIST_FIELDS = [
@@ -44,13 +48,21 @@ function fromCard(persona) {
     success_measures: (c.success_measures || []).join('\n'),
     company_facts: (c.company_facts || []).join('\n'),
     hidden: (c.hidden_objections || []).map((o) => ({ ...o, raise_as: o.raise_as || '', when: o.when || '', satisfied_when: o.satisfied_when || '' })),
+    // G-04: '' = no mood (the learner picks), no short prompt
+    mood: c.mood || '',
+    prompt: c.prompt || '',
   };
 }
 
 function toCard(card, v) {
   const t = (s) => s.trim();
+  // G-04: the mood and the short prompt are kept only when set
+  const { mood: _mood, prompt: _prompt, ...rest } = card;
   return {
-    ...card,
+    // G-04 (19 Dec 2026): RETIRED, ...card,
+    ...rest,
+    ...(v.mood ? { mood: v.mood } : {}),
+    ...(v.prompt.trim() ? { prompt: v.prompt.trim() } : {}),
     name: t(v.name),
     title: t(v.title),
     company: { ...(card.company || {}), name: t(v.company.name), industry: t(v.company.industry), employees: Number(v.company.employees), team_setup: t(v.company.team_setup), about: t(v.company.about) },
@@ -127,8 +139,9 @@ export default function BuyerEditor({ persona, readOnly, onSaved, onCancel, onDi
 
   const busy = save.isPending || approve.isPending;
   const off = readOnly || busy;
+  // key: some are rendered from a list (LIST_FIELDS)
   const text = (key, label, { rows = 2, help, optional, error, max = 3000 } = {}) => (
-    <Field label={label} htmlFor={id(key)} help={help} optional={optional} error={error}>
+    <Field key={key} label={label} htmlFor={id(key)} help={help} optional={optional} error={error}>
       <textarea id={id(key)} className="tq-textarea" rows={rows} value={v[key]} onChange={(e) => set({ [key]: e.target.value })} aria-invalid={!!error} maxLength={max} disabled={off} />
     </Field>
   );
@@ -165,6 +178,35 @@ export default function BuyerEditor({ persona, readOnly, onSaved, onCancel, onDi
           </Field>
         </div>
         {text('personality', 'Personality', { help: 'How they talk: pace, tone, what they like and dislike.' })}
+      </fieldset>
+
+      {/* G-04 (19 Dec 2026): the mood and the short prompt, set by the Super Admin */}
+      <fieldset className="tq-fieldset">
+        <legend className="tq-label">How the buyer plays</legend>
+        {v.is_certification ? (
+          <p className="tq-small">{CERT_MOOD_NOTE}</p>
+        ) : (
+          <Field
+            label="Mood"
+            htmlFor={id('mood')}
+            help={v.mood ? `${moodHelp(v.mood)} Used in every practice call with this buyer, whatever the learner picks.` : 'Learners pick Easy, Realistic or Tough before each practice call.'}
+            style={{ maxWidth: 420 }}
+          >
+            <select id={id('mood')} className="tq-select" value={v.mood} onChange={(e) => set({ mood: e.target.value })} disabled={off}>
+              {!initial.mood && <option value="">Not set: learners choose</option>}
+              {BUYER_MOODS.map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
+        {text('prompt', 'Short prompt', {
+          optional: true,
+          max: BUYER_PROMPT_MAX,
+          help: 'The buyer follows it in every call, practice and certification. Changing it does not rewrite the rest of the card.',
+        })}
       </fieldset>
 
       <fieldset className="tq-fieldset">

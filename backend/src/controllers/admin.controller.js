@@ -16,7 +16,10 @@ import { defaultProgramSettings } from '../config/programDefaults.js';
 import { QUIZ_PASS_MARK } from '../services/quiz/quiz.service.js';
 import { orgWhere, productOrgWhere } from '../services/users/policy.js';
 import * as productStatus from '../services/admin/productStatus.service.js';
-import * as dashboard from '../services/admin/dashboard.service.js';
+// Retired in F-23 (19 Dec 2026): the admin Home uses GET /admin/overview (services/scoring/overview.service.js),
+// which has every company, the six learner stages and real help reasons. Kept for reference;
+// see docs/super-admin/features/F-23-admin-home.md.
+// import * as dashboard from '../services/admin/dashboard.service.js';
 
 /** AI cost page data: spend today and this month, by route, plus daily spend for the last 14 days (doc 09 step 6.4). */
 export const aiUsage = catchAsync(async (req, res) => {
@@ -304,24 +307,27 @@ export const rejectUpdate = catchAsync(async (req, res) => {
   res.json({ success: true, ...out });
 });
 
-/** Dashboard data: learners by stage, action items, who needs help (F-12). */
-export const getDashboard = catchAsync(async (req, res) => {
-  let organizationId = req.user.organization_id;
-
-  // Super Admin can filter by companyId; Company Admin cannot
-  if (req.validated?.companyId) {
-    if (req.user.role !== 'super_admin') {
-      return res.status(403).json({
-        success: false,
-        error: 'You can only view dashboard for your organization',
-      });
-    }
-    organizationId = req.validated.companyId;
-  }
-
-  const data = await dashboard.getDashboardData(organizationId);
-  res.json({ success: true, ...data });
-});
+// Retired in F-23 (19 Dec 2026): the admin Home uses GET /admin/overview (services/scoring/overview.service.js),
+// which has every company, the six learner stages and real help reasons. Kept for reference;
+// see docs/super-admin/features/F-23-admin-home.md.
+// /** Dashboard data: learners by stage, action items, who needs help (F-12). */
+// export const getDashboard = catchAsync(async (req, res) => {
+//   let organizationId = req.user.organization_id;
+//
+//   // Super Admin can filter by companyId; Company Admin cannot
+//   if (req.validated?.companyId) {
+//     if (req.user.role !== 'super_admin') {
+//       return res.status(403).json({
+//         success: false,
+//         error: 'You can only view dashboard for your organization',
+//       });
+//     }
+//     organizationId = req.validated.companyId;
+//   }
+//
+//   const data = await dashboard.getDashboardData(organizationId);
+//   res.json({ success: true, ...data });
+// });
 
 /** Product overview: step and review parts (F-12). */
 export const getProductOverview = catchAsync(async (req, res) => {
