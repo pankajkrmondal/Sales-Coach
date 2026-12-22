@@ -37,7 +37,7 @@ function LessonPage({ n, i }) {
   }, []);
 
   if (!preview && state.learner.learnOff) {
-    return <Closed view={view} title="Product learning is switched off for you" text="You start with Sales training. Ask your admin if you want Product learning back." />;
+    return <Closed view={view} title="Product learning is switched off for you" text="You start with Sales learning. Ask your admin if you want Product learning back." />;
   }
   if (!mod || !Number.isInteger(i) || i < 0 || i >= mod.lessons.length) {
     return <Closed view={view} title="This lesson is not here" text="It may have moved. Your next step is below." />;

@@ -36,7 +36,7 @@ function quizCell(t) {
   if (t.status === 'done') return `${t.quizResult.best}%`;
   if (t.status === 'locked') return <span className="tq-muted">Not yet</span>;
   if (t.quizResult) return <span className="tq-muted">{t.quizResult.last}%, not passed</span>;
-  return <span className="tq-muted">{t.nextStep === 'quiz' ? 'Open now' : 'After Try it'}</span>;
+  return <span className="tq-muted">{t.nextStep === 'quiz' ? 'Open now' : 'After See it'}</span>; // G-07: was 'After Try it'
 }
 
 /** The topics of Sales basics with quiz and status; a topic that is open links to itself. */

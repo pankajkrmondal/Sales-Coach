@@ -12,12 +12,16 @@ export default function LockedStage({ stage, view, stages, attempt }) {
   const { state, act } = useProto();
   const logged = useRef('');
   const s = view.settings;
+  // G-07: Sales learning is a part of Learning, and Practise opens when both parts are finished.
+  // Retired: sales: 'Sales training opens when Product learning is finished',
+  // Retired: practise: 'Practise opens when Sales training is finished',
   const title = {
-    sales: 'Sales training opens when Product learning is finished',
-    practise: 'Practise opens when Sales training is finished',
+    sales: 'Sales learning opens when Product learning is finished',
+    practise: 'Practise opens when Learning is finished',
     cert: 'Certification opens when Practise is finished',
   }[stage];
-  const name = { sales: 'Sales training', practise: 'Practise', cert: 'Certification' }[stage];
+  // Retired: { sales: 'Sales training', practise: 'Practise', cert: 'Certification' }
+  const name = { sales: 'Learning · Sales learning', practise: 'Practise', cert: 'Certification' }[stage];
 
   useEffect(() => {
     // Once per attempt (React runs effects twice in development); previews log nothing
@@ -27,16 +31,16 @@ export default function LockedStage({ stage, view, stages, attempt }) {
   }, [attempt, title, state.role, act]);
 
   const { sales } = stages;
-  // The order of the parts still to finish: "Finish Product learning, then Sales training."
-  const before = `Finish ${stages.learning.done ? 'Sales training' : 'Product learning, then Sales training'}`;
+  // The order of the parts still to finish: "Finish Product learning, then Sales learning."
+  const before = `Finish ${stages.learning.done ? 'Sales learning' : 'Product learning, then Sales learning'}`;
   let why;
   let cta;
   if (stage === 'sales') {
-    why = `You have finished ${view.doneCount} of ${view.modules.length} modules. Pass the rest of the module quizzes and Sales training opens by itself.`;
+    why = `You have finished ${view.doneCount} of ${view.modules.length} modules. Pass the rest of the module quizzes and Sales learning opens by itself.`;
     cta = { to: learnPath(view), label: 'Continue Product learning' };
   } else if (stage === 'practise' && sales.open) {
     why = `You have finished ${sales.view.doneCount} of ${sales.view.total} Sales basics topics. Pass the rest of the topic quizzes and Practise opens by itself.`;
-    cta = { to: sales.view.next ? topicPath(sales.view.next) : SALES_PATH, label: 'Continue Sales training' };
+    cta = { to: sales.view.next ? topicPath(sales.view.next) : SALES_PATH, label: 'Continue Sales learning' };
   } else if (stage === 'practise') {
     why = `${before}. Practise opens by itself after that.`;
     cta = { to: learnPath(view), label: 'Continue Product learning' };
@@ -46,10 +50,10 @@ export default function LockedStage({ stage, view, stages, attempt }) {
     why = view.scored
       ? `Your readiness is ${view.readiness}%. Reach ${s.readiness}% in practice calls${min ? ` and make at least ${min} scored calls (${calls} so far)` : ''}, and Certification opens by itself.`
       : `Make your first practice call to get a readiness score. Reach ${s.readiness}% and Certification opens by itself.`;
-    cta = { to: '/prototype/learn/practise', label: 'Practise a call' };
+    cta = { to: '/prototype/learn/practise', label: 'Go to Practise' };
   } else {
     why = `${before}, then Practise. Certification opens by itself after that.`;
-    cta = sales.open ? { to: SALES_PATH, label: 'Continue Sales training' } : { to: learnPath(view), label: 'Continue Product learning' };
+    cta = sales.open ? { to: SALES_PATH, label: 'Continue Sales learning' } : { to: learnPath(view), label: 'Continue Product learning' };
   }
 
   return (

@@ -4,9 +4,11 @@ import { App, Modal } from 'antd';
 import dayjs from 'dayjs';
 import { useProto } from '../../store.jsx';
 import { BUYERS, quizFor } from '../../data.js';
-import { Avatar, Band, Bar, Button, Pill, TextLink } from '../../ui.jsx';
+// Retired by G-07 step 6: import { Avatar, Band, Bar, Button, Pill, TextLink } from '../../ui.jsx';
+import { ArrowLink, Avatar, Band, Bar, Button, Pill, TextLink } from '../../ui.jsx';
 import Icon from '../../icons.jsx';
-import { lessonBlocks, productTracks, reviewParts, trackOf } from '../../selectors.js';
+import { lessonBlocks, productTracks, reviewParts, rolePath, trackOf } from '../../selectors.js';
+import { roleOfBuyer } from '../../roleplayData.js';
 import LessonBody from '../learner/LessonBody.jsx';
 
 const STATUS = {
@@ -302,12 +304,17 @@ export default function ReviewView({ product, moduleN, setModule, goTo }) {
                         <span className="tq-li-detail">{b.note}</span>
                       </span>
                     </span>
-                    <Button size="sm" w6 onClick={() => navigate(`/prototype/learn/practise?buyer=${b.id}`)}>
+                    {/* G-07: a test call is the role play page. Retired: navigate(`/prototype/learn/practise?buyer=${b.id}`) */}
+                    <Button size="sm" w6 onClick={() => navigate(rolePath(roleOfBuyer(b.id)))}>
                       Try in a test call
                     </Button>
                   </li>
                 ))}
               </ul>
+              {/* G-07 step 6: every buyer, their mood and hidden objections are on the AI buyers tab (look only) */}
+              <div>
+                <ArrowLink onClick={() => goTo('buyers')}>See every buyer on the AI buyers tab</ArrowLink>
+              </div>
               {!product.buyersApproved && (
                 <div>
                   <Button

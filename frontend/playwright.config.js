@@ -162,6 +162,12 @@ export default defineConfig({
       testMatch: 'e2e/F-18-*.spec.js',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
+    // G-07: one Learning stage, drills and the role play chat, in the prototype; no backend needed
+    {
+      name: 'g07-prototype',
+      testMatch: 'e2e/G-07-*.spec.js',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
     // app: authenticated tests with API (company_admin)
     {
       name: 'app:company-admin',

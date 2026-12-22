@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useProto } from './store.jsx';
 import { ADMIN_ROLES, HOME_OF, PERSONAS, ROLE_LABEL } from './data.js';
@@ -57,31 +57,51 @@ function menuFor(role, learner) {
   }
   if (role === 'learner') {
     const { stages, learnTo } = learner;
+    const { sales } = stages;
+    // G-07: one Learning stage, a group with its two parts under it. The group opens the part
+    // the learner is on; it is ticked when both parts are done.
+    const inProduct = !stages.learnOff && !stages.learning.done;
     return [
       {
         label: 'Your training',
         items: [
           { to: `${P}/learn`, icon: 'home', label: 'Home', match: (p) => p === `${P}/learn` },
-          // Left out for a learner who has Product learning switched off
-          ...(stages.learnOff
-            ? []
-            : [
-                {
-                  to: learnTo,
-                  icon: 'learn',
-                  label: 'Product learning',
-                  done: stages.learning.done,
-                  match: (p) => p.startsWith(`${P}/learn/lesson`) || p.startsWith(`${P}/learn/quiz`),
-                },
-              ]),
           {
-            to: `${P}/learn/sales`,
-            icon: 'target',
-            label: 'Sales training',
-            locked: !stages.sales.open,
-            done: stages.sales.done,
-            match: (p) => p.startsWith(`${P}/learn/sales`),
+            to: inProduct ? learnTo : `${P}/learn/sales`,
+            icon: 'learn',
+            label: 'Learning',
+            group: true,
+            done: stages.learn.done,
+            match: () => false,
+            // The two parts, under the group; the chevron shows or hides them
+            children: [
+              // Left out for a learner who has Product learning switched off
+              ...(stages.learnOff
+                ? []
+                : [
+                    {
+                      to: learnTo,
+                      label: 'Product learning',
+                      sub: true,
+                      done: stages.learning.done,
+                      match: (p) => p.startsWith(`${P}/learn/lesson`) || p.startsWith(`${P}/learn/quiz`),
+                    },
+                  ]),
+              {
+                to: `${P}/learn/sales`,
+                label: 'Sales learning',
+                sub: true,
+                locked: !sales.open,
+                done: sales.done,
+                // "3 of 5" while the learner is on it
+                count: sales.open && !sales.done ? `${sales.view.doneCount} of ${sales.view.total}` : null,
+                match: (p) => p.startsWith(`${P}/learn/sales`),
+              },
+            ],
           },
+          // Retired by G-07: Product learning and Sales training were two stages of their own
+          // { to: learnTo, icon: 'learn', label: 'Product learning', done: stages.learning.done, match: ... },
+          // { to: `${P}/learn/sales`, icon: 'target', label: 'Sales training', locked: !stages.sales.open, done: stages.sales.done, match: ... },
           {
             to: `${P}/learn/practise`,
             icon: 'practise',
@@ -104,6 +124,72 @@ function menuFor(role, learner) {
   }
   // Sales Manager and Product Manager stay in Beta: they work as today in the real app
   return [{ label: 'Beta', items: [{ to: `${P}/beta`, icon: 'settings', label: 'Settings', match: (p) => p.startsWith(`${P}/beta`) }] }];
+}
+
+/** One menu link, with its state at the end: locked, done (a tick) or "3 of 5". */
+function NavItem({ item, path, current }) {
+  return (
+    <Link
+      to={item.to}
+      className={`tq-nav-item${item.locked ? ' locked' : ''}${item.group ? ' group' : ''}${item.sub ? ' sub' : ''}`}
+      aria-current={current ?? item.match(path) ? 'page' : undefined}
+      // The state is read with the name: "Practise, locked", "Product learning, done", "Sales learning, 3 of 5"
+      aria-label={item.locked ? `${item.label}, locked` : item.done ? `${item.label}, done` : item.count ? `${item.label}, ${item.count}` : undefined}
+    >
+      {item.icon && <Icon name={item.icon} />}
+      <span>{item.label}</span>
+      {item.locked && (
+        <span className="end" aria-hidden="true">
+          <Icon name="lock" size={15} width={2} />
+        </span>
+      )}
+      {!item.locked && item.done && (
+        <span className="tick" aria-hidden="true">
+          <Icon name="check" size={12} width={2.5} />
+        </span>
+      )}
+      {!item.locked && !item.done && item.count && (
+        <span className="end count" aria-hidden="true">
+          {item.count}
+        </span>
+      )}
+    </Link>
+  );
+}
+
+/**
+ * A menu group with its parts under it (G-07: Learning, with Product learning and Sales
+ * learning). The chevron shows or hides the parts; while they are hidden, the group is marked
+ * as the current page when one of them is.
+ */
+function NavGroup({ item, path }) {
+  const [open, setOpen] = useState(true);
+  const id = `nav-${item.label.toLowerCase().replace(/\W+/g, '-')}-parts`;
+  const onPart = item.children.some((c) => c.match(path));
+  return (
+    <>
+      <div className="tq-nav-grouprow">
+        <NavItem item={item} path={path} current={!open && onPart} />
+        <button
+          type="button"
+          className="tq-nav-toggle"
+          aria-expanded={open}
+          aria-controls={id}
+          aria-label={`${open ? 'Hide' : 'Show'} the parts of ${item.label}`}
+          onClick={() => setOpen((o) => !o)}
+        >
+          <Icon name="chevron" size={16} width={2} style={{ transform: open ? 'rotate(180deg)' : undefined }} />
+        </button>
+      </div>
+      {open && (
+        <div id={id} className="tq-nav-items">
+          {item.children.map((c) => (
+            <NavItem key={c.label} item={c} path={path} />
+          ))}
+        </div>
+      )}
+    </>
+  );
 }
 
 /** The context pill under the name: what this menu covers. */
@@ -195,29 +281,13 @@ export default function ProtoShell() {
         {groups.map((g) => (
           <div key={g.label} className="tq-nav-group">
             <p className="tq-nav-label">{g.label}</p>
-            {g.items.map((item) => (
-              <Link
-                key={item.label}
-                to={item.to}
-                className={`tq-nav-item${item.locked ? ' locked' : ''}`}
-                aria-current={item.match(path) ? 'page' : undefined}
-                // The state is read with the name: "Practise, locked", "Product learning, done"
-                aria-label={item.locked ? `${item.label}, locked` : item.done ? `${item.label}, done` : undefined}
-              >
-                <Icon name={item.icon} />
-                <span>{item.label}</span>
-                {item.locked && (
-                  <span className="end" aria-hidden="true">
-                    <Icon name="lock" size={15} width={2} />
-                  </span>
-                )}
-                {!item.locked && item.done && (
-                  <span className="tick" aria-hidden="true">
-                    <Icon name="check" size={12} width={2.5} />
-                  </span>
-                )}
-              </Link>
-            ))}
+            {g.items.map((item) =>
+              item.children ? (
+                <NavGroup key={item.label} item={item} path={path} />
+              ) : (
+                <NavItem key={item.label} item={item} path={path} />
+              ),
+            )}
           </div>
         ))}
         <div className="tq-usercard">

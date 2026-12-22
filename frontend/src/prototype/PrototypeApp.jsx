@@ -29,6 +29,8 @@ import LearnerHome from './pages/learner/LearnerHome.jsx';
 import Lesson from './pages/learner/Lesson.jsx';
 import Quiz from './pages/learner/Quiz.jsx';
 import Practise from './pages/learner/Practise.jsx';
+import Drill from './pages/learner/Drill.jsx';
+import RoleplayRoom from './pages/learner/RoleplayRoom.jsx';
 import Certification from './pages/learner/Certification.jsx';
 import SalesTraining from './pages/learner/SalesTraining.jsx';
 import SalesTopic from './pages/learner/SalesTopic.jsx';
@@ -82,6 +84,10 @@ export default function PrototypeApp() {
               <Route path="learn/sales/emails" element={<SalesBeta id="emails" />} />
               <Route path="learn/sales/:topicId/:step" element={<SalesTopic />} />
               <Route path="learn/practise" element={<Practise />} />
+              {/* G-07: a drill of Practise the basics */}
+              <Route path="learn/practise/basics/:topicId" element={<Drill />} />
+              {/* G-07: a practice conversation with one role's buyer */}
+              <Route path="learn/practise/role/:roleId" element={<RoleplayRoom />} />
               <Route path="learn/certification" element={<Certification />} />
               {/* "My progress" was folded into Home and the stage pages (Design v2) */}
               <Route path="learn/progress" element={<Navigate to="/prototype/learn" replace />} />

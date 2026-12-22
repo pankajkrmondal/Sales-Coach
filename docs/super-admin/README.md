@@ -112,6 +112,13 @@ Changes that other developers see: menu names, labels, routes, brand, shared fil
 
 Learner-side changes still to tell Rohit are collected in [ROHIT-HANDOFF.md](ROHIT-HANDOFF.md) and sent in one go.
 
+### 21 Dec 2026 · Super Admin check: fixes handed over (G-06, planned, no code yet)
+
+- A check of every Super Admin screen found 15 bugs and 9 gaps (Companies, People, Teams, Settings, Go live, Activity log). The fixes are planned task by task in [features/G-06-super-admin-check.md](features/G-06-super-admin-check.md) and handed to another developer. The P0 tasks are due for the 23 Dec deploy.
+- **Decision (Harish): no self sign-up.** Public sign-up is to be switched off (env and database switch; the code stays). People join only when an admin invites them. ROHIT-HANDOFF item 8.
+- The specs F-06 to F-11 are in no Playwright project and never ran. G-06 replaces them with a stubbed project, `g06-stubbed`.
+- When G-06 is built, this entry gets the shared changes: `GET /admin/products/:productId`, the `signed_in` people filter, new activity types and `REJECT`, Settings reading `/admin/settings/overview`, and `inviteSent` on `POST /admin/companies`.
+
 ### 19 Dec 2026 · Add a buyer out of Beta, with a mood and a short prompt (G-04, tell Rohit)
 
 - **API, additive:** `POST /admin/products/:id/personas` takes `mood` (`easy`, `realistic` or `tough`; ignored for certification) and `prompt` (up to 500 characters; refused with 400 when it names a discount amount). `note` is still accepted (`/admin/classic`).

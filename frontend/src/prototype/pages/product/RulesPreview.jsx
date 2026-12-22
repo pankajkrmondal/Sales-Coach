@@ -9,13 +9,13 @@ export function rulesInWords(s) {
   const min = Number(s.minCalls) > 0 ? Number(s.minCalls) : 0;
   const n = Number(s.certBuyers) || 1;
   return [
-    { key: 'learning', icon: 'learn', tone: 'learn', title: '1. Product learning', text: `Pass every module quiz at ${s.passMark}% or more.${s.inOrder ? ' Modules open in order.' : ''}` },
-    { key: 'sales', icon: 'target', tone: 'pink', title: '2. Sales training', text: `Pass every ${BASICS.name} quiz at ${BASICS.passMark}% or more. Topics open in order.` },
+    { key: 'learning', icon: 'learn', tone: 'learn', title: '1. Learning: Product learning', text: `Pass every module quiz at ${s.passMark}% or more.${s.inOrder ? ' Modules open in order.' : ''}` },
+    { key: 'sales', icon: 'target', tone: 'pink', title: '1. Learning: Sales learning', text: `Pass every ${BASICS.name} quiz at ${BASICS.passMark}% or more. Topics open in order.` },
     {
       key: 'practise',
       icon: 'practise',
       tone: 'practise',
-      title: '3. Practise',
+      title: '2. Practise',
       text: `Reach ${s.readiness}% readiness in practice calls${min ? ` and make at least ${min} scored call${min === 1 ? '' : 's'}` : ''}.`,
       minSet: !!min,
     },
@@ -23,7 +23,7 @@ export function rulesInWords(s) {
       key: 'cert',
       icon: 'award',
       tone: 'cert',
-      title: '4. Certification',
+      title: '3. Certification',
       text: `Pass ${n} certification call${n === 1 ? '' : 's'}. The ${String(s.certTitle).trim() || 'certificate'} is issued straight away.`,
     },
   ];

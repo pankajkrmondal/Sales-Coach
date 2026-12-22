@@ -138,6 +138,20 @@ const P = {
   beta: [['path', 'M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3']],
   close: [['path', 'M6 6l12 12M18 6L6 18']],
   send: [['path', 'M4 12l16-8-6 16-3-7z']],
+  // G-07: rating a buyer's reply in the role play chat
+  thumbUp: [
+    ['path', 'M7 10v11'],
+    ['path', 'M15 5.9L14 10h5.8a2 2 0 0 1 1.9 2.6l-2.3 8a2 2 0 0 1-1.9 1.4H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.8a2 2 0 0 0 1.8-1.1L12 2a3.1 3.1 0 0 1 3 3.9z'],
+  ],
+  thumbDown: [
+    ['path', 'M17 14V3'],
+    ['path', 'M9 18.1l1-4.1H4.2a2 2 0 0 1-1.9-2.6l2.3-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.8a2 2 0 0 0-1.8 1.1L12 22a3.1 3.1 0 0 1-3-3.9z'],
+  ],
+  // G-07: dictation in the drill and role play chats
+  mic: [
+    ['rect', { x: 9, y: 3, width: 6, height: 11, rx: 3 }],
+    ['path', 'M5 11a7 7 0 0 0 14 0M12 18v3'],
+  ],
   copy: [
     ['rect', { x: 9, y: 9, width: 11, height: 11, rx: 2 }],
     ['path', 'M5 15V5a2 2 0 0 1 2-2h8'],

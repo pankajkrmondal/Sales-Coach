@@ -3,7 +3,8 @@ import { useProto } from '../../store.jsx';
 import { PERSONAS, lessonMinutes } from '../../data.js';
 import Icon from '../../icons.jsx';
 import { ArrowLink, CardHead, Hl, LinkButton, PageHead, Stat, StatusPill, TBox } from '../../ui.jsx';
-import { SALES_PATH, afterThis, callsLeft, certBuyer, courseView, greeting, learnPath, nextStepPath, recommendedBuyer, stageOf, stagesFor, weekTiles } from '../../selectors.js';
+import { SALES_PATH, afterThis, callsLeft, certBuyer, courseView, greeting, learnPath, nextStepPath, recommendedBuyer, rolePath, stageOf, stagesFor, weekTiles } from '../../selectors.js';
+import { roleOfBuyer } from '../../roleplayData.js';
 import StageBoxes from './StageBoxes.jsx';
 import { TopicTable, salesBand } from './SalesParts.jsx';
 
@@ -13,17 +14,21 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 function stageLine(view, stages) {
   const s = view.settings;
   const at = (key) => stageOf(stages, key).toLowerCase();
-  if (stages.current === 'learning') return `You are in ${at('learning')}: Product learning. Finish every module to open Sales training.`;
+  // G-07: Product learning and Sales learning are the two parts of stage 1, Learning
+  // Retired: `You are in ${at('learning')}: Product learning. Finish every module to open Sales training.`
+  // Retired: `You already know ${view.product.name}, so you start with ${at('sales')}: Sales training.`
+  // Retired: `You are in ${at('sales')}: Sales training. Finish Sales basics to open Practise.`
+  if (stages.current === 'learning') return `You are in ${at('learning')}: Learning. Finish Product learning to open Sales learning.`;
   if (stages.current === 'sales') {
-    if (stages.learnOff && !stages.sales.view.doneCount) return `You already know ${view.product.name}, so you start with ${at('sales')}: Sales training.`;
-    return `You are in ${at('sales')}: Sales training. Finish Sales basics to open Practise.`;
+    if (stages.learnOff && !stages.sales.view.doneCount) return `You already know ${view.product.name}, so you are in ${at('sales')}: Learning, starting with Sales learning.`;
+    return `You are in ${at('sales')}: Learning. Finish Sales learning to open Practise.`;
   }
   if (stages.current === 'practise') {
     const min = stages.practise.minCalls;
     return `You are in ${at('practise')}: Practise. Reach ${s.readiness}% readiness${min ? ` and make ${min} scored calls` : ''} to open Certification.`;
   }
   if (stages.current === 'cert') return `You are in ${at('cert')}: Certification. Pass the certification call to earn your certificate.`;
-  return `You are certified. ${stages.learnOff ? 'Sales training' : 'Product learning, Sales training'} and Practise stay open whenever you want to brush up.`;
+  return `You are certified. Learning and Practise stay open whenever you want to brush up.`;
 }
 
 /** The dark band: the one thing to do next. */
@@ -71,7 +76,8 @@ function nextBand(state, view, stages) {
       line: `${view.scored ? `Your readiness is ${view.readiness}%. ${gap > 0 ? `${gap} more points to ${s.readiness}%.` : `You have reached ${s.readiness}%.`}` : 'Your first call sets your readiness on six skills.'} ${plural(left, 'practice call')} left today.`,
       cta: 'Start practice call',
       icon: 'phone',
-      to: `/prototype/learn/practise?buyer=${buyer.id}`,
+      // G-07: the call is the role play page of the buyer's role. Retired: to: `/prototype/learn/practise?buyer=${buyer.id}`,
+      to: rolePath(roleOfBuyer(buyer.id)),
     };
   }
   if (stages.current === 'cert') {
@@ -147,7 +153,7 @@ export default function LearnerHome() {
   const after = total - view.modules.indexOf(rows[rows.length - 1]) - 1;
   const certified = stages.current === 'certified';
   const sales = stages.sales.view;
-  // The table follows the learner: their topics in Sales training, else their modules
+  // The table follows the learner: their topics in Sales learning, else their modules
   const showTopics = stages.current === 'sales' || stages.learnOff;
 
   return (
@@ -186,7 +192,7 @@ export default function LearnerHome() {
             <CardHead
               icon="target"
               id="course-h"
-              title="Your sales training"
+              title="Your sales learning"
               sub={`${sales.category.name} · ${sales.doneCount} of ${sales.total} topics done · pass mark ${sales.category.passMark}%`}
               extra={<ArrowLink to={SALES_PATH}>See all</ArrowLink>}
             />

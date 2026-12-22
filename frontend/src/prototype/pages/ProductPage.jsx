@@ -8,6 +8,7 @@ import ReviewView from './product/ReviewView.jsx';
 import GoLiveView from './product/GoLiveView.jsx';
 import UpdateView from './product/UpdateView.jsx';
 import TracksView, { TrackStrip } from './product/TracksView.jsx';
+import BuyersView from './product/BuyersView.jsx';
 
 const DEFAULT_VIEW = { build: 'build', review: 'review', ready: 'golive', live: 'update' };
 
@@ -80,6 +81,8 @@ function subFor(p, view) {
       : 'Everything is approved. Check the rules, choose who learns it, and go live.';
   }
   if (view === 'review') return 'Approve a module at a time. Nothing reaches learners until you approve it.';
+  // G-07 step 6: the AI buyers tab, the real subFor text (pages/admin2/ProductPage.jsx, F-25)
+  if (view === 'buyers') return 'Who learners practise with, and the objections they raise. Learners meet only approved buyers.';
   if (view === 'tracks') return 'Every product has its learning tracks. Open one to see its modules; in the Sales track you can add and reorder them.';
   return p.website || 'Documents only';
 }
@@ -146,7 +149,8 @@ export default function ProductPage() {
         sub={subFor(product, view)}
       />
       <StepTracker steps={stepsFor(product)} active={view === 'added' ? 'add' : view} onPick={(key) => goTo(key === 'add' ? 'added' : key)} />
-      <TrackStrip product={product} current={openTrack?.id} />
+      {/* Retired by G-07 step 6: <TrackStrip product={product} current={openTrack?.id} /> */}
+      <TrackStrip product={product} current={view === 'buyers' ? 'buyers' : openTrack?.id} />
       {view === 'added' && <AddedView product={product} />}
       {view === 'build' && <BuildView product={product} goTo={goTo} />}
       {view === 'review' && (
@@ -155,7 +159,9 @@ export default function ProductPage() {
       {view === 'golive' && <GoLiveView key={product.id} product={product} goTo={goTo} />}
       {view === 'update' && <UpdateView key={`${product.id}-${moduleN ?? ''}`} product={product} moduleN={moduleN} />}
       {view === 'tracks' && <TracksView key={`${product.id}-${trackId ?? ''}`} product={product} trackId={trackId} goTo={goTo} />}
-      {!['added', 'build', 'review', 'golive', 'update', 'tracks'].includes(view) && (
+      {view === 'buyers' && <BuyersView key={product.id} product={product} />}
+      {/* Retired by G-07 step 6: {!['added', 'build', 'review', 'golive', 'update', 'tracks'].includes(view) && ( */}
+      {!['added', 'build', 'review', 'golive', 'update', 'tracks', 'buyers'].includes(view) && (
         <p className="tq-small">
           Nothing to show here. <Link to={`/prototype/admin/products/${product.id}`}>Open the current step</Link>
         </p>

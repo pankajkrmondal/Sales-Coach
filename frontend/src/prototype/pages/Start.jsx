@@ -11,9 +11,8 @@ const WHAT = {
   ],
   company_admin: ['Invites people and makes teams', "Sees their own company's progress", 'Previews the course as a learner'],
   learner: [
-    "Product learning: reads the lessons and passes each module's quiz",
-    'Sales training: learns how to sell, one short topic at a time',
-    'Practise: sales calls with AI buyers, up to the readiness target',
+    "Learning: reads the product lessons and passes each module's quiz, then learns how to sell, one short topic at a time",
+    'Practise: short drills, then sales calls with AI buyers, up to the readiness target',
     'Certification: one scored call, then the certificate',
   ],
 };

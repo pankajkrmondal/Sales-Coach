@@ -70,7 +70,7 @@ function QuizPage({ n }) {
       else if (nextModule.status === 'soon') sub = `Module ${n} is done. Module ${n + 1} opens soon.`;
       else sub = `Module ${n} is done. Module ${n + 1} is open.`;
       const finishedLearning = result.passed && !preview && startStage.current === 'learning' && stages.current !== 'learning';
-      if (finishedLearning) sub = `Module ${n} is done, and so is Product learning: every module quiz is passed. Sales training is open.`;
+      if (finishedLearning) sub = `Module ${n} is done, and so is Product learning: every module quiz is passed. Sales learning is open.`;
       return (
         <>
           {crumb}
@@ -105,7 +105,7 @@ function QuizPage({ n }) {
             <span style={{ fontSize: 13, color: '#5B5773' }}>{result.passed ? 'Your progress is saved.' : 'You can take the quiz again after reading the lessons.'}</span>
             {result.passed ? (
               <LinkButton to={preview ? '/prototype/learn' : nextPath} kind="primary" arrow>
-                {finishedLearning ? 'Go to Sales training' : 'Continue'}
+                {finishedLearning ? 'Go to Sales learning' : 'Continue'}
               </LinkButton>
             ) : (
               <LinkButton to={`/prototype/learn/lesson/${n}/0`} kind="primary" arrow>
