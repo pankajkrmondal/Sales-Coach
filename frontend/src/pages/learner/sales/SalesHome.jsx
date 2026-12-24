@@ -22,13 +22,14 @@ const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
 function topicQuizText(s) {
   if (s.quiz?.best != null) return `${s.quiz.best}%`;
   if (!s.open) return 'Not yet';
-  return s.done.try ? 'Ready to take' : 'After Try it';
+  // G-07: the quiz opens after See it. RETIRED: return s.done.try ? 'Ready to take' : 'After Try it';
+  return s.done.see ? 'Ready to take' : 'After See it';
 }
 
 /** Status pill for one topic. */
 function topicStatus(s, current) {
   if (s.complete) return <Tag color="green" icon={<CheckOutlined />}>Done</Tag>;
-  if (current) return <Tag color="purple">● {s.stepsDone ? `Step ${s.stepsDone + 1} of 4 now` : 'Start here'}</Tag>;
+  if (current) return <Tag color="purple">● {s.stepsDone ? `Step ${s.stepsDone + 1} of ${STEPS.length} now` : 'Start here'}</Tag>;
   if (s.open) return <Tag color="blue">Open</Tag>;
   return <Tag icon={<LockOutlined />}>Locked</Tag>;
 }
@@ -61,15 +62,15 @@ export function salesNext(programId, data, state) {
   const topic = data.basics.topics[i];
   const s = state.topics[i];
   const step = STEPS.findIndex((x) => x.key === s.next);
-  const minutes = data.steps[step]?.minutes;
+  const minutes = (data.steps || []).find((x) => x.key === s.next)?.minutes;
   const left = state.total - state.doneCount;
-  const after = i === 0 && !s.stepsDone ? 'Then an example, a try of your own, and a quiz.'
+  const after = i === 0 && !s.stepsDone ? 'Then an example and a quiz.'
     : left === 1 ? 'This is the last topic before Practise opens.'
       : left === 2 ? 'After this topic, only one is left.'
         : `After this topic, ${WORDS[left - 1] ?? left - 1} are left.`;
   return {
     title: `${data.basics.name}: ${topic.title}`,
-    text: `Topic ${i + 1} of ${state.total}, step ${step + 1} of 4: ${STEPS[step].label}${minutes ? ` · about ${minutes} minutes` : ''}. ${after}`,
+    text: `Topic ${i + 1} of ${state.total}, step ${step + 1} of ${STEPS.length}: ${STEPS[step].label}${minutes ? ` · about ${minutes} minutes` : ''}. ${after}`,
     cta: s.stepsDone ? 'Continue the topic' : 'Start the topic',
     to: salesPath(programId, topic.id, s.next),
   };
@@ -101,11 +102,11 @@ function salesBand(programId, data, state) {
   const topic = data.basics.topics[i];
   const s = state.topics[i];
   const now = Math.max(0, STEPS.findIndex((x) => x.key === s.next));
-  const step = data.steps[now] || {};
+  const step = (data.steps || []).find((x) => x.key === STEPS[now].key) || {};
   const length = step.minutes ? `about ${step.minutes} minutes` : `${topic.quiz.length} questions`;
   const left = state.total - state.doneCount - 1;
   let after = 'This is the last topic before Practise opens.';
-  if (i === 0 && !s.stepsDone) after = 'Then an example, a try of your own, and a quiz.';
+  if (i === 0 && !s.stepsDone) after = 'Then an example and a quiz.';
   else if (left === 1) after = 'After this topic, only one is left.';
   else if (left > 1) after = `After this topic, ${WORDS[left] ?? left} are left.`;
   return {
@@ -125,7 +126,7 @@ function quizCell(s) {
   if (s.complete) return `${s.quiz?.best ?? 100}%`;
   if (!s.open) return <span className="tq-muted">Not yet</span>;
   if (s.quiz?.tries) return <span className="tq-muted">{s.quiz.best}%, not passed</span>;
-  return <span className="tq-muted">{s.next === 'quiz' ? 'Open now' : 'After Try it'}</span>;
+  return <span className="tq-muted">{s.next === 'quiz' ? 'Open now' : 'After See it'}</span>;
 }
 
 /** The topics of Sales basics with quiz and status (as the prototype); an open topic links to its next step. */
@@ -154,6 +155,7 @@ function Topics({ programId, data, state, short }) {
 }
 
 /** Calling and Emails, Beta: previews that are never needed for Practise. */
+// eslint-disable-next-line no-unused-vars -- 23 Dec 2026: not shown in Sales learning; kept for Practise later
 function BetaCards({ programId, beta, product }) {
   if (!beta?.length) return null;
   return (
@@ -187,7 +189,7 @@ function BetaCards({ programId, beta, product }) {
   );
 }
 
-/** Sales training (stage 2 of 4), as the prototype: next step, Sales basics, how a topic works, Beta previews. */
+/** Sales learning (G-07: part of stage 1 of 3, Learning), as the prototype: next step, Sales basics, how a topic works, Beta previews. */
 export default function SalesHome() {
   const { programId } = useParams();
   const navigate = useNavigate();
@@ -198,16 +200,17 @@ export default function SalesHome() {
   if (sales.error) return <Result status="warning" title={errorMessage(sales.error)} extra={<Button onClick={() => navigate('/learn')}>Back to Home</Button>} />;
   if (sales.isLoading || !data) return <Spin />;
   if (!data.available) {
-    return <Result status="info" title="No Sales training for this course yet" extra={<Button onClick={() => navigate('/learn')}>Back to Home</Button>} />;
+    return <Result status="info" title="No Sales learning for this course yet" extra={<Button onClick={() => navigate('/learn')}>Back to Home</Button>} />;
   }
-  const kicker = `${stageLabel(sales, 'sales')} · Sales training`;
+  // G-07. RETIRED: const kicker = `${stageLabel(sales, 'sales')} · Sales training`;
+  const kicker = `${stageLabel(sales, 'sales')} · Learning · Sales learning`;
   if (!sales.open) {
     return (
       <StageLocked
         stage={kicker}
-        title="Sales training opens when Product learning is finished"
-        text={`You have finished ${learning.done} of ${learning.total} modules. Pass the rest of the module quizzes and Sales training opens by itself.`}
-        cta="Continue learning"
+        title="Sales learning opens when Product learning is finished"
+        text={`You have finished ${learning.done} of ${learning.total} modules. Pass the rest of the module quizzes and Sales learning opens by itself.`}
+        cta="Continue Product learning"
         to={`/learn/programs/${programId}`}
         note={`Already know ${view?.program?.product?.name || 'the product'}? Ask your admin to switch Product learning off for you.`}
       />
@@ -218,13 +221,13 @@ export default function SalesHome() {
   if (state.complete) {
     return (
       <div className="tq tq-in-app">
-        <PageHead kicker={kicker} title={<>Sales training is <Hl>finished</Hl></>} pill={<StatusPill status="done" />} lead={`You passed all ${state.total} ${basics.name} quizzes. Practise is open.`} />
+        <PageHead kicker={kicker} title={<>Sales learning is <Hl>finished</Hl></>} pill={<StatusPill status="done" />} lead={`You passed all ${state.total} ${basics.name} quizzes. Learning is finished and Practise is open.`} />
         <NextBand band={{ title: 'Make your first practice call', line: 'Talk to an AI buyer and use what you learned. Your first call sets your readiness on six skills.', cta: 'Go to Practise', icon: 'phone', to: `/learn/programs/${programId}/roleplay` }} />
         <div className="tq-wrap stretch">
           <section className="tq-card" style={{ flex: '1 1 520px' }} aria-labelledby="basics-h">
             <CardHead icon="check" tone="done" id="basics-h" title={basics.name} sub={`${state.doneCount} of ${state.total} topics done · pass mark ${basics.passMark}%`} />
             <Topics programId={programId} data={data} state={state} short />
-            <p className="tq-small">Every topic stays open. Read or try any of them again. Your best quiz score counts.</p>
+            <p className="tq-small">Every topic stays open. Read any of them again. Your best quiz score counts.</p>
           </section>
           <section className="tq-card tq-sidecard" aria-labelledby="learned-h">
             <CardHead icon="flag" id="learned-h" title="What you learned" />
@@ -233,7 +236,8 @@ export default function SalesHome() {
             </ul>
           </section>
         </div>
-        <BetaCards programId={programId} beta={data.beta} product={view?.program?.product?.name} />
+        {/* 23 Dec 2026: "More ways to sell" (Calling, Emails) left Sales learning; kept for Practise later. RETIRED:
+        <BetaCards programId={programId} beta={data.beta} product={view?.program?.product?.name} /> */}
       </div>
     );
   }
@@ -272,9 +276,12 @@ export default function SalesHome() {
               </li>
             ))}
           </ol>
+          {/* G-07: hands-on practice moved out of the topic */}
+          <p className="tq-small">Hands-on practice is in Practise.</p>
         </section>
       </div>
-      <BetaCards programId={programId} beta={data.beta} product={view?.program?.product?.name} />
+      {/* 23 Dec 2026: "More ways to sell" (Calling, Emails) left Sales learning; kept for Practise later. RETIRED:
+      <BetaCards programId={programId} beta={data.beta} product={view?.program?.product?.name} /> */}
     </div>
   );
 }

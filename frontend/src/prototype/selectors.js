@@ -2,6 +2,12 @@ import dayjs from 'dayjs';
 import { BUYERS, PERSONAS, ROLE_LABEL, baseLessonBlocks } from './data.js';
 import { BASICS, TOPIC_STEPS } from './salesData.js';
 
+/**
+ * OPEN-ALL (development): every stage, Sales topic and topic step is open for the learner, so the
+ * prototype can be checked without finishing the stage before. Set to false to bring the locks back.
+ */
+export const OPEN_ALL = false;
+
 export const lessonKey = (productId, n, i) => `${productId}:${n}:${i}`;
 
 /** A lesson as learners see it now: the approved text plus every approved update. */
@@ -155,7 +161,7 @@ export function salesView(state) {
     // Retired by G-07: const stepsDone = done ? ['learn', 'see', 'try'] : steps[t.id] ?? [];
     // Saved data from before G-07 may still hold 'try': it is no longer a step, so it is left out
     const stepsDone = done ? ['learn', 'see'] : (steps[t.id] ?? []).filter((k) => k !== 'try');
-    const status = done ? 'done' : previousDone ? 'here' : 'locked';
+    const status = done ? 'done' : previousDone || OPEN_ALL ? 'here' : 'locked';
     previousDone = previousDone && done;
     const at = TOPIC_STEPS.findIndex((s) => s.key !== 'quiz' && !stepsDone.includes(s.key));
     const now = at === -1 ? TOPIC_STEPS.length - 1 : at;
@@ -224,9 +230,9 @@ export function stagesFor(state, view = courseView(state)) {
     learn: { done: salesDone, current: current === 'learning' || current === 'sales' },
     // What each stage needs, met or not, for the stage boxes and the menu
     learning: { done: learningDone, at: f.learning, met: learningMet },
-    sales: { open: learningDone, done: salesDone, at: f.sales, view: sales },
-    practise: { open: salesDone, done: practiseDone, at: f.practise, readinessMet, callsMet, calls, minCalls },
-    cert: { open: practiseDone, done: certDone, at: f.cert, passed: passedCert.length, need: s.certBuyers },
+    sales: { open: OPEN_ALL || learningDone, done: salesDone, at: f.sales, view: sales },
+    practise: { open: OPEN_ALL || salesDone, done: practiseDone, at: f.practise, readinessMet, callsMet, calls, minCalls },
+    cert: { open: OPEN_ALL || practiseDone, done: certDone, at: f.cert, passed: passedCert.length, need: s.certBuyers },
     // Without the kept "finished" dates: used to date a stage the moment it is finished
     met: { learning: learningMet, sales: sales.allDone, practise: readinessMet && callsMet, cert: passedCert.length >= s.certBuyers },
   };

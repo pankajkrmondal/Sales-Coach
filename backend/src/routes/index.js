@@ -463,6 +463,8 @@ const personaBuild = z.object({
   // G-04 (19 Dec 2026): how the buyer plays, set by the admin; stored in the card (mood: practice only)
   mood: z.enum(['easy', 'realistic', 'tough']).nullish(),
   prompt: z.string().trim().max(500, 'Keep the short prompt under 500 characters').nullish(),
+  // BUYER-MOODS (23 Dec 2026): the buyer's mood from real calls (buyer.js BUYER_SENTIMENTS); practice only
+  sentiment: z.enum(['interested', 'busy', 'needs_approval', 'has_a_tool', 'price_focused', 'sceptical', 'not_interested', 'annoyed']).nullish(),
 });
 const personaEdit = z
   .object({ card: z.record(z.string(), z.unknown()), is_certification: z.boolean() })

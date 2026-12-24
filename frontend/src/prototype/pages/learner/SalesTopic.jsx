@@ -4,7 +4,7 @@ import { useProto } from '../../store.jsx';
 import { TOPIC_STEPS, drillTitle } from '../../salesData.js';
 import Icon from '../../icons.jsx';
 import { ArrowLink, Band, Button, IconTile, LinkButton, Pill } from '../../ui.jsx';
-import { SALES_PATH, courseView, stagesFor, topicPath } from '../../selectors.js';
+import { OPEN_ALL, SALES_PATH, courseView, stagesFor, topicPath } from '../../selectors.js';
 import LockedStage from './LockedStage.jsx';
 import { AnswerReview, QuizFacts, QuizQuestion, scoreQuiz } from './QuizParts.jsx';
 // G-07: TryIt is retired (commented out in SalesSteps.jsx); its practice is the topic's drill in Practise
@@ -17,7 +17,7 @@ function Steps({ topic, step, preview }) {
       {TOPIC_STEPS.map((s, i) => {
         const here = s.key === step;
         const done = topic.status === 'done' || topic.stepsDone.includes(s.key);
-        const open = preview || here || i <= topic.now;
+        const open = OPEN_ALL || preview || here || i <= topic.now;
         let note = s.minutes ? `${s.minutes} min` : `${topic.quiz.length} questions`;
         if (done) note = 'Done';
         else if (s.key === 'quiz' && open && !here) note = 'Open now';
@@ -271,7 +271,7 @@ function TopicPage({ topicId, step }) {
   const topic = sales.topics.find((t) => t.id === topicId);
   const at = TOPIC_STEPS.findIndex((s) => s.key === step);
   // Kept from when the page opened: a failed quiz closes its own step behind the result
-  const wasOpen = useRef(!!topic && at !== -1 && (preview || (topic.status !== 'locked' && at <= topic.now)));
+  const wasOpen = useRef(!!topic && at !== -1 && (OPEN_ALL || preview || (topic.status !== 'locked' && at <= topic.now)));
 
   useEffect(() => {
     window.scrollTo(0, 0);

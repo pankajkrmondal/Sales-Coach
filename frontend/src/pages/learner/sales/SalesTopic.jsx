@@ -31,7 +31,7 @@ function TopicPanel({ programId, data, state, topicId, step }) {
               <li key={t.id} className="tq-topic here">
                 <div className="tq-topic-row">
                   <span className={`tq-topic-num${s.complete ? ' done' : ' now'}`}>{s.complete ? <CheckOutlined /> : i + 1}</span>
-                  <div><b>{t.title}</b><span>4 steps · {s.stepsDone} done</span></div>
+                  <div><b>{t.title}</b><span>{STEPS.length} steps · {s.stepsDone} done</span></div>
                 </div>
                 <ul className="tq-steps">
                   {STEPS.map((st, j) => {
@@ -57,7 +57,7 @@ function TopicPanel({ programId, data, state, topicId, step }) {
               <span className={`tq-topic-num${s.complete ? ' done' : ''}`}>{s.complete ? <CheckOutlined /> : i + 1}</span>
               <div>
                 <b>{t.title}</b>
-                <span>{s.complete ? `Done · quiz ${s.quiz?.best ?? 100}%` : s.open ? `${s.stepsDone} of 4 steps done` : `Opens after topic ${i}`}</span>
+                <span>{s.complete ? `Done · quiz ${s.quiz?.best ?? 100}%` : s.open ? `${s.stepsDone} of ${STEPS.length} steps done` : `Opens after topic ${i}`}</span>
               </div>
               {!s.open && <LockOutlined className="tq-topic-lock" />}
             </>
@@ -145,8 +145,13 @@ function SeeStep({ topic, onDone, saving }) {
         </div>
       </div>
       {see.note && <div className="tq-note"><AimOutlined /><div><b>{see.note[0]}</b> {see.note[1]}</div></div>}
+      {/* G-07 (23 Dec 2026): Try it left the topic; See it goes to the quiz. RETIRED:
       <Foot hint="Next: your turn to reply">
         <Button type="primary" size="large" loading={saving} onClick={onDone}>Try it yourself <ArrowRightOutlined /></Button>
+      </Foot> */}
+      <div className="tq-note"><AimOutlined /><div><b>Try it out loud in Practise.</b> Hands-on practice with AI buyers is in Practise, once Learning is finished.</div></div>
+      <Foot hint="Next: the quiz">
+        <Button type="primary" size="large" loading={saving} onClick={onDone}>Take the quiz <ArrowRightOutlined /></Button>
       </Foot>
     </>
   );
@@ -190,6 +195,7 @@ function Feedback({ fb, passMark, quizCount, onAgain, onQuiz }) {
   );
 }
 
+// eslint-disable-next-line no-unused-vars -- G-07: Try it is retired, kept for now
 function TryStep({ programId, topic, saved, passMark, onFeedback, onQuiz }) {
   const { message } = App.useApp();
   const { tryIt } = topic;
@@ -279,7 +285,7 @@ function QuizStep({ programId, n, topic, basics, saved, nextTopic, onResult, onN
   let resultText = '';
   if (result) {
     if (!result.passed) resultText = passedBefore ? `You passed this quiz before, with ${saved.best}%. That score stays.` : `You need ${basics.passMark}%. Go through the topic again, then take the quiz again. The topic starts again from Learn it.`;
-    else resultText = nextTopic ? `Topic ${n} is done. Topic ${n + 1} is open.` : `Topic ${n} is done, and so is Sales training. Practise is open.`;
+    else resultText = nextTopic ? `Topic ${n} is done. Topic ${n + 1} is open.` : `Topic ${n} is done, and so is Learning. Practise is open.`;
   }
 
   return (
@@ -327,7 +333,7 @@ function QuizStep({ programId, n, topic, basics, saved, nextTopic, onResult, onN
       ) : result.passed || passedBefore ? (
         <Foot hint="Your best quiz score counts.">
           <Button size="large" onClick={() => { setResult(null); setAnswers(blank()); }}>Take it again</Button>
-          <Button type="primary" size="large" onClick={onNext}>{nextTopic ? 'Start the next topic' : 'Back to Sales training'} <ArrowRightOutlined /></Button>
+          <Button type="primary" size="large" onClick={onNext}>{nextTopic ? 'Start the next topic' : 'Back to Sales learning'} <ArrowRightOutlined /></Button>
         </Foot>
       ) : (
         <Foot hint="The topic starts again from Learn it.">
@@ -338,7 +344,7 @@ function QuizStep({ programId, n, topic, basics, saved, nextTopic, onResult, onN
   );
 }
 
-/** One Sales basics topic: Learn it, See it, Try it, Quiz, with the topics on the left. */
+/** One Sales basics topic: Learn it, See it, Quiz (G-07: Try it left), with the topics on the left. */
 export default function SalesTopic() {
   const { programId, topicId, step = 'learn' } = useParams();
   const navigate = useNavigate();
@@ -361,18 +367,20 @@ export default function SalesTopic() {
   if (!data.available || !sales.open) return <Navigate to={salesPath(programId)} replace />;
   const idx = data.basics.topics.findIndex((t) => t.id === topicId);
   if (idx < 0) {
-    return <Result status="404" title="This topic is not here" subTitle="It may have moved. Your next step is on the Sales training page." extra={<Button onClick={() => navigate(salesPath(programId))}>Back to Sales training</Button>} />;
+    return <Result status="404" title="This topic is not here" subTitle="It may have moved. Your next step is on the Sales learning page." extra={<Button onClick={() => navigate(salesPath(programId))}>Back to Sales learning</Button>} />;
   }
   const topic = data.basics.topics[idx];
   const s = state.topics[idx];
   const stepIdx = STEPS.findIndex((x) => x.key === step);
   if (!s.open) return <Navigate to={salesPath(programId)} replace />;
+  // G-07: an old Try it link opens See it
+  if (step === 'try') return <Navigate to={salesPath(programId, topic.id, 'see')} replace />;
   const holding = step === 'quiz' && holdQuiz === topic.id;
   if (stepIdx < 0 || (!s.stepOpen[step] && !holding)) return <Navigate to={salesPath(programId, topic.id, s.next || 'learn')} replace />;
 
   const go = (st) => navigate(salesPath(programId, topic.id, st));
   const nextTopic = data.basics.topics[idx + 1] || null;
-  const minutes = data.steps[stepIdx]?.minutes;
+  const minutes = (data.steps || []).find((x) => x.key === step)?.minutes;
 
   let body;
   const readAndGo = (doneAlready, next) => {
@@ -380,20 +388,16 @@ export default function SalesTopic() {
     else read.mutate({ topicId: topic.id, step }, { onSuccess: () => go(next) });
   };
   if (step === 'learn') body = <LearnStep topic={topic} saving={read.isPending} onDone={() => readAndGo(s.done.learn, 'see')} />;
-  else if (step === 'see') body = <SeeStep topic={topic} saving={read.isPending} onDone={() => readAndGo(s.done.see, 'try')} />;
-  else if (step === 'try') {
-    body = (
-      <TryStep
-        key={topic.id}
-        programId={programId}
-        topic={topic}
-        saved={s.tried}
-        passMark={data.basics.passMark}
-        onFeedback={(saved) => setTopic(topic.id, saved.progress)}
-        onQuiz={() => go('quiz')}
-      />
-    );
-  } else {
+  // G-07 (23 Dec 2026): See it goes to the quiz. RETIRED: onDone={() => readAndGo(s.done.see, 'try')}
+  else if (step === 'see') body = <SeeStep topic={topic} saving={read.isPending} onDone={() => readAndGo(s.done.see, 'quiz')} />;
+  // G-07: RETIRED, the Try it step (TryStep stays in this file, unused):
+  // else if (step === 'try') {
+  //   body = (
+  //     <TryStep key={topic.id} programId={programId} topic={topic} saved={s.tried} passMark={data.basics.passMark}
+  //       onFeedback={(saved) => setTopic(topic.id, saved.progress)} onQuiz={() => go('quiz')} />
+  //   );
+  // }
+  else {
     body = (
       <QuizStep
         key={topic.id}
@@ -419,9 +423,9 @@ export default function SalesTopic() {
       <TopicPanel programId={programId} data={data} state={state} topicId={topic.id} step={step} />
       <main className="tq-sales-main card">
         <div className="tq-crumb">
-          <Link to={salesPath(programId)}>Sales training</Link> / <Link to={salesPath(programId)}>{data.basics.name}</Link> / {topic.title}
+          <Link to={salesPath(programId)}>Sales learning</Link> / <Link to={salesPath(programId)}>{data.basics.name}</Link> / {topic.title}
         </div>
-        <div className="tq-meta">Step {stepIdx + 1} of 4 · {STEPS[stepIdx].label}{minutes ? ` · about ${minutes} minutes` : ''}</div>
+        <div className="tq-meta">Step {stepIdx + 1} of {STEPS.length} · {STEPS[stepIdx].label}{minutes ? ` · about ${minutes} minutes` : ''}</div>
         {body}
       </main>
     </div>

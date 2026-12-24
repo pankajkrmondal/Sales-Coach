@@ -56,13 +56,13 @@ export default function SalesMore() {
   if (sales.isLoading || !data) return <Spin />;
   if (!data.available || !sales.open) return <Navigate to={salesPath(programId)} replace />;
   const c = data.beta.find((x) => x.id === categoryId);
-  if (!c) return <Result status="404" title="This page is not here" extra={<Button onClick={() => navigate(salesPath(programId))}>Back to Sales training</Button>} />;
+  if (!c) return <Result status="404" title="This page is not here" extra={<Button onClick={() => navigate(salesPath(programId))}>Back to Sales learning</Button>} />;
   const example = c.example;
 
   return (
     <div className="tq tq-in-app">
       <PageHead
-        crumbs={<Crumbs items={[{ label: 'Sales training', to: salesPath(programId) }, { label: c.name }]} />}
+        crumbs={<Crumbs items={[{ label: 'Sales learning', to: salesPath(programId) }, { label: c.name }]} />}
         title={c.name}
         pill={<BetaTag sm={false} />}
         lead={c.text}

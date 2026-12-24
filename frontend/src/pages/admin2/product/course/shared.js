@@ -89,9 +89,47 @@ export const BUYER_PROMPT_MAX = 500;
 export const BUYER_PROMPT_HELP =
   'The AI uses it to write the buyer, and the buyer follows it in every call. For example: sceptical about employee privacy; asks twice where the data is stored.';
 export const moodHelp = (key) => BUYER_MOODS.find(([k]) => k === key)?.[2] || '';
-/** "Tough mood" for a practice buyer with a mood; null otherwise (certification, or the learner picks). */
+
+/**
+ * BUYER-MOODS (23 Dec 2026): the buyer moods the admin picks, as in real sales calls, instead of Easy,
+ * Realistic and Tough. [key, label, what the buyer feels and does, level]. The level (easy | realistic |
+ * tough) is still sent as `mood`, so calls work as before; the key is sent as `sentiment`. The text
+ * fills "How the buyer feels and acts" (the short prompt). Same keys as the server (buyer.js BUYER_SENTIMENTS).
+ */
+export const BUYER_SENTIMENTS = [
+  ['interested', 'Interested', 'Curious and open. Asks how it works, what it costs and how to start a trial, and is happy to agree a next step if the answers are clear.', 'easy'],
+  ['busy', 'Busy', 'Short on time and in the middle of something. Wants the point in a minute and may ask for a call back later unless the salesperson is quick and relevant.', 'realistic'],
+  ['needs_approval', 'Needs approval', 'Likes the idea but must check with the boss or finance before deciding, and avoids giving a date for that.', 'realistic'],
+  ['has_a_tool', 'Already has a tool', 'Already uses another tool or timesheets and says the need is covered. Needs a clear reason to compare or switch.', 'realistic'],
+  ['price_focused', 'Price-focused', 'Keeps coming back to the cost, asks for a discount and wants to know what they get for the money.', 'realistic'],
+  ['sceptical', 'Sceptical', 'Doubts the claims. Pushes back on vague answers and asks for proof, examples and numbers before accepting anything.', 'tough'],
+  ['not_interested', 'Not interested', 'Says no early and wants to end the call. Keeps talking only if the salesperson gives a reason that fits their business.', 'tough'],
+  ['annoyed', 'Annoyed', 'Irritated by too many calls from salespeople. Ready to hang up unless the salesperson is respectful, quick and relevant.', 'tough'],
+];
+export const DEFAULT_BUYER_SENTIMENT = 'busy';
+export const sentimentOf = (key) => BUYER_SENTIMENTS.find(([k]) => k === key) || null;
+/** The text that fills "How the buyer feels and acts" for a mood. */
+export const sentimentText = (key) => sentimentOf(key)?.[2] || '';
+/** The level a mood plays at (sent as `mood`). */
+export const sentimentLevel = (key) => sentimentOf(key)?.[3] || DEFAULT_BUYER_MOOD;
+/** A buyer built before BUYER-MOODS has only a level: the mood shown for it. */
+export const sentimentFromLevel = (level) => ({ easy: 'interested', realistic: 'busy', tough: 'sceptical' })[level] || '';
+/**
+ * The text after a mood change: the new mood's text when the box still holds the old mood's text (or
+ * nothing); what the admin wrote otherwise, so their own words are never lost.
+ */
+export const syncedPrompt = (prompt, fromKey, toKey) => {
+  const now = String(prompt || '').trim();
+  return !now || now === sentimentText(fromKey) ? sentimentText(toKey) : prompt;
+};
+export const BUYER_FEEL_HELP =
+  'Filled in from the mood; change it or add what you heard in real calls, for example: uses Excel timesheets today; asks twice where the data is stored. The AI writes the buyer from it, and the buyer follows it in every call.';
+
+/** RETIRED (BUYER-MOODS): "Tough mood" for a practice buyer with a mood. Now "Busy buyer" from its mood (card.sentiment), else the level. */
 export function moodText(persona) {
   if (persona?.is_certification) return null;
+  const s = sentimentOf(persona?.card?.sentiment);
+  if (s) return `${s[1]} buyer`;
   const mood = BUYER_MOODS.find(([k]) => k === persona?.card?.mood);
   return mood ? `${mood[1]} mood` : null;
 }

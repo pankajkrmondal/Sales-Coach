@@ -39,6 +39,24 @@ export function difficultyNote(level) {
   return text ? `\n\n# Your mood today\n\n${text}` : '';
 }
 
+/**
+ * BUYER-MOODS (23 Dec 2026): the moods the admin picks for a practice buyer, taken from real sales calls.
+ * Each plays at one of the levels above (card.mood stays easy | realistic | tough, so calls and scoring
+ * work as before); the key is kept in card.sentiment and its label is what admins and learners see.
+ * Same list as the admin's (frontend course/shared.js BUYER_SENTIMENTS).
+ */
+export const BUYER_SENTIMENTS = Object.freeze({
+  interested: { label: 'Interested', level: 'easy' },
+  busy: { label: 'Busy', level: 'realistic' },
+  needs_approval: { label: 'Needs approval', level: 'realistic' },
+  has_a_tool: { label: 'Already has a tool', level: 'realistic' },
+  price_focused: { label: 'Price-focused', level: 'realistic' },
+  sceptical: { label: 'Sceptical', level: 'tough' },
+  not_interested: { label: 'Not interested', level: 'tough' },
+  annoyed: { label: 'Annoyed', level: 'tough' },
+});
+export const SENTIMENT_KEYS = Object.freeze(Object.keys(BUYER_SENTIMENTS));
+
 /** G-04: the most a short prompt may hold (route personaBuild, storedCardSchema). */
 export const ADMIN_PROMPT_MAX = 500;
 

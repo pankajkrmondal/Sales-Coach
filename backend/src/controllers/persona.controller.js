@@ -80,11 +80,12 @@ export const buildPersonaNow = catchAsync(async (req, res) => {
   const program = await salesProgram(req.params.productId, req.user);
   // G-04 (19 Dec 2026): RETIRED, const { is_certification, note, ...spec } = req.body;
   // mood and prompt: how the buyer plays, set by the admin (stored in the card); note stays for /admin/classic
-  const { is_certification, note, mood, prompt, ...spec } = req.body;
+  // BUYER-MOODS: sentiment is the buyer's mood from real calls (it sets mood, the level)
+  const { is_certification, note, mood, prompt, sentiment, ...spec } = req.body;
   try {
     const { persona, costUsd } = await buildPersona({
       // G-04 (19 Dec 2026): RETIRED, programId: program.id, spec, kind: 'admin', isCertification: !!is_certification, note: note || null, userId: req.user.id,
-      programId: program.id, spec, kind: 'admin', isCertification: !!is_certification, note: note || null, mood: mood || null, prompt: prompt || null, userId: req.user.id,
+      programId: program.id, spec, kind: 'admin', isCertification: !!is_certification, note: note || null, mood: mood || null, prompt: prompt || null, sentiment: sentiment || null, userId: req.user.id,
     });
     res.json({ success: true, persona, costUsd });
   } catch (err) {

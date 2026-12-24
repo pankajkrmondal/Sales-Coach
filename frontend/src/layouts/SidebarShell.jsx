@@ -29,8 +29,9 @@ const initials = (name = '') => name.split(/\s+/).filter(Boolean).slice(0, 2).ma
  *   context      { icon, label } pill under the brand
  *   footer       extra controls above the user card (portal switch, approval note…)
  *   className    extra class on the outer frame (e.g. to tint the Admin Panel)
+ *   defaultOpenKeys  submenus open at first (G-07: the learner's Learning group)
  */
-export default function SidebarShell({ items, selectedKey, onSelect, title, context, footer, className = '', children }) {
+export default function SidebarShell({ items, selectedKey, onSelect, title, context, footer, className = '', defaultOpenKeys, children }) {
   const { user, logout } = useAuth();
   const { isDark, mode, setTheme } = useTheme();
   const navigate = useNavigate();
@@ -99,7 +100,7 @@ export default function SidebarShell({ items, selectedKey, onSelect, title, cont
               <span>{context.label}</span>
             </div>
           )}
-          <Menu mode="inline" selectedKeys={[selectedKey]} items={items} onClick={({ key }) => onSelect(key)} />
+          <Menu mode="inline" selectedKeys={[selectedKey]} defaultOpenKeys={defaultOpenKeys} items={items} onClick={({ key }) => onSelect(key)} />
           <div className="mw-side-foot">
             {footer}
             <Dropdown menu={userMenu} trigger={['click']} placement="topLeft">

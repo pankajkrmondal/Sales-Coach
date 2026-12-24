@@ -3,19 +3,19 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../../../services/api.js';
 
 /**
- * Sales training (stage 2 of 4): content and the learner's saved progress from
+ * Sales learning (G-07: the second part of stage 1 of 3, Learning): content and the learner's saved progress from
  * GET /learn/programs/:id/sales. Steps are saved by the server (POST .../step, .../try,
  * .../quiz), which also checks the order below; the pages use useSales() and salesPath().
  *
  * Rules (as the prototype): topics open in order; a topic's steps open in order
- * (Learn it, See it, Try it, Quiz); passing the quiz finishes the topic; a failed quiz
+ * (Learn it, See it, Quiz; G-07 took Try it out); passing the quiz finishes the topic; a failed quiz
  * starts the topic again from Learn it. Practise opens when every topic is done.
  */
 
 export const STEPS = [
   { key: 'learn', label: 'Learn it' },
   { key: 'see', label: 'See it' },
-  { key: 'try', label: 'Try it' },
+  // G-07 (23 Dec 2026): RETIRED, Try it left the topic (hands-on practice is in Practise): { key: 'try', label: 'Try it' },
   { key: 'quiz', label: 'Quiz' },
 ];
 
@@ -33,7 +33,8 @@ function topicState(topic, p, open, admin) {
     learn: open,
     see: open && (admin || done.learn),
     try: open && (admin || done.see),
-    quiz: open && (admin || done.try),
+    // G-07: the quiz opens after See it. RETIRED: quiz: open && (admin || done.try),
+    quiz: open && (admin || done.see),
   };
   return {
     id: topic.id,
@@ -80,7 +81,7 @@ export function learningOf(view) {
 }
 
 /**
- * Everything the Sales training pages, the Home page and the sidebar need.
+ * Everything the Sales learning pages, the Home page and the sidebar need.
  * `view` is the course (GET /learn/programs/:id), shared with the other pages' cache.
  */
 export function useSales(programId) {
@@ -145,8 +146,15 @@ export function useSales(programId) {
 /** "the Acme sales team", or "your sales team" when the course has no product name (G-02: every product has Sales training). */
 export const salesTeam = (product) => (product ? `the ${product} sales team` : 'your sales team');
 
-/** "Stage 3 of 4" for a stage key: four stages with Sales training, three without. */
+/**
+ * G-07 (23 Dec 2026): "Stage 1 of 3" for Product learning or Sales learning (both parts of Learning),
+ * "Stage 2 of 3" for Practise, "Stage 3 of 3" for Certification.
+ * RETIRED: four stages with Sales training, three without:
+ * const order = sales?.available ? ['learning', 'sales', 'practise', 'certification'] : ['learning', 'practise', 'certification'];
+ */
+// eslint-disable-next-line no-unused-vars
 export function stageLabel(sales, key) {
-  const order = sales?.available ? ['learning', 'sales', 'practise', 'certification'] : ['learning', 'practise', 'certification'];
-  return `Stage ${order.indexOf(key) + 1} of ${order.length}`;
+  const order = ['learn', 'practise', 'certification'];
+  const k = key === 'learning' || key === 'sales' ? 'learn' : key;
+  return `Stage ${order.indexOf(k) + 1} of ${order.length}`;
 }

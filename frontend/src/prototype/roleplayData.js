@@ -62,7 +62,8 @@ const c = (text) => ({ stage: 'close', text });
 
 export const SCRIPTS = {
   rohan: {
-    org: 'Kestrelway Interiors · design and build · 180 people in two offices',
+    // REAL-TOWNS (23 Dec 2026). RETIRED: org: 'Kestrelway Interiors · design and build · 180 people in two offices',
+    org: 'Kestrelway Interiors · design and build · 180 people, Pune (Baner office and site teams)',
     first: 'I have ten minutes. Why should I look at another tool?',
     lines: [
       d('We are 180 people in two offices. Projects run late, and I only hear about it at the month-end review.', 'visibility'),
@@ -147,7 +148,7 @@ export const SCRIPTS = {
   meera: {
     first: 'My people are already stretched. Why would they welcome one more tool?',
     lines: [
-      d('We have 900 people in four cities. Appraisals are a fight every year, because nobody trusts the numbers.', 'appraisals'),
+      d('We have 900 people across our hospitals and clinics in Coimbatore. Appraisals are a fight every year, because nobody trusts the numbers.', 'appraisals'),
       d('Team leads rate people from memory. The loudest people do best.'),
       p('If it records their work, will my nurses and staff feel watched?', 'privacy'),
       p('Hmm. And who sets it up in each city? My HR team is small.', 'effort'),

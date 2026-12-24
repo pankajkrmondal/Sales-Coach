@@ -915,6 +915,31 @@ a.mw-link-card:hover { border-color: var(--mw-primary); box-shadow: 0 2px 10px r
 .mw-nav-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
 .mw-nav-mark { font-size: 12px; color: var(--mw-faint); margin: 0 !important; }
 .mw-nav-mark.done { color: #22a45d; font-size: 14px; }
+/* G-07: "3 of 5" on Sales learning in the menu */
+.mw-nav-count { font-size: 12px; font-weight: 600; color: var(--mw-primary); white-space: nowrap; }
+
+/* G-07 (23 Dec 2026): the sidebar menu as the prototype's (tq.css .tq-nav-item): items 44px with 12px padding,
+   the icon then the text 14px after it, and the Learning group (an Antd submenu) bold with its two parts
+   indented under its text, on no grey block, and never purple because a part is open. */
+.mw-sider .ant-menu { padding: 4px 8px; }
+.mw-sider .ant-menu-item .anticon,
+.mw-sider .ant-menu-submenu-title .anticon { font-size: 18px; margin: 0 14px 0 0 !important; }
+.mw-sider .ant-menu-item .ant-menu-title-content,
+.mw-sider .ant-menu-submenu-title .ant-menu-title-content { margin-inline-start: 0 !important; }
+.mw-sider .ant-menu-submenu-title {
+  display: flex; align-items: center; width: 100%; height: 44px; line-height: 44px; margin: 3px 0; padding: 0 12px !important;
+  border-radius: 12px; font-size: 14.5px; font-weight: 600; color: var(--mw-text) !important;
+}
+.mw-sider .ant-menu-submenu-title:hover { background: var(--mw-surface-2) !important; }
+.mw-sider .ant-menu-submenu-title .anticon + span { margin-inline-start: 0 !important; }
+.mw-sider .ant-menu-submenu-title { padding-left: 16px !important; }
+.mw-sider .ant-menu-submenu-selected > .ant-menu-submenu-title,
+.mw-sider .ant-menu-submenu-selected > .ant-menu-submenu-title .anticon { color: var(--mw-text) !important; }
+.mw-sider .ant-menu-submenu-title .ant-menu-submenu-arrow { color: var(--mw-muted); inset-inline-end: 14px; }
+.mw-sider .ant-menu-submenu-title .mw-nav-label { padding-right: 26px; }
+.mw-sider .ant-menu-sub.ant-menu-inline { background: transparent !important; }
+.mw-sider .ant-menu-sub .ant-menu-item { padding-left: 44px !important; margin-block: 2px; }
+.mw-sider .ant-menu-sub .ant-menu-item:not(.ant-menu-item-selected) { font-weight: 400; }
 .mw-side-foot { margin-top: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .mw-side-switch.ant-btn { justify-content: flex-start; font-weight: 600; color: var(--mw-primary) !important; }
 .mw-side-user {
@@ -1526,3 +1551,86 @@ a.tq-topic-row:hover { background: var(--mw-surface-2); }
 
 /* Icon after a link that opens in a new tab (lessons, reviews) */
 .md .md-newtab { font-size: 0.8em; margin-left: 3px; vertical-align: baseline; }
+
+/* BUILD-PROGRESS (23 Dec 2026): Add a buyer, while the AI builds the buyer (AddBuyer.jsx BuildProgress) */
+.mw-build { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; border-radius: 14px; border: 1px solid var(--mw-border, #e6e3f5); background: linear-gradient(135deg, #f6f3ff 0%, #ffffff 70%); }
+.mw-build-head { display: flex; align-items: center; gap: 10px; }
+.mw-build-clock { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--mw-muted, #6b6880); font-size: 13px; }
+.mw-build-spin { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid #ddd6fe; border-top-color: var(--mw-primary, #6d4aff); animation: mw-build-spin 0.8s linear infinite; flex: none; }
+@keyframes mw-build-spin { to { transform: rotate(360deg); } }
+.mw-build-bar { height: 8px; border-radius: 99px; background: #ece8fb; overflow: hidden; }
+.mw-build-bar > span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--mw-primary, #6d4aff), #a78bfa); transition: width 1s linear; }
+.mw-build-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; color: var(--mw-muted, #6b6880); }
+.mw-build-steps li { display: flex; align-items: center; gap: 10px; }
+.mw-build-steps li.now { color: var(--mw-text, #1f1b2e); font-weight: 600; }
+.mw-build-steps li.done { color: var(--mw-text, #1f1b2e); }
+.mw-build-dot { width: 18px; height: 18px; border-radius: 50%; border: 2px solid #d4cff0; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; flex: none; }
+.mw-build-steps li.done .mw-build-dot { background: var(--mw-primary, #6d4aff); border-color: var(--mw-primary, #6d4aff); color: #fff; }
+.mw-build-steps li.now .mw-build-dot { border-color: var(--mw-primary, #6d4aff); box-shadow: 0 0 0 3px #ede9fe; animation: mw-build-pulse 1.2s ease-in-out infinite; }
+@keyframes mw-build-pulse { 50% { box-shadow: 0 0 0 6px #ede9fe; } }
+@media (prefers-reduced-motion: reduce) { .mw-build-spin, .mw-build-steps li.now .mw-build-dot { animation: none; } .mw-build-bar > span { transition: none; } }
+/* BUILD-PROGRESS: inside its modal, the panel has no box of its own */
+.ant-modal .mw-build { border: none; background: none; padding: 4px 2px; }
+
+/* SIMPLE-BUYER (23 Dec 2026): the short buyer card (BuyerEditor.jsx BuyerCard), in the buyer modal */
+.ant-modal .tq-box[aria-label^="Edit AI buyer"], .ant-modal .tq-box[aria-label^="AI buyer"] { border: none; padding: 0; background: none; box-shadow: none; }
+.mw-buyer-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 14px; background: linear-gradient(135deg, #f6f3ff 0%, #ffffff 75%); border: 1px solid #e6e3f5; }
+.mw-buyer-card-head { display: flex; align-items: center; gap: 12px; }
+.mw-buyer-avatar { width: 44px; height: 44px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; color: #fff; background: linear-gradient(135deg, var(--mw-primary, #6d4aff), #a78bfa); }
+.mw-buyer-name { font-weight: 700; font-size: 16px; }
+.mw-buyer-tags { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.mw-buyer-tag { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 99px; background: #ece8fb; color: var(--mw-primary, #6d4aff); white-space: nowrap; }
+.mw-buyer-tag.mood { background: #fff4e5; color: #9a5b00; }
+.mw-buyer-label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--mw-muted, #6b6880); margin-bottom: 4px; }
+.mw-buyer-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+/* SIMPLE-BUYER: the buyer modal fills the screen; the card stays a readable width */
+.mw-modal-full { top: 0 !important; max-width: 100vw !important; padding: 0 !important; margin: 0 !important; }
+/* Full width too. RETIRED: padding 20px max(24px, calc((100vw - 900px) / 2)) */
+.mw-modal-full .ant-modal-content { min-height: 100vh; border-radius: 0 !important; padding: 20px 40px !important; }
+.mw-modal-full .ant-modal-close { top: 20px; inset-inline-end: 24px; }
+.mw-buyer-oneline { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mw-buyer-list { font-size: 13.5px; list-style: none; padding-left: 0 !important; }
+.mw-buyer-list li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 6px 10px; border-radius: 8px; background: #fff; border: 1px solid #eeeaf9; }
+.mw-buyer-list li b { color: var(--mw-primary, #6d4aff); font-weight: 600; }
+
+/* ROLE-NEEDS-BUYER (23 Dec 2026): a buyer role learners cannot practise yet (BuyersView.jsx PractiseByRole) */
+.mw-role-missing { align-items: center; gap: 12px; border: 1.5px dashed #f5b14c !important; background: linear-gradient(90deg, #fff8ec 0%, #ffffff 80%) !important; border-radius: 14px; animation: mw-role-glow 2.4s ease-in-out infinite; }
+@keyframes mw-role-glow { 50% { box-shadow: 0 0 0 4px rgba(245, 177, 76, 0.18); } }
+.mw-role-missing-icon { width: 28px; height: 28px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; color: #fff; background: #f59e0b; }
+.mw-role-missing-tag { margin-left: 8px; font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: #fdecc8; color: #9a5b00; vertical-align: middle; }
+.tq-btn.mw-pulse { position: relative; animation: mw-btn-pulse 1.8s ease-out infinite; }
+@keyframes mw-btn-pulse { 0% { box-shadow: 0 0 0 0 rgba(109, 74, 255, 0.45); } 70% { box-shadow: 0 0 0 10px rgba(109, 74, 255, 0); } 100% { box-shadow: 0 0 0 0 rgba(109, 74, 255, 0); } }
+@media (prefers-reduced-motion: reduce) { .mw-role-missing, .tq-btn.mw-pulse { animation: none; } }
+.mw-role-missing { justify-content: flex-start !important; }
+.mw-role-missing > .tq-li-text { flex: 1 1 auto; min-width: 0; }
+/* BUILD-PROGRESS: a large modal */
+.mw-build-modal .ant-modal-content { padding: 36px 44px !important; border-radius: 20px !important; }
+.mw-build-modal .mw-build { gap: 20px; }
+.mw-build-modal .mw-build-head strong { font-size: 22px; }
+.mw-build-modal .mw-build-clock { font-size: 16px; }
+.mw-build-modal .mw-build-spin { width: 26px; height: 26px; border-width: 3px; }
+.mw-build-modal .mw-build-bar { height: 12px; }
+.mw-build-modal .mw-build-steps { font-size: 17px; gap: 16px; padding: 6px 0; }
+.mw-build-modal .mw-build-dot { width: 26px; height: 26px; font-size: 14px; }
+.mw-build-modal .tq-small { font-size: 15px; }
+
+/* NEW-BUYERS-FIRST (23 Dec 2026): a buyer added in the last day (BuyerList.jsx) */
+.tq-li.mw-buyer-new { background: linear-gradient(90deg, #eefbf3 0%, #ffffff 85%) !important; border: 1.5px solid #9fe2b8 !important; border-radius: 14px; animation: mw-buyer-in 0.6s ease-out, mw-buyer-glow 2.6s ease-in-out 0.6s 3; }
+@keyframes mw-buyer-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+@keyframes mw-buyer-glow { 50% { box-shadow: 0 0 0 5px rgba(34, 197, 94, 0.16); } }
+.mw-new-tag { margin-left: 8px; font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: #16a34a; color: #fff; vertical-align: middle; }
+@media (prefers-reduced-motion: reduce) { .tq-li.mw-buyer-new { animation: none; } }
+.tq-li.mw-buyer-new { padding-left: 14px !important; padding-right: 14px !important; }
+.tq-li.mw-buyer-new { margin: 4px 0 8px; }
+/* Its content lines up with the other rows: the box reaches out by its own padding */
+.tq-li.mw-buyer-new { margin: 4px -14px 8px; }
+
+/* ADD-BUYER-COLOUR (24 Dec 2026): Add a buyer (BuyerList.jsx), filled so it is easy to see */
+.tq-btn.mw-btn-add { background: linear-gradient(135deg, #16a34a, #22c55e) !important; color: #fff !important; border-color: transparent !important; font-weight: 600; box-shadow: 0 6px 16px rgba(22, 163, 74, 0.25); }
+.tq-btn.mw-btn-add:hover { background: linear-gradient(135deg, #15803d, #16a34a) !important; }
+.tq-btn.mw-btn-add:focus-visible { outline: 2px solid #15803d; outline-offset: 2px; }
+
+/* TWO-CARDS (24 Dec 2026): buyer card split in two, side by side (BuyerEditor.jsx BuyerCard) */
+.mw-buyer-cards { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
+.mw-buyer-cards > .mw-buyer-card { min-width: 0; }
+@media (max-width: 900px) { .mw-buyer-cards { grid-template-columns: minmax(0, 1fr); } }

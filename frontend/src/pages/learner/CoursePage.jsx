@@ -52,10 +52,10 @@ export default function CoursePage() {
             <TrophyOutlined />
             <div>
               <b>Product learning is finished: every module quiz is passed.</b>
-              <span>{sales.available ? 'Sales training' : 'Practise'} is open. Read any module again from the list on the left.</span>
+              <span>{sales.available ? 'Sales learning' : 'Practise'} is open. Read any module again from the list on the left.</span>
             </div>
             <Button type="primary" onClick={() => navigate(sales.available ? salesPath(programId) : `/learn/programs/${programId}/roleplay`)}>
-              Go to {sales.available ? 'Sales training' : 'Practise'} <ArrowRightOutlined />
+              Go to {sales.available ? 'Sales learning' : 'Practise'} <ArrowRightOutlined />
             </Button>
           </div>
         )}

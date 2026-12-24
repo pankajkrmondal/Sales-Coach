@@ -428,7 +428,8 @@ export default function RoleplaySession() {
             <Space wrap size={6}>
               <Typography.Text strong>Conversation stage</Typography.Text>
               <Tag color={state.mode === 'certification' ? 'purple' : 'blue'} style={{ marginInlineEnd: 0 }}>{state.mode}</Tag>
-              {state.mode !== 'certification' && <Tag style={{ marginInlineEnd: 0 }}>{MOOD_LABEL[state.difficulty] || MOOD_LABEL.realistic}</Tag>}
+              {/* BUYER-MOODS (23 Dec 2026): the buyer's mood from real calls ("Busy buyer"), else the level. RETIRED: {MOOD_LABEL[state.difficulty] || MOOD_LABEL.realistic} */}
+              {state.mode !== 'certification' && <Tag style={{ marginInlineEnd: 0 }}>{data.persona?.mood_label ? `${data.persona.mood_label} buyer` : MOOD_LABEL[state.difficulty] || MOOD_LABEL.realistic}</Tag>}
               {state.is_preview && <Tag style={{ marginInlineEnd: 0 }}>admin preview</Tag>}
               {!own && <Tag color="gold" style={{ marginInlineEnd: 0 }}>transcript of {data.session.user?.name}</Tag>}
             </Space>

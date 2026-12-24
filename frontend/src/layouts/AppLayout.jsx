@@ -1,7 +1,7 @@
 import { Tag } from 'antd';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  AimOutlined, BookOutlined, CheckCircleFilled, CodeSandboxOutlined, HomeOutlined, LockOutlined, MessageOutlined, SafetyCertificateOutlined, TeamOutlined,
+  BookOutlined, CheckCircleFilled, CodeSandboxOutlined, HomeOutlined, LockOutlined, MessageOutlined, SafetyCertificateOutlined, TeamOutlined,
 } from '@ant-design/icons';
 import { useAuth } from '../context/AuthContext.jsx';
 import { ProgramProvider, useCurrentProgram } from '../context/ProgramContext.jsx';
@@ -20,15 +20,20 @@ function sectionFor(pathname) {
   return '';
 }
 
-const TITLES = { home: 'Home', learn: 'Product learning', sales: 'Sales training', practise: 'Practise', certification: 'Certification', team: 'Team readiness' };
+// G-07 (23 Dec 2026). RETIRED: sales: 'Sales training'
+const TITLES = { home: 'Home', learn: 'Product learning', sales: 'Sales learning', practise: 'Practise', certification: 'Certification', team: 'Team readiness' };
 
-/** Menu label with a mark on the right: a lock while the stage is closed, a tick once it is done. */
+/**
+ * Menu label with a mark on the right: a lock while the stage is closed, a tick once it is done,
+ * or a count such as "3 of 5" (G-07: Sales learning while the learner is on it).
+ */
 function navLabel(text, mark) {
   return (
     <span className="mw-nav-label">
       <span>{text}</span>
       {mark === 'locked' && <LockOutlined className="mw-nav-mark" aria-label="locked" />}
       {mark === 'done' && <CheckCircleFilled className="mw-nav-mark done" aria-label="done" />}
+      {mark && mark !== 'locked' && mark !== 'done' && <span className="mw-nav-count">{mark}</span>}
     </span>
   );
 }
@@ -62,10 +67,29 @@ function LearnerShell() {
     { key: 'home', icon: <HomeOutlined />, label: navLabel('Home') },
     ...(programId
       ? [
-          { key: 'learn', icon: <BookOutlined />, label: navLabel('Product learning', view && courseDone ? 'done' : null) },
-          ...(sales.available
-            ? [{ key: 'sales', icon: <AimOutlined />, label: navLabel('Sales training', sales.complete ? 'done' : !sales.open ? 'locked' : null) }]
-            : []),
+          // G-07 (23 Dec 2026): one Learning group with its two parts (Antd submenu; the arrow folds it).
+          // RETIRED: Product learning and Sales training were two entries of their own:
+          // { key: 'learn', icon: <BookOutlined />, label: navLabel('Product learning', view && courseDone ? 'done' : null) },
+          // ...(sales.available ? [{ key: 'sales', icon: <AimOutlined />, label: navLabel('Sales training', sales.complete ? 'done' : !sales.open ? 'locked' : null) }] : []),
+          {
+            key: 'g-learning',
+            icon: <BookOutlined />,
+            label: navLabel('Learning', view && courseDone && (!sales.available || sales.complete) ? 'done' : null),
+            children: [
+              { key: 'learn', label: navLabel('Product learning', view && courseDone ? 'done' : null) },
+              ...(sales.available
+                ? [{
+                    key: 'sales',
+                    label: navLabel(
+                      'Sales learning',
+                      // The topic count is on the Sales learning page, not repeated here.
+                      // RETIRED: sales.complete ? 'done' : !sales.open ? 'locked' : sales.state ? `${sales.state.doneCount} of ${sales.state.total}` : null,
+                      sales.complete ? 'done' : !sales.open ? 'locked' : null,
+                    ),
+                  }]
+                : []),
+            ],
+          },
           { key: 'practise', icon: <MessageOutlined />, label: navLabel('Practise', view && !practiceOpen ? 'locked' : null) },
           { key: 'certification', icon: <SafetyCertificateOutlined />, label: navLabel('Certification', view && !admin && !(courseDone && !salesNeeded) ? 'locked' : null) },
         ]
@@ -84,6 +108,7 @@ function LearnerShell() {
       selectedKey={section}
       onSelect={(key) => paths[key] && navigate(paths[key])}
       title={TITLES[section] || ''}
+      defaultOpenKeys={['g-learning']}
       context={view?.program?.name ? { icon: <CodeSandboxOutlined />, label: view.program.name } : null}
       footer={(
         <>

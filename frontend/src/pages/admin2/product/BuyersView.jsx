@@ -4,6 +4,7 @@ import { App } from 'antd';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import { Band, Button, Card, LinkButton, Pill } from '../../../tq/ui.jsx';
 import BuyerList from './course/BuyerList.jsx';
+import AddBuyer from './course/AddBuyer.jsx';
 import ObjectionList from './course/ObjectionList.jsx';
 import useEditing from './course/useEditing.js';
 import { apiMessage } from './course/shared.js';
@@ -23,11 +24,14 @@ function PractiseByRole({ product, ctx }) {
   const { covered, missing } = roleCoverage(q.data);
   const canAdd = ctx.isSuper && !ctx.readOnly;
 
-  const addFor = (role) => {
-    ctx.open({ type: 'addBuyer', id: 'new', role });
-    // The form opens in the AI buyers card below
-    setTimeout(() => document.getElementById('buyers-h')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
-  };
+  // ADD-BUYER-PAGE (23 Dec 2026): the form opens on its own page (AddBuyerPage below), not in the AI buyers card.
+  // RETIRED:
+  // const addFor = (role) => {
+  //   ctx.open({ type: 'addBuyer', id: 'new', role });
+  //   // The form opens in the AI buyers card below
+  //   setTimeout(() => document.getElementById('buyers-h')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  // };
+  const addFor = (role) => ctx.open({ type: 'addBuyer', id: 'new', role });
 
   return (
     <Card
@@ -71,14 +75,19 @@ function PractiseByRole({ product, ctx }) {
           </h3>
           <ul className="tq-list" aria-labelledby="roles-missing">
             {missing.map((role) => (
-              <li key={role} className="tq-li p12 soft">
+              // ROLE-NEEDS-BUYER (23 Dec 2026): highlighted, so the Super Admin sees the role needs a buyer. RETIRED: className="tq-li p12 soft"
+              <li key={role} className="tq-li p12 mw-role-missing">
+                <span className="mw-role-missing-icon" aria-hidden="true">!</span>
                 <span className="tq-li-text">
-                  <span className="tq-li-title">{role}</span>
-                  <span className="tq-li-detail">No approved practice buyer, so learners do not see this role.</span>
+                  <span className="tq-li-title">
+                    {role} <span className="mw-role-missing-tag">Action needed</span>
+                  </span>
+                  <span className="tq-li-detail">No approved practice buyer, so learners do not see this role. Add a buyer to open it to learners.</span>
                 </span>
+                {/* ADD-BUYER-PAGE. RETIRED: <Button size="sm" onClick={() => addFor(role)}>Add a {role} buyer</Button> */}
                 {canAdd && (
-                  <Button size="sm" onClick={() => addFor(role)}>
-                    Add a {role} buyer
+                  <Button size="sm" kind="primary" className="mw-pulse" onClick={() => addFor(role)} aria-label={`Add a new ${role} buyer`}>
+                    Add a new buyer
                   </Button>
                 )}
               </li>
@@ -87,6 +96,42 @@ function PractiseByRole({ product, ctx }) {
         </div>
       )}
     </Card>
+  );
+}
+
+/**
+ * ADD-BUYER-PAGE (23 Dec 2026): Add a buyer on a page of its own, without the lists around it. The role chosen
+ * ("Add a new buyer" on a role) is filled in. When built, the lists come back with the new draft open to check.
+ */
+function AddBuyerPage({ product, ctx }) {
+  const q = useQuery(buyersQuery(product.id));
+  const { editing, open, close, onSaved, setDirty } = ctx;
+  // A block body: the effect must return nothing (scrollTo may return a value, which React would call as a clean-up)
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, []);
+
+  const onBuilt = async (persona, costUsd) => {
+    const cost = Number(costUsd);
+    const used = Number.isFinite(cost) && cost > 0 ? ` It used $${cost.toFixed(2)} of AI credit.` : '';
+    await onSaved(persona, `${persona.name} is built as a draft.${used} Check the buyer, then approve them.`, { keepOpen: true });
+    open({ type: 'buyer', id: persona.id });
+    setTimeout(() => document.getElementById('buyers-h')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div>
+        <Button size="sm" onClick={close}>
+          ← Back to AI buyers
+        </Button>
+      </div>
+      {q.isLoading && <p className="tq-small" role="status">Loading…</p>}
+      {q.isError && <p className="tq-error" role="alert">{apiMessage(q.error, 'The buyer choices could not be loaded.')}</p>}
+      {q.data && (
+        <AddBuyer key={editing.role || 'any'} productId={product.id} options={q.data.options} initialRole={editing.role} onBuilt={onBuilt} onCancel={close} onDirty={setDirty} />
+      )}
+    </div>
   );
 }
 
@@ -137,10 +182,17 @@ export default function BuyersView({ product, setup }) {
             : 'You can read the buyers and objections. Only the company that owns the product, or a Super Admin, can change them.'}
         </Band>
       )}
-      <PractiseByRole product={product} ctx={ctx} />
-      <BuyerList product={product} ctx={ctx} defaultShown />
-      <ObjectionList product={product} ctx={ctx} defaultShown />
-      <BuyerSetup product={product} setup={setup} ctx={ctx} />
+      {/* ADD-BUYER-PAGE: adding a buyer shows the form alone */}
+      {editing?.type === 'addBuyer' ? (
+        <AddBuyerPage product={product} ctx={ctx} />
+      ) : (
+        <>
+          <PractiseByRole product={product} ctx={ctx} />
+          <BuyerList product={product} ctx={ctx} defaultShown />
+          <ObjectionList product={product} ctx={ctx} defaultShown />
+          <BuyerSetup product={product} setup={setup} ctx={ctx} />
+        </>
+      )}
     </div>
   );
 }

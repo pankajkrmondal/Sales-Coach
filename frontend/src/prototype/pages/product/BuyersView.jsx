@@ -401,7 +401,8 @@ function BuyerList({ buyers, ctx }) {
     const [tone, label] = BUYER_STATUS[b.status];
     const editingThis = editing?.type === 'buyer' && editing.id === b.id;
     const who = [b.title, b.company?.name].filter(Boolean).join(' at ');
-    const detail = [who, b.is_certification ? 'Certification buyer' : 'Practice buyer', moodText(b), b.calls ? plural(b.calls, 'call') : null]
+    // REAL-TOWNS (23 Dec 2026): the town after the company. RETIRED: const detail = [who, b.is_certification ...
+    const detail = [b.company?.city ? `${who}, ${b.company.city}` : who, b.is_certification ? 'Certification buyer' : 'Practice buyer', moodText(b), b.calls ? plural(b.calls, 'call') : null]
       .filter(Boolean)
       .join(' · ');
     return (

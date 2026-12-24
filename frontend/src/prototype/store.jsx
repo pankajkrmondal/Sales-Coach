@@ -21,7 +21,7 @@ import {
   seedState,
 } from './data.js';
 import { BASICS, TOPIC_STEPS, drillTitle } from './salesData.js';
-import { salesView, stagesFor, trackOf } from './selectors.js';
+import { OPEN_ALL, salesView, stagesFor, trackOf } from './selectors.js';
 
 /**
  * One shared state for every prototype screen, so what one role does shows up for the
@@ -1029,7 +1029,7 @@ function reducer(state, a) {
       const topic = salesView(state).topics.find((t) => t.id === a.topic);
       const at = TOPIC_STEPS.findIndex((s) => s.key === a.step);
       if (!topic || at === -1 || a.step === 'quiz') return state;
-      if (!st.sales.open || topic.status === 'locked' || at > topic.now) return refuse(state, `the topic “${topic.title}”`, 'the step before it is not finished');
+      if (!OPEN_ALL && (!st.sales.open || topic.status === 'locked' || at > topic.now)) return refuse(state, `the topic “${topic.title}”`, 'the step before it is not finished');
       const done = topic.stepsDone.includes(a.step);
       let next = state;
       if (!done) {
@@ -1053,7 +1053,7 @@ function reducer(state, a) {
       const st = stagesFor(state);
       const topic = salesView(state).topics.find((t) => t.id === a.topic);
       if (!topic) return state;
-      if (!st.sales.open || topic.status === 'locked' || topic.nextStep !== 'quiz') return refuse(state, `the quiz of “${topic.title}”`, 'the steps before it are not finished');
+      if (!OPEN_ALL && (!st.sales.open || topic.status === 'locked' || topic.nextStep !== 'quiz')) return refuse(state, `the quiz of “${topic.title}”`, 'the steps before it are not finished');
       const { passMark } = BASICS;
       const passed = a.score >= passMark;
       const prev = topic.quizResult;

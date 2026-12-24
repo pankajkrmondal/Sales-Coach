@@ -325,9 +325,9 @@ export default function RoleplayHub() {
     return (
       <StageLocked
         stage={`${stageLabel(sales, 'practise')} · Practise`}
-        title="Practise opens when Sales training is finished"
-        text={`You have finished ${sales.state?.doneCount ?? 0} of ${sales.state?.total ?? 5} Sales training topics. Pass the rest of the topic quizzes and Practise opens by itself.`}
-        cta="Continue Sales training"
+        title="Practise opens when Learning is finished"
+        text={`You have finished ${sales.state?.doneCount ?? 0} of ${sales.state?.total ?? 5} Sales learning topics. Pass the rest of the topic quizzes and Practise opens by itself.`}
+        cta="Continue Sales learning"
         to={salesPath(programId)}
       />
     );
@@ -336,9 +336,9 @@ export default function RoleplayHub() {
     return (
       <StageLocked
         stage={`${stageLabel(sales, 'practise')} · Practise`}
-        title="Practise opens when Product learning is finished"
-        text={`You have finished ${data.totals.modulesComplete} of ${data.totals.modules} modules. Pass the rest of the module quizzes and Practise opens by itself.`}
-        cta="Continue learning"
+        title="Practise opens when Learning is finished"
+        text={`You have finished ${data.totals.modulesComplete} of ${data.totals.modules} modules. Pass the rest of the module quizzes${sales.available ? ', then Sales learning,' : ''} and Practise opens by itself.`}
+        cta="Continue Product learning"
         to={`/learn/programs/${programId}`}
       />
     );

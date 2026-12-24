@@ -14,7 +14,11 @@ import { salesPath, useSales } from './sales/useSales.js';
 import { TopicTable, salesNext } from './sales/SalesHome.jsx';
 
 const QUIZ_PASS_MARK = 80;
-const STAGE_TITLES = { learning: 'Product learning', sales: 'Sales training', practise: 'Practise', certification: 'Certification' };
+// G-07 (23 Dec 2026): three stages; Product learning and Sales learning are the two parts of Learning.
+// RETIRED: const STAGE_TITLES = { learning: 'Product learning', sales: 'Sales training', practise: 'Practise', certification: 'Certification' };
+const STAGE_TITLES = { learn: 'Learning', practise: 'Practise', certification: 'Certification' };
+/** G-07: the stage a part belongs to (Product learning and Sales learning are both Learning). */
+const stageKey = (key) => (key === 'learning' || key === 'sales' ? 'learn' : key);
 
 function greeting() {
   const hour = new Date().getHours();
@@ -131,16 +135,17 @@ function CourseHome({ programId, firstName }) {
     queryKey: ['readiness', programId],
     queryFn: () => api.get(`/learn/programs/${programId}/readiness`).then((r) => r.data),
   });
-  // Without the Sales training answer (an error), Home shows the three stages without it
+  // Without the Sales learning answer (an error), Home shows Learning without its Sales part
   if (!view || (!sales.data && !sales.error)) return <Spin />;
 
   const { totals } = view;
   const hasSales = sales.available;
   const salesNeeded = hasSales && !sales.complete;
   const stage = stageOf({ learningDone: learning.complete, salesNeeded, readiness, certificate: readiness?.certificate });
-  const keys = hasSales ? ['learning', 'sales', 'practise', 'certification'] : ['learning', 'practise', 'certification'];
+  // G-07: three stages whatever the course has. RETIRED: const keys = hasSales ? ['learning', 'sales', 'practise', 'certification'] : ['learning', 'practise', 'certification'];
+  const keys = ['learn', 'practise', 'certification'];
   const total = keys.length;
-  const stageNo = stage === 'certified' ? total + 1 : keys.indexOf(stage) + 1;
+  const stageNo = stage === 'certified' ? total + 1 : keys.indexOf(stageKey(stage)) + 1;
   const stateOf = (key, open = false) => {
     const n = keys.indexOf(key) + 1;
     return stageNo > n ? 'done' : stageNo === n ? 'current' : open ? 'open' : 'locked';
@@ -154,14 +159,22 @@ function CourseHome({ programId, firstName }) {
   const shown = view.modules.slice(start, start + 5);
   const lastQuiz = [...view.modules].filter((m) => m.quiz?.last).sort((a, b) => new Date(b.quiz.last) - new Date(a.quiz.last))[0];
   const salesTitle = sales.data?.basics?.name || 'Sales basics';
+  // G-07: RETIRED, the intro of four stages:
+  // learning: `You are in stage 1 of ${total}: Product learning. Finish every module to open ${hasSales ? 'Sales training' : 'Practise'}.`,
+  // sales: `You are in stage 2 of ${total}: Sales training. Finish ${salesTitle} to open Practise.`,
   const intro = {
-    learning: `You are in stage 1 of ${total}: Product learning. Finish every module to open ${hasSales ? 'Sales training' : 'Practise'}.`,
-    sales: `You are in stage 2 of ${total}: Sales training. Finish ${salesTitle} to open Practise.`,
+    learning: `You are in stage 1 of ${total}: Learning. Finish Product learning to open ${hasSales ? 'Sales learning' : 'Practise'}.`,
+    sales: `You are in stage 1 of ${total}: Learning. Finish Sales learning to open Practise.`,
     practise: `You are in stage ${keys.indexOf('practise') + 1} of ${total}: Practise. Reach your readiness target to open Certification.`,
     certification: `You are in stage ${total} of ${total}: Certification. One scored conversation stands between you and your certificate.`,
     certified: 'You are certified. Keep practising to stay sharp.',
   }[stage];
   const prevTitle = (key) => STAGE_TITLES[keys[keys.indexOf(key) - 1]];
+  // G-07: Learning's progress is its modules and its Sales topics together
+  const salesDone = hasSales && sales.state ? sales.state.doneCount : 0;
+  const salesTotal = hasSales && sales.state ? sales.state.total : 0;
+  const learnFill = pct(learning.done + salesDone, learning.total + salesTotal);
+  const inProduct = !learning.complete || !hasSales;
   const showSalesTable = stage === 'sales';
 
   return (
@@ -186,7 +199,8 @@ function CourseHome({ programId, firstName }) {
               <div className="mw-next-stages" aria-label={`Stage ${Math.min(stageNo, total)} of ${total}`}>
                 {keys.map((k, i) => {
                   const n = i + 1;
-                  const fill = k === 'learning' ? pct(learning.done, learning.total) : k === 'sales' && sales.state ? pct(sales.state.doneCount, sales.state.total) : 0;
+                  // RETIRED (G-07): const fill = k === 'learning' ? pct(learning.done, learning.total) : k === 'sales' && sales.state ? pct(sales.state.doneCount, sales.state.total) : 0;
+                  const fill = k === 'learn' ? learnFill : 0;
                   return (
                     <span key={k} className={stageNo > n ? 'done' : stageNo === n ? 'now' : ''}>
                       {stageNo === n && fill > 0 && <i style={{ width: `${fill}%` }} />}
@@ -204,41 +218,36 @@ function CourseHome({ programId, firstName }) {
           <h2 className="mw-section-title">Your path to the certificate</h2>
           <p className="mw-section-sub">Each stage opens when the one before it is finished.</p>
           <div className={`mw-path${total === 4 ? ' four' : ''}`}>
+            {/* G-07 (23 Dec 2026): one Learning card with its two parts. RETIRED: a Product learning card and a Sales training card */}
             <StageCard
               n={1}
               total={total}
-              state={stateOf('learning')}
-              icon={stateOf('learning') === 'done' ? <CheckOutlined /> : <BookOutlined />}
-              title="Product learning"
-              text={`${tracks.map((t) => t.section.title).join(' and ') || 'Product knowledge'}: read each module, then pass its quiz.`}
-              finishes={`You pass every module quiz at ${QUIZ_PASS_MARK}% or more.`}
-              link={{ to: `/learn/programs/${programId}`, label: 'Open the course' }}
+              state={stateOf('learn')}
+              icon={stateOf('learn') === 'done' ? <CheckOutlined /> : <BookOutlined />}
+              title="Learning"
+              text={hasSales
+                ? 'Know the product, then learn how to sell: read, see an example, pass the quiz.'
+                : `${tracks.map((t) => t.section.title).join(' and ') || 'Product knowledge'}: read each module, then pass its quiz.`}
+              finishes={hasSales
+                ? (QUIZ_PASS_MARK === sales.data.basics.passMark
+                  ? `You pass every module quiz and all ${salesTotal} ${salesTitle} quizzes at ${QUIZ_PASS_MARK}% or more.`
+                  : `You pass every module quiz at ${QUIZ_PASS_MARK}% and all ${salesTotal} ${salesTitle} quizzes at ${sales.data.basics.passMark}% or more.`)
+                : `You pass every module quiz at ${QUIZ_PASS_MARK}% or more.`}
+              link={inProduct
+                ? { to: `/learn/programs/${programId}`, label: 'Open Product learning' }
+                : { to: salesPath(programId), label: 'Open Sales learning' }}
             >
               <div className="mw-path-progress">
-                <div><b>{learning.done} of {learning.total} modules</b><span>{learning.complete ? 'All passed' : `${pct(learning.done, learning.total)}%`}</span></div>
+                <div><b>Product learning</b><span>{learning.done} of {learning.total} modules</span></div>
                 <Progress percent={pct(learning.done, learning.total)} showInfo={false} size="small" strokeColor={learning.complete ? '#16a34a' : 'var(--mw-primary)'} />
               </div>
+              {hasSales && (
+                <div className="mw-path-progress">
+                  <div><b>Sales learning</b><span>{sales.open ? `${salesDone} of ${salesTotal} topics` : 'Opens after Product learning'}</span></div>
+                  <Progress percent={pct(salesDone, salesTotal)} showInfo={false} size="small" strokeColor={sales.complete ? '#16a34a' : 'var(--mw-primary)'} />
+                </div>
+              )}
             </StageCard>
-            {hasSales && (
-              <StageCard
-                n={2}
-                total={total}
-                state={stateOf('sales', sales.open)}
-                prevTitle={prevTitle('sales')}
-                icon={<AimOutlined />}
-                title="Sales training"
-                text="Learn how to sell: see it, try it, then pass the quiz."
-                finishes={`You pass all ${sales.state.total} ${salesTitle} quizzes at ${sales.data.basics.passMark}% or more.`}
-                link={{ to: salesPath(programId), label: 'Open Sales training' }}
-              >
-                {stateOf('sales', sales.open) !== 'locked' && (
-                  <div className="mw-path-progress">
-                    <div><b>{sales.state.doneCount} of {sales.state.total} topics</b><span>{sales.complete ? 'All passed' : `${pct(sales.state.doneCount, sales.state.total)}%`}</span></div>
-                    <Progress percent={pct(sales.state.doneCount, sales.state.total)} showInfo={false} size="small" strokeColor={sales.complete ? '#16a34a' : 'var(--mw-primary)'} />
-                  </div>
-                )}
-              </StageCard>
-            )}
             <StageCard
               n={keys.indexOf('practise') + 1}
               total={total}
@@ -277,7 +286,7 @@ function CourseHome({ programId, firstName }) {
                   <div className="mw-home-card-title">
                     <IconTile small icon={<AimOutlined />} color="violet" />
                     <div>
-                      <h3>Your sales training</h3>
+                      <h3>Your sales learning</h3>
                       <span>{salesTitle} · {sales.state.doneCount} of {sales.state.total} topics done · pass mark {sales.data.basics.passMark}%</span>
                     </div>
                   </div>
@@ -358,8 +367,8 @@ function CourseHome({ programId, firstName }) {
                     <span className="mw-eyebrow">Modules done</span>
                     <b>{learning.done} of {learning.total}</b>
                     <span>{learning.complete
-                      ? `Product learning finished: ${hasSales ? 'Sales training' : 'Practise'} is open`
-                      : `${learning.total - learning.done} to go before ${hasSales ? 'Sales training' : 'Practise'} opens`}</span>
+                      ? `Product learning finished: ${hasSales ? 'Sales learning' : 'Practise'} is open`
+                      : `${learning.total - learning.done} to go before ${hasSales ? 'Sales learning' : 'Practise'} opens`}</span>
                   </div>
                 </div>
               )}

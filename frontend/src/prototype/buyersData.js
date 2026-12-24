@@ -6,6 +6,8 @@
  * - The constants are copied from the real app; each says where from. Keep them in step if the real ones change.
  * - The five practice buyers are the prototype's BUYERS (data.js), one per role of "Practise by role"
  *   (roleplayData.js ROLES). Their hidden objections are the concerns of their role play script (SCRIPTS).
+ * - REAL-TOWNS (23 Dec 2026): every buyer's company is in a real Indian town (4 cities: Pune, Indore, Coimbatore and Nagpur;
+ *   RETIRED: 8 towns, with Jaipur, Kochi, Mysuru and Surat), with local detail, so the examples read like real calls. Companies stay made up.
  * - The three certification buyers are made up for this tab only: prototype certification calls still use the
  *   five practice buyers (CallRoom.jsx).
  */
@@ -195,9 +197,9 @@ const PRACTICE = {
   rohan: {
     mood: 'tough',
     prompt: 'Short on time; pushes back on price and wants a clear next step before he agrees to anything.',
-    company: { name: 'Kestrelway Interiors', industry: 'Design and build', employees: 180, team_setup: 'Two offices and site teams', about: 'Designs and fits out offices and shops for corporate clients.' },
+    company: { name: 'Kestrelway Interiors', city: 'Pune', industry: 'Design and build', employees: 180, team_setup: 'Head office in Baner, Pune; site teams across Pune and Pimpri-Chinchwad', about: 'Designs and fits out offices and shops for corporate clients.' },
     personality: 'Direct and impatient. Likes numbers and short answers; dislikes long product tours.',
-    situation: 'Projects run late and he only finds out at the month-end review.',
+    situation: 'Eleven fit-outs are running in Hinjewadi and Kharadi; two ran three weeks late last quarter and he only found out at the month-end review.',
     current_tools: 'Spreadsheets and a weekly email from each project lead.',
     budget_and_process: 'Decides himself, but the board sees any new spend.',
     next_step_conditions: 'A short demo with a date, before the board meets.',
@@ -209,9 +211,9 @@ const PRACTICE = {
   nandita: {
     mood: 'realistic',
     prompt: 'Asks for the cost and how quickly the money comes back; worried how team leads will take it.',
-    company: { name: 'Quillhaven Digital', industry: 'Marketing and design agency', employees: 60, team_setup: 'Hybrid', about: 'Runs campaigns and designs brands for mid-sized clients, billed by the hour.' },
+    company: { name: 'Quillhaven Digital', city: 'Indore', industry: 'Marketing and design agency', employees: 60, team_setup: 'Hybrid; studio in Vijay Nagar, Indore, three days a week', about: 'Runs campaigns and designs brands for mid-sized clients, billed by the hour.' },
     personality: 'Careful and polite. Thinks in numbers; wants every claim shown for a team her size.',
-    situation: 'Client bills go out late because the hours come in late.',
+    situation: 'Client bills go out around the 12th of the month because the hours come in late; two retainer clients questioned their hours last month.',
     current_tools: 'A timesheet spreadsheet each team lead fills in on Friday.',
     budget_and_process: 'Owns the budget; the founders sign off on anything above it.',
     next_step_conditions: 'Her team leads are comfortable with what is recorded.',
@@ -223,9 +225,9 @@ const PRACTICE = {
   meera: {
     mood: 'realistic',
     prompt: 'Speaks for her staff first; asks how people will feel about time tracking and about fair appraisals.',
-    company: { name: 'Tessaline Health', industry: 'Hospitals and clinics', employees: 900, team_setup: 'Four cities, office and ward staff', about: 'Runs hospitals and clinics in four cities.' },
+    company: { name: 'Tessaline Health', city: 'Coimbatore', industry: 'Hospitals and clinics', employees: 900, team_setup: 'Three hospitals and six clinics in Coimbatore; office and ward staff in three shifts', about: 'Runs hospitals and clinics in Coimbatore.' },
     personality: 'Warm but protective of her people. Listens well; wary of anything that feels like watching staff.',
-    situation: 'Every appraisal round ends in arguments about the numbers.',
+    situation: 'The last appraisal round at two of the hospitals ended in arguments about the numbers, and nurses on night shifts felt their work was not seen.',
     current_tools: 'Attendance in the HR system; work done is from memory.',
     budget_and_process: 'Needs the COO and the staff representatives on board.',
     next_step_conditions: 'A clear answer on privacy she can give her staff.',
@@ -237,9 +239,9 @@ const PRACTICE = {
   farhan: {
     mood: 'realistic',
     prompt: 'Technical first: what the agent does on laptops, where the data is kept, and how it connects.',
-    company: { name: 'Orrinfold Technologies', industry: 'IT and software', employees: 1200, team_setup: 'Fully remote', about: 'Builds and runs software for banks and insurers.' },
+    company: { name: 'Orrinfold Technologies', city: 'Pune', industry: 'IT and software', employees: 1200, team_setup: 'Office in Hinjewadi Phase 2, Pune; most engineers work from home', about: 'Builds and runs software for banks and insurers.' },
     personality: 'Precise and sceptical. Wants exact answers and documents, not promises.',
-    situation: 'Remote teams; nobody can see where the hours go on each client.',
+    situation: 'Since most engineers went remote, nobody can see where the hours go on each banking client.',
     current_tools: 'Jira for work and the HR system for leave.',
     budget_and_process: 'His security team reviews every tool before a trial.',
     next_step_conditions: 'The security documents and a pilot on a few laptops.',
@@ -251,9 +253,9 @@ const PRACTICE = {
   arjun: {
     mood: 'realistic',
     prompt: 'Practical; wants to know what changes for his teams and how long the rollout takes.',
-    company: { name: 'Corvane Logistics', industry: 'Transport and warehousing', employees: 400, team_setup: 'Office and field teams', about: 'Moves and stores goods for manufacturers across western India.' },
+    company: { name: 'Corvane Logistics', city: 'Nagpur', industry: 'Transport and warehousing', employees: 400, team_setup: 'Office in Nagpur; depots at MIHAN and Butibori; drivers and loaders on two shifts', about: 'Moves and stores goods for manufacturers across western India.' },
     personality: 'Busy and practical. Likes plans in weeks and examples from real depots.',
-    situation: 'Overtime keeps rising and nobody can check it.',
+    situation: 'Overtime at the MIHAN depot is up about 18% since Diwali and nobody can check it.',
     current_tools: 'Paper sheets at the depots, typed in at the office.',
     budget_and_process: 'Decides with the CFO; nothing new goes live in peak season.',
     next_step_conditions: 'A rollout plan that finishes before peak season.',
@@ -271,7 +273,7 @@ const CERTIFICATION = [
     name: 'Devika Menon',
     title: 'CEO',
     role: 'CEO',
-    company: { name: 'Brightwell Studios', industry: 'Architecture and interiors', employees: 100, team_setup: 'One studio, hybrid', about: 'Designs homes and offices for private clients.' },
+    company: { name: 'Brightwell Studios', city: 'Coimbatore', industry: 'Architecture and interiors', employees: 100, team_setup: 'One studio in RS Puram, Coimbatore; hybrid', about: 'Designs homes and offices for private clients.' },
     personality: 'Friendly but exact. Expects the salesperson to find out what matters before pitching.',
     hidden: ['o10', 'o1', 'o8'],
   },
@@ -280,7 +282,7 @@ const CERTIFICATION = [
     name: 'Priya Nair',
     title: 'Head of HR',
     role: 'CHRO',
-    company: { name: 'Halden Retail', industry: 'Retail stores', employees: 1000, team_setup: 'Head office and 40 stores', about: 'Runs clothing stores in South India.' },
+    company: { name: 'Halden Retail', city: 'Indore', industry: 'Retail stores', employees: 1000, team_setup: 'Head office in Indore and 40 stores across Madhya Pradesh', about: 'Runs clothing stores in South India.' },
     personality: 'Calm and thorough. Asks about staff trust before anything else.',
     hidden: ['o3', 'o7', 'o9'],
   },
@@ -289,7 +291,7 @@ const CERTIFICATION = [
     name: 'Imran Sheikh',
     title: 'COO',
     role: 'COO',
-    company: { name: 'Tavira Foods', industry: 'Packaged foods', employees: 300, team_setup: 'Office and two plants', about: 'Makes snacks and ready meals for supermarkets.' },
+    company: { name: 'Tavira Foods', city: 'Nagpur', industry: 'Packaged foods', employees: 300, team_setup: 'Office in Nagpur and two plants at Hingna MIDC', about: 'Makes snacks and ready meals for supermarkets.' },
     personality: 'Brisk. Wants a rollout plan and a result from a company like his.',
     hidden: ['o11', 'o12', 'o9'],
   },
@@ -330,7 +332,8 @@ export function tabBuyers(product) {
       is_certification: false,
       status,
       calls: calls(b.id),
-      scenario_brief: `${b.name}, ${b.title} at ${more.company.name}, agreed to a short call after seeing the product online.`,
+      // REAL-TOWNS (23 Dec 2026): the brief says where the company is. RETIRED: `${b.name}, ${b.title} at ${more.company.name}, agreed to a short call after seeing the product online.`
+      scenario_brief: `${b.name}, ${b.title} at ${more.company.name} in ${more.company.city} (${more.company.employees.toLocaleString('en-IN')} people), agreed to a short call after seeing the product online.`,
       ...more,
       hidden,
     };
@@ -342,7 +345,8 @@ export function tabBuyers(product) {
     calls: calls(c.id),
     mood: '',
     prompt: '',
-    scenario_brief: `${c.name}, ${c.title} at ${c.company.name}, asked for a call to see if the product fits.`,
+    // REAL-TOWNS. RETIRED: `${c.name}, ${c.title} at ${c.company.name}, asked for a call to see if the product fits.`
+    scenario_brief: `${c.name}, ${c.title} at ${c.company.name} in ${c.company.city} (${c.company.employees.toLocaleString('en-IN')} people), asked for a call to see if the product fits.`,
     situation: '',
     current_tools: '',
     budget_and_process: '',

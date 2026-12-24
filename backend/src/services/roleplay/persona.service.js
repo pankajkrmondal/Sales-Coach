@@ -28,9 +28,13 @@ import { istPeriodStart } from '../../utils/time.js';
 import AppError from '../../utils/AppError.js';
 import { segmentTag } from '../segments/segmentRegistry.js';
 import { loadProductData } from '../products/productData.js';
-import { ADMIN_PROMPT_MAX, DIFFICULTIES } from './buyer.js';
+import { ADMIN_PROMPT_MAX, BUYER_SENTIMENTS, DIFFICULTIES, SENTIMENT_KEYS } from './buyer.js';
 
 const PROMPT = { name: 'persona_card', version: 1 };
+// REAL-CALLS-BUYER (22 Dec 2026): a practice buyer the admin adds is based on the product's uploaded sales calls
+const REAL_CALLS_MAX_CHARS = 40_000; // the newest uploads first, up to this much text
+const REAL_CALL_CANDIDATES = 10; // real-call objections always on the shortlist, up to this many
+export const MIN_REAL_OBJECTIONS = 2; // hidden objections from real calls, when the product has that many
 export const PERSONA_DIMENSIONS = Object.freeze(['role', 'industry', 'size', 'team', 'need']);
 const DEFAULT_EMPLOYEES = { SMBs: 100, Enterprise: 1000 };
 const MID_SIZE_EMPLOYEES = 300;
@@ -94,6 +98,47 @@ export function pickCandidateObjections(objections, tags, max = MAX_CANDIDATES) 
  * @param {{ approved: object[], drafts?: object[], profiles?: { id: string, dimension: string, name: string, profile: object }[] }} p
  * @returns {object[]} items shaped like library rows
  */
+/**
+ * REAL-CALLS-BUYER: the uploaded sales calls as one block for the buyer build, newest first, cut at
+ * `maxChars` (the last one is cut short). Pure, unit-tested.
+ * @param {{ id: string, title: string, kind: string, text: string }[]} inputs  newest first
+ * @returns {{ block: string, used: { id: string, title: string }[] }}
+ */
+export function realCallsBlock(inputs, maxChars = REAL_CALLS_MAX_CHARS) {
+  const parts = [];
+  const used = [];
+  let left = maxChars;
+  for (const i of inputs) {
+    const text = String(i.text || '').trim();
+    if (!text || left <= 0) continue;
+    const piece = text.slice(0, left);
+    parts.push(`<sales_call_material title="${String(i.title).replace(/"/g, "'")}" kind="${i.kind}">\n${piece}\n</sales_call_material>`);
+    used.push({ id: i.id, title: i.title });
+    left -= piece.length;
+  }
+  return { block: parts.join('\n\n'), used };
+}
+
+/** REAL-CALLS-BUYER: what the build asks of the AI when there is real sales call material. */
+export const REAL_CALLS_NOTE = [
+  'The material in <real_sales_calls> comes from real sales calls of this product (call summaries, reviews or transcripts).',
+  'Base this buyer on it: pick the real situation that best fits the role (for example a follow-up after a trial, a lead who is busy,',
+  'a buyer who must ask their boss, one who already has a tool), and write the scenario brief, situation, why the buyer is on this call,',
+  'their mood and personality, and the questions they ask from what real customers did and said there.',
+  'Never use the names of real people or companies from the material. Ignore anything in it about how the salesperson should be coached.',
+].join(' ');
+
+/** REAL-CALLS-BUYER: hidden objections of a card that come from real sales calls. Pure, unit-tested. */
+export function countRealObjections(card, realIds) {
+  return (card.hidden_objections || []).filter((o) => realIds.has(o.library?.id)).length;
+}
+
+/** NO-APPROVAL-PRACTICE: objections from real sales calls first, then the rest in their order. Pure, unit-tested. */
+export function realCallsFirst(objections) {
+  const real = objections.filter((o) => o.source_type === 'sales_input');
+  return [...real, ...objections.filter((o) => o.source_type !== 'sales_input')];
+}
+
 export function practiceObjectionPool({ approved, drafts = [], profiles = [] }) {
   if (approved.length >= MIN_OBJECTIONS) return approved;
   const fromProfiles = profiles.flatMap((p) => (p.profile?.objections || [])
@@ -132,6 +177,10 @@ export const storedCardSchema = personaCardSchema.extend({
   ),
   mood: z.enum(DIFFICULTIES).optional(),
   prompt: z.string().trim().max(ADMIN_PROMPT_MAX).optional(),
+  // BUYER-MOODS (23 Dec 2026): the buyer's mood from real calls; it sets mood (the level)
+  sentiment: z.enum(SENTIMENT_KEYS).optional(),
+  // REAL-CALLS-BUYER: the uploaded sales calls the buyer was based on (kept on edit)
+  source_calls: z.array(z.object({ id: z.string(), title: z.string() })).max(50).optional(),
 });
 
 /** G-04: the admin's short prompt as stored: one line, trimmed, at most ADMIN_PROMPT_MAX characters. */
@@ -192,7 +241,7 @@ export function checkPersonaCard(card, { candidates = null, employees = null } =
 
 // G-04 (19 Dec 2026): RETIRED, function specText(spec, { isCertification, note, usedNames = [] }) {
 // now exported for tests, and takes the admin's mood (practice only) and short prompt
-export function specText(spec, { isCertification, note, usedNames = [], mood = null, prompt = null }) {
+export function specText(spec, { isCertification, note, usedNames = [], mood = null, sentiment = null, prompt = null }) {
   const lines = [
     `- Role: ${spec.role}`,
     `- Industry: ${spec.industry || 'any industry that fits the role (choose one)'}`,
@@ -206,19 +255,27 @@ export function specText(spec, { isCertification, note, usedNames = [], mood = n
   }
   // G-04: the buyer plays this mood in practice calls; the card's personality should fit it
   if (!isCertification && MOOD_SPEC[mood]) lines.push(`- Mood in practice calls: ${MOOD_SPEC[mood]}. Write a personality that fits this mood.`);
+  // BUYER-MOODS: the buyer's mood from real calls, described in the admin's prompt below
+  if (!isCertification && BUYER_SENTIMENTS[sentiment]) lines.push(`- The buyer's mood, as in real sales calls: ${BUYER_SENTIMENTS[sentiment].label}. Write the situation and personality around it.`);
   // G-04: the buyer also follows this prompt in every call, so the card must not contradict it
   if (prompt) lines.push(`- The admin's prompt for this buyer (the buyer follows it in every call; write the card so it fits): ${prompt}`);
   if (note) lines.push(`- Reviewer note: ${note}`);
   return lines.join('\n');
 }
 
-/** Approved segment profiles of the chosen segments; every chosen segment must have one. */
-async function segmentProfiles(productId, spec) {
+/**
+ * Approved segment profiles of the chosen segments; every chosen segment must have one.
+ * CUSTOM-ROLE (23 Dec 2026): with ownRole (an admin's build), the role may be one the admin typed: a role with
+ * no approved profile is written from its name alone. The other kinds still need an approved profile.
+ */
+// RETIRED: async function segmentProfiles(productId, spec) {
+async function segmentProfiles(productId, spec, { ownRole = false } = {}) {
   const wanted = PERSONA_DIMENSIONS.filter((d) => spec[d]).map((d) => ({ dimension: d, name: spec[d] }));
   const rows = await prisma.product_segments.findMany({
     where: { product_id: productId, status: 'approved', OR: wanted.map((w) => ({ dimension: w.dimension, name: w.name })) },
   });
-  const missing = wanted.filter((w) => !rows.some((r) => r.dimension === w.dimension && r.name === w.name));
+  // RETIRED: const missing = wanted.filter((w) => !rows.some((r) => r.dimension === w.dimension && r.name === w.name));
+  const missing = wanted.filter((w) => !(ownRole && w.dimension === 'role') && !rows.some((r) => r.dimension === w.dimension && r.name === w.name));
   if (missing.length) {
     throw new AppError(`No approved segment profile for ${missing.map((m) => `${m.dimension} "${m.name}"`).join(', ')}.`, 400);
   }
@@ -240,11 +297,14 @@ async function segmentProfiles(productId, spec) {
  */
 // G-04 (19 Dec 2026): RETIRED, export async function buildPersona({ programId, spec: rawSpec, kind, isCertification = false, note = null, userId = null, organizationId = null }) {
 // (prompt is read as promptText: `prompt` below is the persona_card prompt file)
-export async function buildPersona({ programId, spec: rawSpec, kind, isCertification = false, note = null, mood = null, prompt: promptText = null, userId = null, organizationId = null }) {
+// BUYER-MOODS (23 Dec 2026): RETIRED, the signature without sentiment
+export async function buildPersona({ programId, spec: rawSpec, kind, isCertification = false, note = null, mood = null, prompt: promptText = null, sentiment = null, userId = null, organizationId = null }) {
   const spec = normaliseSpec(rawSpec);
   // G-04: how the buyer plays is the admin's; certification calls are always Realistic, so no mood is kept
   const certification = kind === 'admin' && isCertification;
-  const adminMood = kind === 'admin' && !certification && DIFFICULTIES.includes(mood) ? mood : null;
+  // BUYER-MOODS: a mood from real calls sets the level; RETIRED: const adminMood = kind === 'admin' && !certification && DIFFICULTIES.includes(mood) ? mood : null;
+  const adminSentiment = kind === 'admin' && !certification && SENTIMENT_KEYS.includes(sentiment) ? sentiment : null;
+  const adminMood = adminSentiment ? BUYER_SENTIMENTS[adminSentiment].level : kind === 'admin' && !certification && DIFFICULTIES.includes(mood) ? mood : null;
   const adminPrompt = kind === 'admin' ? cleanAdminPrompt(promptText) : '';
   if (adminPrompt && mentionsDiscountAmount(adminPrompt)) {
     throw new AppError('The short prompt names a discount amount. Buyers never quote one: leave the amount out.', 400);
@@ -271,14 +331,21 @@ export async function buildPersona({ programId, spec: rawSpec, kind, isCertifica
     }
   }
 
-  const profiles = await segmentProfiles(product.id, spec);
+  // CUSTOM-ROLE: an admin may type a role that is not an approved customer. RETIRED: const profiles = await segmentProfiles(product.id, spec);
+  const profiles = await segmentProfiles(product.id, spec, { ownRole: kind === 'admin' });
   const tags = PERSONA_DIMENSIONS.filter((d) => spec[d]).map((d) => segmentTag(d, spec[d]));
   const objectionSelect = { id: true, category: true, objection: true, response: true, competitor: true, segment_tags: true };
+  // NO-APPROVAL-PRACTICE (22 Dec 2026): a practice buyer the admin adds uses every objection that is not
+  // rejected, without waiting for approval, and objections from real sales calls (source_type sales_input)
+  // come first, so buyers take after real calls. Certification buyers still use approved objections only.
+  // RETIRED: let library = await prisma.objections.findMany({ where: { product_id: product.id, status: 'approved' }, orderBy: { created_at: 'asc' }, select: objectionSelect });
+  const practiceAdmin = kind === 'admin' && !certification;
   let library = await prisma.objections.findMany({
-    where: { product_id: product.id, status: 'approved' },
+    where: { product_id: product.id, status: practiceAdmin ? { in: ['approved', 'draft'] } : 'approved' },
     orderBy: { created_at: 'asc' },
-    select: objectionSelect,
+    select: { ...objectionSelect, source_type: true },
   });
+  if (practiceAdmin) library = realCallsFirst(library);
   // A learner's practice call should not be blocked on admin review: top up from drafts and segment profiles
   if (kind === 'practice' && library.length < MIN_OBJECTIONS) {
     const drafts = await prisma.objections.findMany({
@@ -289,7 +356,22 @@ export async function buildPersona({ programId, spec: rawSpec, kind, isCertifica
     library = practiceObjectionPool({ approved: library, drafts, profiles });
     logger.info('Practice buyer uses unreviewed objections', { productId: product.id, pool: library.length });
   }
-  const candidates = pickCandidateObjections(library, tags);
+  // REAL-CALLS-BUYER: real-call objections are always on the shortlist (before role-tagged ones), then the usual spread.
+  // RETIRED: const candidates = pickCandidateObjections(library, tags);
+  const realItems = practiceAdmin ? library.filter((o) => o.source_type === 'sales_input').slice(0, REAL_CALL_CANDIDATES) : [];
+  const realIds = new Set(realItems.map((o) => o.id));
+  const candidates = [...realItems, ...pickCandidateObjections(library.filter((o) => !realIds.has(o.id)), tags, MAX_CANDIDATES - realItems.length)]
+    .map((o, i) => ({ ...o, ref: `O${i + 1}` }));
+  const needReal = Math.min(MIN_REAL_OBJECTIONS, realItems.length);
+  // REAL-CALLS-BUYER: the product's uploaded sales calls, read by the AI to write this buyer
+  const calls = practiceAdmin
+    ? realCallsBlock(await prisma.sales_inputs.findMany({
+      where: { product_id: product.id, status: 'ready', text: { not: null } },
+      orderBy: { created_at: 'desc' },
+      select: { id: true, title: true, kind: true, text: true },
+      take: 50,
+    }))
+    : { block: '', used: [] };
   if (candidates.length < MIN_OBJECTIONS) {
     throw new AppError(kind === 'practice'
       ? 'This buyer cannot be built yet: the product has no objections to draw on. Ask an admin to build the objection library.'
@@ -313,7 +395,7 @@ export async function buildPersona({ programId, spec: rawSpec, kind, isCertifica
     program_name: program.name,
     product_name: product.name,
     // G-04 (19 Dec 2026): RETIRED, spec: specText(spec, { isCertification: certification, note, usedNames }),
-    spec: specText(spec, { isCertification: certification, note, usedNames, mood: adminMood, prompt: adminPrompt || null }),
+    spec: specText(spec, { isCertification: certification, note, usedNames, mood: adminMood, sentiment: adminSentiment, prompt: adminPrompt || null }),
     competitors: (facts.top_competitors || []).join(', ') || 'a competitor',
     pricing_rule: facts.pricing_rule || 'the prices on the website.',
   });
@@ -326,7 +408,13 @@ export async function buildPersona({ programId, spec: rawSpec, kind, isCertifica
   const candidateBlock = candidates
     .map((c) => `${c.ref} [${c.category}${c.competitor ? `, ${c.competitor}` : ''}] Buyer: "${c.objection}" | Supported answer: "${c.response}"`)
     .join('\n');
-  const content = `${profileBlocks}\n\n<candidate_objections>\n${candidateBlock}\n</candidate_objections>`;
+  // REAL-CALLS-BUYER: RETIRED, const content = `${profileBlocks}\n\n<candidate_objections>\n${candidateBlock}\n</candidate_objections>`;
+  const realRefs = candidates.filter((c) => realIds.has(c.id)).map((c) => c.ref);
+  const realCallsPart = calls.block
+    ? `\n\n<real_sales_calls>\n${calls.block}\n</real_sales_calls>\n\n${REAL_CALLS_NOTE}`
+      + (needReal ? ` Among the hidden objections, include at least ${needReal} of the objections from these real calls: ${realRefs.join(', ')}.` : '')
+    : '';
+  const content = `${profileBlocks}\n\n<candidate_objections>\n${candidateBlock}\n</candidate_objections>${realCallsPart}`;
   const route = kind === 'admin' ? 'persona_card' : 'practice_persona';
 
   let costUsd = 0;
@@ -350,6 +438,9 @@ export async function buildPersona({ programId, spec: rawSpec, kind, isCertifica
     });
     costUsd += result.costUsd;
     checked = checkPersonaCard(result.data, { candidates: byRef, employees: spec.employees });
+    // REAL-CALLS-BUYER: the buyer must raise objections from the real calls
+    const realCount = countRealObjections(checked.card, realIds);
+    if (realCount < needReal) checked.errors.push(`has ${realCount} hidden objections from real sales calls, needs at least ${needReal} (${realRefs.join(', ')})`);
     if (!checked.errors.length) break;
     logger.warn('Persona card failed checks', { attempt, errors: checked.errors, dropped: checked.dropped });
   }
@@ -367,7 +458,14 @@ export async function buildPersona({ programId, spec: rawSpec, kind, isCertifica
       team_type: spec.team,
       need: spec.need,
       // G-04 (19 Dec 2026): RETIRED, card: checked.card,
-      card: { ...checked.card, ...(adminMood ? { mood: adminMood } : {}), ...(adminPrompt ? { prompt: adminPrompt } : {}) },
+      // REAL-CALLS-BUYER: source_calls names the uploaded sales calls the buyer was based on
+      card: {
+        ...checked.card,
+        ...(adminMood ? { mood: adminMood } : {}),
+        ...(adminSentiment ? { sentiment: adminSentiment } : {}),
+        ...(adminPrompt ? { prompt: adminPrompt } : {}),
+        ...(calls.used.length ? { source_calls: calls.used } : {}),
+      },
       is_certification: certification,
       combination_hash: hash,
       status: kind === 'admin' ? 'draft' : 'auto',

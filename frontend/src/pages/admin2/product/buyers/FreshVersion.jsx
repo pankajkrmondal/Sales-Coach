@@ -27,6 +27,8 @@ export function specOf(persona, options = {}) {
   // G-04 (19 Dec 2026): the fresh version plays the same way: the admin's mood (practice only) and short prompt
   if (!persona.is_certification && BUYER_MOODS.some(([k]) => k === persona.card?.mood)) body.mood = persona.card.mood;
   if (typeof persona.card?.prompt === 'string' && persona.card.prompt.trim()) body.prompt = persona.card.prompt.trim();
+  // BUYER-MOODS (23 Dec 2026): and the buyer's mood from real calls
+  if (!persona.is_certification && persona.card?.sentiment) body.sentiment = persona.card.sentiment;
   return body;
 }
 

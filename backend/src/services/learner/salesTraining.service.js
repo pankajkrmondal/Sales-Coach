@@ -57,11 +57,13 @@ async function assertStepOpen(user, programId, topicId, step) {
   const row = rows.get(topicId) || null;
   if (!view.isAdmin) {
     const courseDone = view.totals.modules > 0 && view.totals.modulesComplete === view.totals.modules;
-    if (!courseDone) throw new AppError('Sales training opens when Product learning is finished.', 403);
+    if (!courseDone) throw new AppError('Sales learning opens when Product learning is finished.', 403);
     const prevOpen = topics.slice(0, idx).every((t) => rows.get(t.id)?.passed_at);
     if (!prevOpen) throw new AppError('Pass the earlier topics first.', 403);
     const passed = !!row?.passed_at;
-    const need = { learn: true, see: passed || !!row?.learned_at, try: passed || !!row?.seen_at, quiz: passed || !!row?.tried_at };
+    // G-07 (23 Dec 2026): Try it left the topic, so the quiz opens after See it.
+    // RETIRED: const need = { learn: true, see: passed || !!row?.learned_at, try: passed || !!row?.seen_at, quiz: passed || !!row?.tried_at };
+    const need = { learn: true, see: passed || !!row?.learned_at, try: passed || !!row?.seen_at, quiz: passed || !!row?.seen_at };
     if (!need[step]) throw new AppError('Do the earlier steps of this topic first.', 403);
   }
   return { content, topic: topics[idx], row };
@@ -94,7 +96,8 @@ export async function salesView(user, programId) {
     isAdmin: admin,
     // G-02: 'file' (the product's own Sales training) or 'default' (every other product's)
     origin: salesOrigin(content),
-    steps: TOPIC_STEPS,
+    // G-07 (23 Dec 2026): a topic is Learn it, See it and the quiz. RETIRED: steps: TOPIC_STEPS,
+    steps: TOPIC_STEPS.filter((s) => s.key !== 'try'),
     basics: {
       id: BASICS.id,
       name: BASICS.name,

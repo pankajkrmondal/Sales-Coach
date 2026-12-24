@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { App } from 'antd';
+import { App, Modal } from 'antd';
 import api from '../../../../services/api.js';
 // G-04 (19 Dec 2026): RETIRED, Add a buyer is no longer Beta: import { BetaTag, Button, Card, Pill, TextLink } from '../../../../tq/ui.jsx';
 import { Button, Card, Pill, TextLink } from '../../../../tq/ui.jsx';
@@ -97,6 +97,15 @@ export default function BuyerList({ product, ctx, defaultShown = false }) {
       onOk: () => setStatus.mutateAsync({ ids: waiting.map((p) => p.id), status: 'approved' }).catch(() => {}),
     });
 
+  // NEW-BUYERS-FIRST (23 Dec 2026): newest first in each group; a buyer added in the last day is marked New
+  const NEW_MS = 24 * 60 * 60 * 1000;
+  const newestFirst = (a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0);
+  // Only the one buyer added last is marked New (if within the last day); the others look as usual.
+  // RETIRED: const isNew = (p) => p.created_at && Date.now() - new Date(p.created_at).getTime() < NEW_MS;
+  const latest = [...waiting, ...approved].sort(newestFirst)[0];
+  const latestId = latest?.created_at && Date.now() - new Date(latest.created_at).getTime() < NEW_MS ? latest.id : null;
+  const isNew = (p) => p.id === latestId;
+
   const row = (p) => {
     const [tone, label] = BUYER_STATUS[p.status] || ['mist', p.status];
     const editingThis = editing?.type === 'buyer' && editing.id === p.id;
@@ -111,10 +120,14 @@ export default function BuyerList({ product, ctx, defaultShown = false }) {
       .filter(Boolean)
       .join(' · ');
     return (
-      <li key={p.id} className="tq-li p12 soft" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+      // NEW-BUYERS-FIRST. RETIRED: className="tq-li p12 soft"
+      <li key={p.id} className={`tq-li p12 soft${p.status !== 'retired' && isNew(p) ? ' mw-buyer-new' : ''}`} style={{ flexDirection: 'column', alignItems: 'stretch' }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
           <div className="tq-li-text" style={{ flex: '1 1 240px', minWidth: 0 }}>
-            <span className="tq-li-title">{p.name}</span>
+            <span className="tq-li-title">
+              {p.name}
+              {p.status !== 'retired' && isNew(p) && <span className="mw-new-tag">New</span>}
+            </span>
             <span className="tq-li-detail">{detail}</span>
           </div>
           <Pill tone={tone} sm>
@@ -139,7 +152,20 @@ export default function BuyerList({ product, ctx, defaultShown = false }) {
           )}
         </div>
         {!editingThis && <FreshVersion productId={product.id} persona={p} personas={all} options={q.data?.options} canBuild={canAdd} onBuilt={onBuilt} />}
-        {editingThis && <BuyerEditor persona={p} readOnly={readOnly} onSaved={onSaved} onCancel={readOnly ? () => stopEditing() : close} onDirty={setDirty} />}
+        {/* SIMPLE-BUYER (23 Dec 2026): the buyer opens in a modal. RETIRED: {editingThis && <BuyerEditor ... />} under the row */}
+        <Modal
+          open={editingThis}
+          onCancel={readOnly ? () => stopEditing() : close}
+          footer={null}
+          maskClosable={false}
+          // SIMPLE-BUYER: full screen. RETIRED: centered, width={720}, body maxHeight calc(100vh - 160px)
+          width="100vw"
+          className="mw-modal-full"
+          title={readOnly ? p.name : `Check ${p.name}`}
+          styles={{ body: { height: 'calc(100vh - 72px)', overflowY: 'auto', paddingRight: 4, paddingBottom: 16 } }}
+        >
+          {editingThis && <BuyerEditor persona={p} readOnly={readOnly} onSaved={onSaved} onCancel={readOnly ? () => stopEditing() : close} onDirty={setDirty} />}
+        </Modal>
       </li>
     );
   };
@@ -181,8 +207,9 @@ export default function BuyerList({ product, ctx, defaultShown = false }) {
               )}
               {canAdd && !adding && (
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                  <Button size="sm" onClick={() => open({ type: 'addBuyer', id: 'new' })}>
-                    Add a buyer
+                  {/* ADD-BUYER-COLOUR (24 Dec 2026): a filled button of its own colour. RETIRED: <Button size="sm" onClick=...>Add a buyer */}
+                  <Button size="sm" className="mw-btn-add" onClick={() => open({ type: 'addBuyer', id: 'new' })}>
+                    + Add a buyer
                   </Button>
                   {/* G-04 (19 Dec 2026): RETIRED, <BetaTag /> */}
                 </span>
@@ -195,7 +222,8 @@ export default function BuyerList({ product, ctx, defaultShown = false }) {
           )}
           {all.length === 0 && <p className="tq-small">No AI buyers yet. The AI builds them once the objections are approved.</p>}
           {ORDER.map((status) => {
-            const group = all.filter((p) => p.status === status);
+            // NEW-BUYERS-FIRST. RETIRED: const group = all.filter((p) => p.status === status);
+            const group = all.filter((p) => p.status === status).sort(newestFirst);
             if (!group.length) return null;
             return (
               <div key={status} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

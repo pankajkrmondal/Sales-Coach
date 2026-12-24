@@ -63,7 +63,8 @@ export async function scoreInBackground(sessionId, { force = false } = {}) {
 }
 
 /** Pure gate rules, unit-tested. */
-export function roleplayGates({ totals, settings = {}, admin = false, sales = null }) {
+export function roleplayGates({ totals, settings = {}, admin: isAdmin = false, sales = null }) {
+  const admin = isAdmin;
   const courseComplete = totals.modules > 0 && totals.modulesComplete === totals.modules;
   // Sales training, where the product has it, comes between Product learning and Practise
   const salesComplete = !sales || !!sales.complete;
@@ -119,9 +120,11 @@ export async function roleplayHub(user, programId) {
 
   const [listed, mine, segments, practiceUsed, certUsed, sessions] = await Promise.all([
     prisma.personas.findMany({
-      where: { program_id: programId, status: admin ? { in: ['approved', 'draft'] } : 'approved' },
+      // NO-APPROVAL-PRACTICE (22 Dec 2026): learners see draft practice buyers too; certification buyers
+      // still need approval (filtered below). RETIRED: status: admin ? { in: ['approved', 'draft'] } : 'approved',
+      where: { program_id: programId, status: { in: ['approved', 'draft'] } },
       orderBy: { created_at: 'asc' },
-    }),
+    }).then((rows) => rows.filter((p) => admin || !p.is_certification || p.status === 'approved')),
     // F-21 step 7: learners no longer build buyers, so only admins (previews) still have their own ones.
     // RETIRED: every learner's own buyers were listed:
     // prisma.personas.findMany({ where: { program_id: programId, status: 'auto', created_by: user.id }, orderBy: { created_at: 'desc' }, take: 10 }),
@@ -302,7 +305,9 @@ export async function startSession(user, { personaId, mode, difficulty = 'realis
       if (persona.is_certification) throw new AppError('Certification buyers are met only in certification.', 400);
       // F-21 step 7: only buyers the admin approved. RETIRED: a learner's own built buyer ('auto') was allowed too:
       // if (!['approved', 'auto'].includes(persona.status)) throw new AppError('This buyer is not available yet.', 400);
-      if (persona.status !== 'approved') throw new AppError('This buyer is not available. Choose one of the buyers your admin set up.', 400);
+      // NO-APPROVAL-PRACTICE (22 Dec 2026): draft practice buyers are open too, without the admin's approval.
+      // RETIRED: if (persona.status !== 'approved') throw new AppError(…)
+      if (!['approved', 'draft'].includes(persona.status)) throw new AppError('This buyer is not available. Choose one of the buyers your admin set up.', 400);
     }
   }
   const limit = mode === 'certification' ? config.limits.certificationRoleplaysPerDay : config.limits.practiceRoleplaysPerDay;

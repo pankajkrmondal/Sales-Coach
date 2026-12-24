@@ -103,9 +103,9 @@ export default function ReadinessPage() {
     return (
       <StageLocked
         stage={`${stageLabel(sales, 'certification')} · Certification`}
-        title="Certification opens when Sales training is finished"
-        text={`You have finished ${sales.state?.doneCount ?? 0} of ${sales.state?.total ?? 5} Sales training topics. Finish Sales training, practise with AI buyers, and certification opens by itself.`}
-        cta="Continue Sales training"
+        title="Certification opens when Learning is finished"
+        text={`You have finished ${sales.state?.doneCount ?? 0} of ${sales.state?.total ?? 5} Sales learning topics. Finish Sales learning, practise with AI buyers, and certification opens by itself.`}
+        cta="Continue Sales learning"
         to={salesPath(programId)}
       />
     );
@@ -114,9 +114,9 @@ export default function ReadinessPage() {
     return (
       <StageLocked
         stage={`${stageLabel(sales, 'certification')} · Certification`}
-        title="Certification opens when Product learning is finished"
-        text={`You have finished ${totals.modulesComplete} of ${totals.modules} modules. Pass the rest of the module quizzes, practise with AI buyers, and certification opens by itself.`}
-        cta="Continue learning"
+        title="Certification opens when Learning is finished"
+        text={`You have finished ${totals.modulesComplete} of ${totals.modules} modules. Pass the rest of the module quizzes${sales.available ? ', then Sales learning' : ''}, practise with AI buyers, and certification opens by itself.`}
+        cta="Continue Product learning"
         to={`/learn/programs/${programId}`}
       />
     );

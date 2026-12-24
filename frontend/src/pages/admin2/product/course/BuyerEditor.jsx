@@ -3,7 +3,10 @@ import { useMutation } from '@tanstack/react-query';
 import api from '../../../../services/api.js';
 import { Band, Button, Field, Switch, TextLink } from '../../../../tq/ui.jsx';
 // G-04 (19 Dec 2026): RETIRED, import { apiMessage, BUYER_OBJECTIONS, categoryName, same, toLines } from './shared.js';
-import { apiMessage, BUYER_MOODS, BUYER_OBJECTIONS, BUYER_PROMPT_MAX, categoryName, CERT_MOOD_NOTE, moodHelp, same, toLines } from './shared.js';
+// BUYER-MOODS (23 Dec 2026). RETIRED: import { apiMessage, BUYER_MOODS, BUYER_OBJECTIONS, BUYER_PROMPT_MAX, categoryName, CERT_MOOD_NOTE, moodHelp, same, toLines } from './shared.js';
+import {
+  apiMessage, BUYER_FEEL_HELP, BUYER_OBJECTIONS, BUYER_PROMPT_MAX, BUYER_SENTIMENTS, categoryName, CERT_MOOD_NOTE, same, sentimentFromLevel, sentimentLevel, syncedPrompt, toLines,
+} from './shared.js';
 
 /**
  * F-19 step 3c: edit one AI buyer with normal fields, not JSON (PATCH /admin/personas/:id).
@@ -49,7 +52,8 @@ function fromCard(persona) {
     company_facts: (c.company_facts || []).join('\n'),
     hidden: (c.hidden_objections || []).map((o) => ({ ...o, raise_as: o.raise_as || '', when: o.when || '', satisfied_when: o.satisfied_when || '' })),
     // G-04: '' = no mood (the learner picks), no short prompt
-    mood: c.mood || '',
+    // BUYER-MOODS: the mood from real calls; a buyer with only a level shows the mood closest to it. RETIRED: mood: c.mood || '',
+    sentiment: c.sentiment || sentimentFromLevel(c.mood),
     prompt: c.prompt || '',
   };
 }
@@ -57,11 +61,12 @@ function fromCard(persona) {
 function toCard(card, v) {
   const t = (s) => s.trim();
   // G-04: the mood and the short prompt are kept only when set
-  const { mood: _mood, prompt: _prompt, ...rest } = card;
+  const { mood: _mood, prompt: _prompt, sentiment: _sentiment, ...rest } = card;
   return {
     // G-04 (19 Dec 2026): RETIRED, ...card,
     ...rest,
-    ...(v.mood ? { mood: v.mood } : {}),
+    // BUYER-MOODS: the mood and the level it plays at. RETIRED: ...(v.mood ? { mood: v.mood } : {}),
+    ...(v.sentiment ? { sentiment: v.sentiment, mood: sentimentLevel(v.sentiment) } : {}),
     ...(v.prompt.trim() ? { prompt: v.prompt.trim() } : {}),
     name: t(v.name),
     title: t(v.title),
@@ -94,7 +99,60 @@ function check(v) {
   return e;
 }
 
+/**
+ * SIMPLE-BUYER (23 Dec 2026): the buyer opens as a short card with only a few things to change (name, mood,
+ * how the buyer feels and acts, certification). Everything else the AI wrote is kept as it is, and can still
+ * be changed under "Show all details" (the full form below).
+ */
+function BuyerCard({ v }) {
+  const mood = BUYER_SENTIMENTS.find(([key]) => key === v.sentiment);
+  const facts = [v.company.industry, v.company.employees && `${Number(v.company.employees).toLocaleString('en-IN')} employees`, v.company.team_setup].filter(Boolean);
+  const initials = v.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+  // TWO-CARDS (24 Dec 2026): split into two cards side by side (the buyer | the push-backs); stacks on narrow screens
+  // RETIRED: return (<div className="mw-buyer-card"> ...all in one card... </div>);
+  return (
+    <div className="mw-buyer-cards">
+    <div className="mw-buyer-card">
+      <div className="mw-buyer-card-head">
+        <span className="mw-buyer-avatar" aria-hidden="true">{initials || '?'}</span>
+        <div style={{ minWidth: 0 }}>
+          <div className="mw-buyer-name">{v.name}</div>
+          <div className="tq-small">{[v.title, v.company.name].filter(Boolean).join(' at ')}</div>
+        </div>
+        <span className="mw-buyer-tags">
+          <span className="mw-buyer-tag">{v.is_certification ? 'Certification' : 'Practice'}</span>
+          {!v.is_certification && mood && <span className="mw-buyer-tag mood">{mood[1]}</span>}
+        </span>
+      </div>
+      {facts.length > 0 && <p className="tq-small mw-buyer-oneline" style={{ margin: 0 }} title={facts.join(' · ')}>{facts.join(' · ')}</p>}
+      {v.scenario_brief && (
+        <div>
+          <div className="mw-buyer-label">Before the call, the learner reads</div>
+          <p style={{ margin: 0 }}>{v.scenario_brief}</p>
+        </div>
+      )}
+    </div>
+      {v.hidden.length > 0 && (
+        <div className="mw-buyer-card">
+          <div className="mw-buyer-label">They will push back on (hidden from the learner)</div>
+          <ul className="mw-buyer-list">
+            {v.hidden.map((o, i) => (
+              // One short line each; the whole line on hover and under Show all details
+              <li key={o.library?.id || o.objection_id || i} title={o.raise_as}>
+                {o.library && <b>{categoryName(o.library.category)}: </b>}
+                {o.raise_as}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function BuyerEditor({ persona, readOnly, onSaved, onCancel, onDirty }) {
+  // SIMPLE-BUYER: the short card first; the full form on request
+  const [full, setFull] = useState(false);
   const initial = useMemo(
     () => fromCard(persona),
     // By value: a refetch with the same buyer must not reset what is being typed
@@ -128,7 +186,11 @@ export default function BuyerEditor({ persona, readOnly, onSaved, onCancel, onDi
     e.preventDefault();
     const next = check(v);
     setErrors(next);
-    if (Object.keys(next).length) return;
+    // SIMPLE-BUYER: a problem in a field the short card does not show opens the full form
+    if (Object.keys(next).length) {
+      if (Object.keys(next).some((k) => k !== 'name')) setFull(true);
+      return;
+    }
     const { is_certification: cert, ...rest } = v;
     const { is_certification: _c, ...restInitial } = initial;
     const body = {};
@@ -156,9 +218,45 @@ export default function BuyerEditor({ persona, readOnly, onSaved, onCancel, onDi
       aria-label={readOnly ? `AI buyer ${persona.name}` : `Edit AI buyer ${persona.name}`}
       style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
     >
-      {!readOnly && persona.status === 'approved' && <Band>Learners meet this buyer now. A change takes the buyer out of practice until you approve them again.</Band>}
+      {/* NO-APPROVAL-PRACTICE (22 Dec 2026). RETIRED: {!readOnly && persona.status === 'approved' && <Band>Learners meet this buyer now. A change takes the buyer out of practice until you approve them again.</Band>} */}
+      {!readOnly && persona.status === 'approved' && <Band>{persona.is_certification ? 'Learners meet this buyer now. A change takes the buyer out of certification until you approve them again.' : 'Learners meet this buyer now. A change is used in practice straight away.'}</Band>}
       {!readOnly && persona.status === 'retired' && <Band>This buyer is retired. Approve them to bring them back.</Band>}
 
+      {/* SIMPLE-BUYER: the short card and the few things to change */}
+      {!full && (
+        <>
+          <BuyerCard v={v} />
+          <Field label="Name" htmlFor={id('name-s')} error={errors.name}>
+            <input id={id('name-s')} className="tq-input" value={v.name} onChange={(e) => set({ name: e.target.value })} aria-invalid={!!errors.name} maxLength={200} disabled={off} />
+          </Field>
+          {!v.is_certification && (
+            <Field label="Mood" htmlFor={id('mood-s')} style={{ maxWidth: 420 }}>
+              <select id={id('mood-s')} className="tq-select" value={v.sentiment} onChange={(e) => set({ sentiment: e.target.value, prompt: syncedPrompt(v.prompt, v.sentiment, e.target.value) })} disabled={off}>
+                {!initial.sentiment && <option value="">Not set: learners choose</option>}
+                {BUYER_SENTIMENTS.map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+          {text('prompt', 'How the buyer feels and acts', { optional: true, rows: 3, max: BUYER_PROMPT_MAX })}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <Switch checked={v.is_certification} onChange={(c) => set({ is_certification: c })} labelledBy={id('cert-s')} disabled={off} />
+            <span id={id('cert-s')}>Certification buyer</span>
+          </div>
+          <div>
+            <TextLink onClick={() => setFull(true)}>{readOnly ? 'Show all details' : 'Show all details to change more'}</TextLink>
+          </div>
+        </>
+      )}
+
+      {full && (
+      <>
+      <div>
+        <TextLink onClick={() => setFull(false)}>Show the short card</TextLink>
+      </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
         <Switch checked={v.is_certification} onChange={(c) => set({ is_certification: c })} labelledBy={id('cert-l')} disabled={off} />
         <span id={id('cert-l')}>Certification buyer</span>
@@ -186,15 +284,16 @@ export default function BuyerEditor({ persona, readOnly, onSaved, onCancel, onDi
         {v.is_certification ? (
           <p className="tq-small">{CERT_MOOD_NOTE}</p>
         ) : (
+          // BUYER-MOODS (23 Dec 2026): moods from real sales calls; the text below follows the mood
           <Field
             label="Mood"
             htmlFor={id('mood')}
-            help={v.mood ? `${moodHelp(v.mood)} Used in every practice call with this buyer, whatever the learner picks.` : 'Learners pick Easy, Realistic or Tough before each practice call.'}
+            help={v.sentiment ? 'How the buyer feels about this call, as in real sales calls. Used in every practice call with this buyer.' : 'Learners pick Easy, Realistic or Tough before each practice call.'}
             style={{ maxWidth: 420 }}
           >
-            <select id={id('mood')} className="tq-select" value={v.mood} onChange={(e) => set({ mood: e.target.value })} disabled={off}>
-              {!initial.mood && <option value="">Not set: learners choose</option>}
-              {BUYER_MOODS.map(([key, label]) => (
+            <select id={id('mood')} className="tq-select" value={v.sentiment} onChange={(e) => set({ sentiment: e.target.value, prompt: syncedPrompt(v.prompt, v.sentiment, e.target.value) })} disabled={off}>
+              {!initial.sentiment && <option value="">Not set: learners choose</option>}
+              {BUYER_SENTIMENTS.map(([key, label]) => (
                 <option key={key} value={key}>
                   {label}
                 </option>
@@ -202,10 +301,12 @@ export default function BuyerEditor({ persona, readOnly, onSaved, onCancel, onDi
             </select>
           </Field>
         )}
-        {text('prompt', 'Short prompt', {
+        {/* BUYER-MOODS: RETIRED, "Short prompt" */}
+        {text('prompt', 'How the buyer feels and acts', {
           optional: true,
+          rows: 3,
           max: BUYER_PROMPT_MAX,
-          help: 'The buyer follows it in every call, practice and certification. Changing it does not rewrite the rest of the card.',
+          help: `${BUYER_FEEL_HELP} Changing it does not rewrite the rest of the card.`,
         })}
       </fieldset>
 
@@ -287,6 +388,8 @@ export default function BuyerEditor({ persona, readOnly, onSaved, onCancel, onDi
           </p>
         )}
       </fieldset>
+      </>
+      )}
 
       {serverError && (
         <p className="tq-error" role="alert">
@@ -295,12 +398,12 @@ export default function BuyerEditor({ persona, readOnly, onSaved, onCancel, onDi
       )}
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
         {!readOnly && (
-          <Button type="submit" kind="primary" disabled={busy || !dirty}>
+          <Button type="submit" kind={dirty || persona.status === 'approved' ? 'primary' : undefined} disabled={busy || !dirty}>
             {save.isPending ? 'Saving…' : 'Save buyer'}
           </Button>
         )}
         {!readOnly && persona.status !== 'approved' && (
-          <Button onClick={() => approve.mutate()} disabled={busy || dirty} title={dirty ? 'Save your changes first' : undefined}>
+          <Button kind={dirty ? undefined : 'primary'} onClick={() => approve.mutate()} disabled={busy || dirty} title={dirty ? 'Save your changes first' : undefined}>
             {approve.isPending ? 'Approving…' : 'Approve buyer'}
           </Button>
         )}

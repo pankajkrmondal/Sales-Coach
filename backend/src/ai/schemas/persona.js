@@ -1,5 +1,11 @@
 import { z } from 'zod';
 
+// BUYER-MOODS (23 Dec 2026): the names of the buyer moods (same keys as services/roleplay/buyer.js BUYER_SENTIMENTS)
+const SENTIMENT_LABELS = {
+  interested: 'Interested', busy: 'Busy', needs_approval: 'Needs approval', has_a_tool: 'Already has a tool',
+  price_focused: 'Price-focused', sceptical: 'Sceptical', not_interested: 'Not interested', annoyed: 'Annoyed',
+};
+
 /**
  * Output contract for the persona_card and practice_persona routes (doc 09
  * step 5.1, doc 08 section 4). Counts and ID checks are done in code
@@ -55,5 +61,7 @@ export function publicPersona(persona) {
     // G-04 (19 Dec 2026): the mood the admin set (easy | realistic | tough), or null when the learner picks.
     // Certification calls are always realistic. The admin's short prompt (card.prompt) is never shown.
     mood: persona.is_certification ? null : c.mood || null,
+    // BUYER-MOODS (23 Dec 2026): the mood's name ("Busy"), from real calls; null without one
+    mood_label: persona.is_certification ? null : SENTIMENT_LABELS[c.sentiment] || null,
   };
 }
