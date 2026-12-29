@@ -4,6 +4,7 @@
  * No side effects, fully testable.
  */
 import { isStepBusy } from '../products/onboarding.service.js';
+import { learnedModules } from '../course/learnedModules.js';
 
 /**
  * Format a timestamp as a readable "when" string.
@@ -102,13 +103,14 @@ function stepText(product) {
 
   // Live step
   const inReview = modules.filter((m) => m.status === 'review');
-  let waiting = 'Nothing';
-  if (inReview.length) {
-    waiting = `Your review of module ${inReview[0].n} · ${waitingText(inReview[0].readyAt)}`;
-  } else if (pending.length) {
-    waiting = `${pending.length} proposed update${pending.length === 1 ? '' : 's'}`;
-  }
-  return { tone: 'good', step: 'Live', detail: `${count('live')} of ${n} modules live`, waiting };
+  // G-06: everything that waits, not only modules and updates. todo: from waiting.service.js. waitingAt: where to do it.
+  const list = [
+    ...(inReview.length ? [{ title: `Your review of module ${inReview[0].n} · ${waitingText(inReview[0].readyAt)}`, at: { view: 'review' } }] : []),
+    ...(pending.length ? [{ title: `${pending.length} proposed update${pending.length === 1 ? '' : 's'}`, at: { view: 'update' } }] : []),
+    ...(product.todo || []),
+  ];
+  const waiting = list.length ? `${list[0].title}${list.length > 1 ? ', and more' : ''}` : 'Nothing';
+  return { tone: 'good', step: 'Live', detail: `${count('live')} of ${n} modules live`, waiting, waitingAt: list[0]?.at || null };
 }
 
 /**
@@ -160,7 +162,7 @@ export const STATUS_SELECT = {
     take: 1,
     select: {
       id: true,
-      modules: { select: { id: true, status: true, sort_order: true, approved_at: true, created_at: true, lessons: { select: { status: true } } } },
+      modules: { select: { id: true, kind: true, status: true, sort_order: true, approved_at: true, created_at: true, lessons: { select: { status: true } } } },
     },
   },
   content_updates: { select: { id: true, status: true } },
@@ -193,7 +195,9 @@ function buildProblem(onboarding, steps, now) {
  * Build stages: reading, planning (the AI writes the course plan), plan_ready, writing.
  */
 export function withStatusFields(product, now = Date.now()) {
-  const raw = product.programs?.[0]?.modules || [];
+  const all = product.programs?.[0]?.modules || [];
+  // P8: Sales modules do not count. A course of only Sales modules keeps them, so it does not look empty.
+  const raw = learnedModules(all).length ? learnedModules(all) : all;
   const written = (m) => m.lessons?.length > 0 && m.lessons.every((l) => l.status !== 'planned');
   const modules = raw
     .map((m) => ({

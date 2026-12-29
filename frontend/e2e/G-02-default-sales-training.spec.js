@@ -95,11 +95,13 @@ test.describe('G-02: learners read the product\'s own sales team', () => {
       },
     });
 
-  test('Sales training: "The final list comes from the Acme sales team."', async ({ page }) => {
+  // 23 Dec 2026: "More ways to sell" (Calling, Emails) left Sales learning.
+  // RETIRED: 'Sales training: "The final list comes from the Acme sales team."'
+  test('Sales learning: the topics, no early previews, and no other product named', async ({ page }) => {
     await learner(page);
     await page.goto(`/learn/programs/${PROG}/sales`);
-    await expect(page.getByRole('heading', { name: 'More ways to sell' })).toBeVisible();
-    await expect(page.getByText('Early previews. The final list comes from the Acme sales team.')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'How a topic works' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'More ways to sell' })).toHaveCount(0);
     await expect(page.getByText(/MeraWork/)).toHaveCount(0);
   });
 

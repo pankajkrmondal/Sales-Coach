@@ -46,6 +46,52 @@ export const BANNED_OPTION = /^(all|none|both|neither) of (the )?(above|these)\.
 /** Questions are approved once the module is live, or earlier on products that write the quiz first (F-13). */
 export const canApproveQuestions = (module, course) => module.status === 'published' || course?.settings?.questions_before_live === true;
 
+/** Approved questions a module needs before learners can take its quiz. Same as the server (services/quiz/rules.js). */
+export const QUIZ_SIZE = 5;
+
+export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Seconds a message stays on screen: 3, or longer when there is more to read. */
+export const readTime = (text) => Math.max(3, Math.ceil(String(text).length / 15));
+
+/**
+ * G-06: learners cannot take the quiz of this live module, because fewer than 5 of its questions are approved (after a
+ * lesson changed, for example). counts: questions by status. Never a Sales module: learners do not see those (G-02).
+ */
+export function quizClosed(module, counts = module.question_counts) {
+  const { checked = 0, unverified = 0, flagged = 0, verified = 0 } = counts || {};
+  return module.status === 'published' && module.kind !== 'skills' && verified < QUIZ_SIZE && checked + unverified + flagged + verified > 0;
+}
+
+/** What waits for the admin in a module's quiz: "5 questions to approve, 1 to check. Learners cannot…"; '' when nothing does. */
+export function quizTodo(module) {
+  const { checked = 0, unverified = 0, flagged = 0 } = module.question_counts || {};
+  const closed = quizClosed(module);
+  const todo = [
+    [checked, 'to approve'],
+    [unverified, 'to check'],
+    [closed ? flagged : 0, 'to fix'], // the others may wait: the quiz goes on without them
+  ]
+    .filter(([n]) => n > 0)
+    .map(([n, what], i) => `${i ? n : plural(n, 'question')} ${what}`)
+    .join(', ');
+  return [todo && `${todo}.`, closed && `Learners cannot take this quiz until ${QUIZ_SIZE} are approved.`].filter(Boolean).join(' ');
+}
+
+/**
+ * The sentence to add to a message after a lesson's text changed: what became of its quiz questions ('' when it has
+ * none). recheck: the server's answer (questionPool.service.js recheckAfterChange).
+ */
+export function recheckNote(recheck, { live = true } = {}) {
+  const { checked = 0, flagged = 0, waiting = 0, failed = false } = recheck || {};
+  if (failed) return ` ${waiting ? plural(waiting, 'quiz question') : 'The quiz questions'} could not be checked just now. Start the check again in the module's quiz.`;
+  const parts = live
+    ? [checked && `${checked} to approve`, flagged && `${flagged} to fix`]
+    : [checked && `${checked} passed`, flagged && `${flagged} to fix`];
+  const done = parts.filter(Boolean).join(' and ');
+  return done ? ` The quiz questions were checked again: ${done}.` : '';
+}
+
 /** Objection library (step 3c). Same categories as the server (ai/schemas/objectionLibrary.js). */
 export const OBJECTION_STATUS = {
   draft: ['warn', 'Needs approval'],

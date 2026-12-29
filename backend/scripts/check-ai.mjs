@@ -26,7 +26,7 @@ try {
   const health = await checkConfiguredModels();
   record('Configured models exist on OpenRouter', health.ok, health.missing.map((m) => m.id).join(', ') || 'all found');
 } catch (err) {
-  record('Configured models exist on OpenRouter', false, err.message);
+  record('Configured models exist on OpenRouter', false, err.detail || err.message);
 }
 
 try {
@@ -34,7 +34,7 @@ try {
   const floor = config.ai.atsBalanceFloorUsd;
   record('OpenRouter credit above ATS floor', credit > floor, `$${credit === Infinity ? '∞' : credit.toFixed(2)} left, floor $${floor}`);
 } catch (err) {
-  record('OpenRouter credit readable', false, err.message);
+  record('OpenRouter credit readable', false, err.detail || err.message);
 }
 
 const pingSchema = z.object({ answer: z.string(), number: z.number() });
@@ -57,7 +57,7 @@ for (const tier of ['tier1', 'tier2', 'tier3']) {
       `${model}, ${Date.now() - started} ms, $${costUsd.toFixed(5)}, tokens logged: ${tokensLogged ? 'yes' : 'NO'}, cached tokens: ${last?.cached_tokens ?? 0}`,
     );
   } catch (err) {
-    record(`${tier} structured call`, false, err.message);
+    record(`${tier} structured call`, false, err.detail || err.message);
   }
 }
 
@@ -67,7 +67,7 @@ try {
   record('Embedding dimensions and normalisation', vector.length === config.ai.gemini.embeddingDims && Math.abs(norm - 1) < 1e-6,
     `${vector.length} dims, length ${norm.toFixed(6)}`);
 } catch (err) {
-  record('Embedding dimensions and normalisation', false, err.message);
+  record('Embedding dimensions and normalisation', false, err.detail || err.message);
 }
 
 await disconnectDatabase();

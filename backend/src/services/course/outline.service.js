@@ -14,7 +14,7 @@ import AppError from '../../utils/AppError.js';
 import { segmentTag } from '../segments/segmentRegistry.js';
 import { loadProductData } from '../products/productData.js';
 
-const PROMPT = { name: 'course_outline', version: 1 };
+const PROMPT = { name: 'course_outline', version: 2 };
 const MAX_HEADINGS = 14;
 
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');

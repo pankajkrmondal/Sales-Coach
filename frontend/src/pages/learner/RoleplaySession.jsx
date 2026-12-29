@@ -1,25 +1,25 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Alert, App, Breadcrumb, Button, Card, Col, Input, Popconfirm, Result, Row, Space, Spin, Steps, Tag, Tooltip, Typography,
-} from 'antd';
-import {
-  AudioOutlined, CheckCircleFilled, DislikeOutlined, ExclamationCircleOutlined, LikeOutlined, SendOutlined,
-} from '@ant-design/icons';
+import { useEffect, useRef, useState } from 'react';
+import { App, Popconfirm } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
 import api, { errorMessage, postStream } from '../../services/api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useDictation } from '../../hooks/useDictation.js';
 import { END_REASON } from './RoleplayHub.jsx';
 import Scorecard from '../../components/Scorecard.jsx';
-import { BuyerAvatar, BuyerPassport } from '../../components/RoleArt.jsx';
+import { BuyerAvatar } from '../../components/RoleArt.jsx';
+import { Msg, RateReply, ReplyBox, Typing } from '../../tq/Chat.jsx';
+import { initials } from '../../tq/format.js';
+import Icon from '../../tq/icons.jsx';
+import { Band, Button, Crumbs, Failed, LinkButton, Loading, Pill, cx } from '../../tq/ui.jsx';
+import usePageTitle from '../../tq/usePageTitle.js';
 
 /** Scorecard of an ended call; the page refreshes it while scoring runs. */
 function SessionScorecard({ sessionId, programId }) {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const [retrying, setRetrying] = useState(false);
-  const { data, error } = useQuery({
+  const { data, error, refetch, isFetching } = useQuery({
     queryKey: ['roleplay-evaluation', sessionId],
     queryFn: () => api.get(`/learn/roleplay/sessions/${sessionId}/evaluation`).then((r) => r.data),
     refetchInterval: (q) => {
@@ -46,125 +46,181 @@ function SessionScorecard({ sessionId, programId }) {
     }
   }
 
-  if (error) return <Alert type="error" showIcon message={errorMessage(error)} />;
-  if (!data) return <Spin />;
+  if (error) return <Failed title="The scorecard could not be loaded" onRetry={() => refetch()} retrying={isFetching}>{errorMessage(error)}</Failed>;
+  if (!data) return <Loading>Loading the scorecard</Loading>;
   return <Scorecard evaluation={data.evaluation} scorable={data.scorable} reason={data.reason} onRetry={retry} retrying={retrying} />;
 }
 
 const STAGES = ['discovery', 'pitch', 'objections', 'close'];
+const STAGE_NAME = { discovery: 'Discovery', pitch: 'Pitch', objections: 'Objections', close: 'Close' };
 const STAGE_HELP = {
   discovery: 'Learn about the buyer',
   pitch: 'Link the product to their problems',
   objections: 'Handle their concerns',
   close: 'Agree a next step',
 };
+// tip: always in view. more: the long part, folded away under its question
 const STAGE_TIP = {
-  pitch: 'Time to show how the product solves the problems they told you about.',
-  objections: 'Ask what is holding them back, and answer their concerns.',
-  close: 'Propose a concrete next step now (what, who, when). If a concern is still open, make settling it part of the step: for example, written confirmation by Thursday, then a demo with their team.',
+  discovery: { tip: 'Ask about their work and what is hard about it, before you pitch.' },
+  pitch: { tip: 'Time to show how the product solves the problems they told you about.' },
+  objections: { tip: 'Ask what is holding them back, and answer their concerns.' },
+  close: {
+    tip: 'Propose a concrete next step now (what, who, when).',
+    ask: 'What if a concern is still open?',
+    more: 'Make settling it part of the step: for example, written confirmation by Thursday, then a demo with their team.',
+  },
 };
-
-/** Three bouncing dots: the buyer is writing (until their first words arrive). */
-function TypingDots() {
-  return <span className="mw-typing" role="status" aria-label="typing"><i /><i /><i /></span>;
-}
 
 const INTRO_WAIT_MS = 1400; // typing dots before the opening question
 const INTRO_STEP_MS = 22; // per 2 characters of the opening question
 const WORD_STEP_MS = 60; // one word of a buyer reply
 
-// Buyer sentiment levels (the buyer's interest 1-4 from the backend), shown as a percentage
-const INTEREST_STEPS = [
-  { n: 1, label: 'Sceptical', pct: 25, color: '#94a3b8' },
-  { n: 2, label: 'Neutral', pct: 50, color: '#f59e0b' },
-  { n: 3, label: 'Interested', pct: 75, color: '#22c55e' },
-  { n: 4, label: 'Ready to commit', pct: 100, color: '#7c3aed' },
-];
+// Buyer sentiment (the buyer's interest 1 to 4 from the backend); the colours are in tq.css
+const SENTIMENT = ['Sceptical', 'Neutral', 'Interested', 'Ready to commit'];
 const MOOD_LABEL = { easy: 'Easy buyer', realistic: 'Realistic buyer', tough: 'Tough buyer' };
 
-/** How the buyer feels about the deal right now (practice only), with a nudge when it changes. */
-function InterestMeter({ mood, previous }) {
-  const level = INTEREST_STEPS[Math.min(4, Math.max(1, mood.interest)) - 1];
-  const change = previous && mood.interest !== previous ? (mood.interest > previous ? 'up' : 'down') : null;
+/** The four stages: done, now, still to come. After the end nothing is "now". */
+function StageBoxes({ state }) {
+  const at = Math.max(0, STAGES.indexOf(state.stage));
+  const running = state.status === 'active';
   return (
-    <div className="mw-rp-meter" aria-label={`Buyer sentiment: ${level.label}, ${level.n} of 4`}>
-      <Tooltip title="How positive the buyer feels about your offer. Good questions and relevant answers raise it; generic pitches and ignored concerns lower it.">
-        <span className="mw-rp-meter-title">Buyer sentiment</span>
-      </Tooltip>
-      <span className="mw-rp-meter-pills" aria-hidden="true">
-        {INTEREST_STEPS.map((st) => (
-          <i key={st.n} style={st.n <= level.n ? { background: level.color } : undefined} />
-        ))}
-      </span>
-      <b className="mw-rp-meter-label" style={{ color: level.color }}>{level.label}</b>
-      {change && <span className={`mw-rp-meter-change ${change}`}>{change === 'up' ? '▲ That landed well' : '▼ That cooled the buyer'}</span>}
+    <ol className="tq-rp-stages" aria-label="Stages of the conversation">
+      {STAGES.map((s, i) => {
+        const done = i < at || (i === at && state.end_reason === 'next_step');
+        const now = i === at && !done;
+        return (
+          <li key={s} className={done ? 'done' : now ? 'now' : undefined} aria-current={now && running ? 'step' : undefined}>
+            <span className="n" aria-hidden="true">{done ? <Icon name="check" size={14} width={3} /> : i + 1}</span>
+            <span>
+              <b>
+                {STAGE_NAME[s]}
+                {now && (running ? ' · now' : ' · ended here')}
+                {done && <span className="tq-sr">, done</span>}
+              </b>
+              <span className="t">{STAGE_HELP[s]}</span>
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** How the buyer feels about the deal right now (practice only), with a nudge when it changes. */
+function Sentiment({ mood, previous }) {
+  const level = Math.min(4, Math.max(1, mood.interest));
+  const change = previous && mood.interest !== previous ? (mood.interest > previous ? 'up' : 'down') : null;
+  const label = SENTIMENT[level - 1];
+  return (
+    <div className="tq-sentiment">
+      <div className="row">
+        <b>Buyer sentiment</b>
+        <span className={`bar l${level}`} role="img" aria-label={`Buyer sentiment: ${label}, ${level} of 4`}>
+          {SENTIMENT.map((s, i) => <i key={s} className={i < level ? 'on' : undefined} />)}
+        </span>
+        <b className={`name l${level}`}>{label}</b>
+        <span role="status">
+          {change && <Pill tone={change === 'up' ? 'good' : 'warn'}>{change === 'up' ? '▲ That landed well' : '▼ That cooled the buyer'}</Pill>}
+        </span>
+      </div>
+      <span className="scale">{SENTIMENT.join(' · ')}</span>
     </div>
   );
 }
 
-/** Concerns the buyer has raised so far (said out loud), and which are settled; shown below the conversation. */
-function ConcernsStrip({ mood }) {
-  const settled = mood.concerns.filter((c) => c.resolved).length;
-  // How many concerns the buyer holds back is not shown: only what they have said
+/** The concerns the buyer has said out loud. How many they hold back is not shown. */
+function Concerns({ concerns }) {
+  const settled = concerns.filter((c) => c.resolved).length;
   return (
-    <div className="mw-rp-concernbar">
-      <span className="mw-rp-concernbar-title">
-        Concerns <span>{mood.concerns.length ? `${mood.concerns.length} raised · ${settled} settled` : 'none raised yet'}</span>
-      </span>
-      {mood.concerns.length === 0 ? (
-        <span className="mw-rp-concernbar-hint">
-          When the buyer raises a concern, it appears here. Answer each one before you ask for a next step.
-        </span>
-      ) : (
-        <span className="mw-rp-concernbar-list">
-          {mood.concerns.map((c) => (
-            <Tooltip key={c.id} title={c.resolved ? 'Settled' : 'Still open: address this before you close'}>
-              <span className={`mw-rp-concern${c.resolved ? ' done' : ''}`}>
-                {c.resolved ? <CheckCircleFilled /> : <ExclamationCircleOutlined />}
-                <span>“{c.text}”</span>
+    <section className="tq-card" aria-labelledby="concerns-h">
+      <h2 id="concerns-h" className="tq-h2">Concerns</h2>
+      <p className="tq-p">{concerns.length ? `${concerns.length} raised · ${settled} settled` : 'None raised yet'}</p>
+      {concerns.length > 0 && (
+        <ul className="tq-concerns">
+          {concerns.map((c) => (
+            <li key={c.id} className={c.resolved ? 'settled' : undefined}>
+              <Icon name={c.resolved ? 'check' : 'warn'} size={18} width={2.2} />
+              <span className="text">
+                <q>{c.text}</q>
+                <span className="st">{c.resolved ? 'Settled' : 'Still open: address this before you close'}</span>
               </span>
-            </Tooltip>
+            </li>
           ))}
-        </span>
+        </ul>
       )}
-    </div>
+      <p className="tq-small">Only what the buyer has said out loud shows here. Answer each one before you ask for a next step.</p>
+    </section>
   );
 }
 
 const REVIEW_STATUS = {
-  settled: { color: 'green', label: 'Settled', icon: <CheckCircleFilled /> },
-  open: { color: 'orange', label: 'Raised, not settled', icon: <ExclamationCircleOutlined /> },
-  missed: { color: 'default', label: 'Not uncovered', icon: <ExclamationCircleOutlined /> },
+  settled: { label: 'Settled', icon: 'check' },
+  open: { label: 'Raised, not settled', icon: 'warn' },
+  missed: { label: 'Not uncovered', icon: 'search' },
 };
 
 /** After a practice conversation: every concern the buyer had, how it went, and what would have settled it. */
 function ConcernsReview({ review }) {
   const count = (k) => review.filter((r) => r.status === k).length;
   return (
-    <Card
-      className="mw-rp-review"
-      title={<span>Buyer concerns review <Typography.Text type="secondary" style={{ fontWeight: 400, fontSize: 13 }}>{count('settled')} settled · {count('open')} left open · {count('missed')} not uncovered</Typography.Text></span>}
-      style={{ marginTop: 16 }}
-    >
-      <Typography.Paragraph type="secondary" style={{ marginTop: 0 }}>
-        Every concern this buyer had in mind, and what would have settled it. Use it to plan your questions for the next conversation.
-      </Typography.Paragraph>
-      <div className="mw-rp-review-list">
-        {review.map((r) => {
-          const st = REVIEW_STATUS[r.status];
-          return (
-            <div key={r.id} className={`mw-rp-review-item ${r.status}`}>
-              <div className="mw-rp-review-top">
-                <span className="mw-rp-review-text">“{r.text}”</span>
-                <Tag color={st.color} icon={st.icon} style={{ marginInlineEnd: 0 }}>{st.label}</Tag>
-              </div>
-              {r.settle && r.status !== 'settled' && <div className="mw-rp-review-how"><b>What would settle it:</b> {r.settle}</div>}
-            </div>
-          );
-        })}
-      </div>
-    </Card>
+    <section className="tq-card" aria-labelledby="review-h">
+      <h2 id="review-h" className="tq-h2">Buyer concerns review</h2>
+      <p className="tq-p">{count('settled')} settled · {count('open')} left open · {count('missed')} not uncovered</p>
+      <ul className="tq-concerns">
+        {review.map((r) => (
+          <li key={r.id} className={r.status === 'open' ? undefined : r.status}>
+            <Icon name={REVIEW_STATUS[r.status].icon} size={18} width={2.2} />
+            <span className="text">
+              <q>{r.text}</q>
+              <span className="st">{REVIEW_STATUS[r.status].label}</span>
+              {r.settle && r.status !== 'settled' && <span className="how"><b>What would settle it:</b> {r.settle}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="tq-small">Use it to plan your questions for the next conversation.</p>
+    </section>
   );
+}
+
+function MoreTip({ tip }) {
+  if (!tip.more) return null;
+  return (
+    <details>
+      <summary>{tip.ask}</summary>
+      <p>{tip.more}</p>
+    </details>
+  );
+}
+
+function StageTip({ stage }) {
+  const tip = STAGE_TIP[stage] || STAGE_TIP.discovery;
+  return (
+    <section className="tq-stagetip" aria-labelledby="tip-h">
+      <h2 id="tip-h">Stage tip: {STAGE_NAME[stage] || STAGE_NAME.discovery}</h2>
+      <p>{tip.tip}</p>
+      <MoreTip tip={tip} />
+    </section>
+  );
+}
+
+/** Too few messages left for the stage: one line, the advice folded away. */
+function Pace({ tip }) {
+  return (
+    <div className="tq-pace">
+      <p role="status"><b>{tip.left} message{tip.left === 1 ? '' : 's'} left: move to {tip.target}.</b></p>
+      <details>
+        <summary>How do I do that?</summary>
+        <p>{STAGE_TIP[tip.target].tip}</p>
+      </details>
+    </div>
+  );
+}
+
+/** Why the conversation is over, in words that fit who reads it. */
+function endText(state, own) {
+  if (state.end_reason === 'learner_ended' && !own) return 'the learner ended it';
+  return END_REASON[state.end_reason]?.text || state.status;
 }
 
 /** Same clock as the buyer (backend pacingNote): each stage owns a quarter of the messages, the last four are for the close. */
@@ -182,7 +238,8 @@ function paceTip({ learnerTurns, turnCap, reached }) {
 /** A roleplay call (doc 09 step 5.2): the buyer's replies stream in; the state line never reaches the page. */
 export default function RoleplaySession() {
   const { sessionId } = useParams();
-  const navigate = useNavigate();
+  // An admin who came from the product's list of role plays goes back there (6A, RoleplaysView.jsx)
+  const back = useLocation().state?.back;
   const { user } = useAuth();
   const { message } = App.useApp();
   const queryClient = useQueryClient();
@@ -202,10 +259,11 @@ export default function RoleplaySession() {
   const listRef = useRef(null); // the scrolling message list
   const scrolledRef = useRef(false);
 
-  const { data, isLoading, error: loadError } = useQuery({
+  const { data, error: loadError, refetch, isFetching } = useQuery({
     queryKey: ['roleplay-session', sessionId],
     queryFn: () => api.get(`/learn/roleplay/sessions/${sessionId}`).then((r) => r.data),
   });
+  usePageTitle(data?.persona.name);
   useEffect(() => {
     if (!data) return undefined;
     setState(data.session);
@@ -256,23 +314,6 @@ export default function RoleplaySession() {
   }, [turns]);
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  // The conversation card fills the window down to the bottom edge
-  // (less the room the concerns strip below it needs while the conversation runs)
-  const chatEl = useRef(null);
-  const belowRef = useRef(0);
-  const [chatH, setChatH] = useState(null);
-  const fitChat = useCallback(() => {
-    const el = chatEl.current;
-    if (!el) return;
-    const next = Math.max(520, Math.round(window.innerHeight - el.getBoundingClientRect().top - 16 - belowRef.current));
-    setChatH((h) => (h === next ? h : next));
-  }, []);
-  const chatRef = useCallback((el) => { chatEl.current = el; if (el) fitChat(); }, [fitChat]);
-  useEffect(() => {
-    window.addEventListener('resize', fitChat);
-    return () => window.removeEventListener('resize', fitChat);
-  }, [fitChat]);
-
   // Celebrate each new stage the conversation reaches
   const stageSeen = useRef(null);
   const stageNow = state ? Math.max(0, STAGES.indexOf(state.reached || state.stage)) : null;
@@ -284,12 +325,13 @@ export default function RoleplaySession() {
     stageSeen.current = stageNow;
   }, [stageNow, state?.status, message]);
 
-  // Room for the concerns strip under the card while the conversation runs
-  const hasBelow = !!(state && data && mood && state.status === 'active' && data.session.user?.id === user.id);
-  belowRef.current = hasBelow ? 64 : 0;
-  useEffect(() => { fitChat(); }, [hasBelow, fitChat]);
-
-  if (isLoading || !state) return loadError ? <Alert type="error" showIcon message={errorMessage(loadError)} /> : <Spin />;
+  if (!data || !state) {
+    return (
+      <div className="tq tq-themed tq-in-app">
+        {loadError ? <Failed title="This conversation could not be loaded" onRetry={() => refetch()} retrying={isFetching}>{errorMessage(loadError)}</Failed> : <Loading>Loading the conversation</Loading>}
+      </div>
+    );
+  }
   const { persona } = data;
   const own = data.session.user?.id === user.id;
   const active = state.status === 'active' && own;
@@ -298,8 +340,8 @@ export default function RoleplaySession() {
     queryClient.invalidateQueries({ queryKey: ['roleplay-session', sessionId] });
   };
 
-  async function send() {
-    const said = text.trim();
+  async function send(typed = text) {
+    const said = typed.trim();
     if (!said || busy || intro) return;
     dictation.stop();
     setText('');
@@ -394,177 +436,129 @@ export default function RoleplaySession() {
     try {
       await api.post('/feedback', { target_type: 'roleplay_turn', target_id: turn.id, rating });
       setRatings((r) => ({ ...r, [turn.id]: rating }));
-      message.success(rating > 0 ? 'Thanks for the feedback' : 'Thanks. We will review this reply.');
+      message.success(rating > 0 ? 'Thanks. Your rating is saved.' : 'Thanks. Your rating is saved, so that we can check this reply.');
     } catch (err) {
       message.error(errorMessage(err));
     }
   }
 
-  const stageIndex = Math.max(0, STAGES.indexOf(state.stage));
-  const tip = own && state.status === 'active' ? paceTip({ ...state, reached: state.reached || state.stage }) : null;
-  const ended = END_REASON[state.end_reason];
+  const certification = state.mode === 'certification';
+  const tip = active ? paceTip({ ...state, reached: state.reached || state.stage }) : null;
+  const home = { label: certification ? 'Certification' : 'Practise', to: `/learn/programs/${data.session.programId}/${certification ? 'readiness' : 'roleplay'}` };
+  const parent = back || home;
+  const first = persona.name.split(' ')[0];
+  const typing = busy || intro;
+  const face = <BuyerAvatar name={persona.name} size={36} />;
+  // Like and dislike sit on the buyer's latest reply, as on the approved picture
+  const last = turns.length - 1;
+  const about = [persona.title || 'Buyer', persona.company?.name, persona.company?.employees && `${persona.company.employees} people`].filter(Boolean).join(' · ');
+  const mic = dictation.supported
+    ? { on: dictation.listening, toggle: () => (dictation.listening ? dictation.stop() : dictation.start({ lang: speechLang, before: text })) }
+    : null;
 
   return (
-    <>
-      <Breadcrumb
-        style={{ marginBottom: 12 }}
-        items={[
-          { title: <Link to={`/learn/programs/${data.session.programId}/${state.mode === 'certification' ? 'readiness' : 'roleplay'}`}>{state.mode === 'certification' ? 'Certification' : 'Practise'}</Link> },
-          { title: persona.name },
-        ]}
-      />
-      <Card size="small" className="mw-rp-stagebar mw-rp-head" style={{ marginBottom: 16 }}>
-        <div className="mw-rp-head-person">
-          <BuyerPassport name={persona.name} online={active} />
-          <div className="mw-rp-head-name">
-            <b>{persona.name}</b>
-            <span>{persona.title || 'Buyer'}</span>
-            {persona.company && <span className="mw-rp-head-company">{persona.company.name}</span>}
-            <small className={busy || intro ? 'typing' : ''}>{busy || intro ? `${persona.name.split(' ')[0]} is typing…` : active ? 'In the conversation' : 'Conversation ended'}</small>
+    <div className="tq tq-themed tq-in-app">
+      <p className="tq-crumb"><Crumbs items={[parent, { label: persona.name }]} /></p>
+      <section className="tq-card tq-rp-head" aria-labelledby="buyer-h">
+        <div className="tq-rp-top">
+          <div className="tq-rp-buyer">
+            <span className={cx('tq-rp-face', active && 'on')} aria-hidden="true"><BuyerAvatar name={persona.name} size={60} /></span>
+            <span className="who">
+              <h1 id="buyer-h" className="tq-h1">{persona.name}</h1>
+              <span className="line">{about}</span>
+              {typing && <span className="typing">{first} is typing…</span>}
+            </span>
           </div>
-        </div>
-        <div className="mw-rp-head-main">
-          <div className="mw-rp-stagebar-top">
-            <Space wrap size={6}>
-              <Typography.Text strong>Conversation stage</Typography.Text>
-              <Tag color={state.mode === 'certification' ? 'purple' : 'blue'} style={{ marginInlineEnd: 0 }}>{state.mode}</Tag>
-              {/* BUYER-MOODS (23 Dec 2026): the buyer's mood from real calls ("Busy buyer"), else the level. RETIRED: {MOOD_LABEL[state.difficulty] || MOOD_LABEL.realistic} */}
-              {state.mode !== 'certification' && <Tag style={{ marginInlineEnd: 0 }}>{data.persona?.mood_label ? `${data.persona.mood_label} buyer` : MOOD_LABEL[state.difficulty] || MOOD_LABEL.realistic}</Tag>}
-              {state.is_preview && <Tag style={{ marginInlineEnd: 0 }}>admin preview</Tag>}
-              {!own && <Tag color="gold" style={{ marginInlineEnd: 0 }}>transcript of {data.session.user?.name}</Tag>}
-            </Space>
-            <Space size={12} wrap>
-              <Typography.Text type="secondary">{state.learnerTurns}/{state.turnCap} of your messages used</Typography.Text>
+          <div className="tq-rp-side">
+            <div className="tq-chips">
+              <Pill tone="info">{certification ? 'Certification' : 'Practice'}</Pill>
+              {/* BUYER-MOODS (23 Dec 2026): the buyer's mood from real calls ("Busy buyer"), else the level */}
+              {!certification && <Pill tone="new">{persona.mood_label ? `${persona.mood_label} buyer` : MOOD_LABEL[state.difficulty] || MOOD_LABEL.realistic}</Pill>}
+              {state.is_preview && <Pill tone="warn">Admin preview</Pill>}
+              {!own && <Pill tone="warn">Transcript of {data.session.user?.name}</Pill>}
+            </div>
+            <div className="row">
+              <span className="count"><b>{state.learnerTurns} of {state.turnCap}</b> messages used</span>
               {active && (
-                <Popconfirm title="End this conversation?" description="You cannot continue it afterwards." okText="End conversation" onConfirm={endCall} disabled={busy}>
-                  <Button danger disabled={busy}>End conversation</Button>
+                <Popconfirm title="End this conversation?" description="You cannot continue it afterwards." okText="End conversation" cancelText="Keep talking" okButtonProps={{ danger: true }} onConfirm={endCall} disabled={busy}>
+                  {/* A plain element for the pop-up to anchor to (antd needs a ref; our Button has none) */}
+                  <span><Button kind="danger-outline" disabled={busy}>End conversation</Button></span>
                 </Popconfirm>
               )}
-            </Space>
+            </div>
           </div>
-          <Steps
-            size="small"
-            current={stageIndex}
-            items={STAGES.map((s) => ({ title: s[0].toUpperCase() + s.slice(1), description: STAGE_HELP[s] }))}
-          />
-          {tip && (
-            <Alert
-              type="warning"
-              showIcon
-              style={{ marginTop: 12 }}
-              message={`${tip.left} message${tip.left === 1 ? '' : 's'} left: move to ${tip.target}`}
-              description={STAGE_TIP[tip.target]}
+        </div>
+        <StageBoxes state={state} />
+      </section>
+
+      <div className="tq-chatgrid">
+        <section className="tq-chatcard main" aria-label={`Conversation with ${persona.name}`}>
+          {mood && <Sentiment mood={mood} previous={prevInterest} />}
+          {/* aria-busy: a screen reader waits for the whole reply, not for every word of it */}
+          <div className="tq-chatlog tq-rp-log" ref={listRef} role="log" aria-label="Messages" aria-busy={typing} tabIndex={0}>
+            {turns.length === 0 && (
+              <p className="tq-p">{active ? `You start the conversation. Introduce yourself and start finding out what ${first} needs.` : 'Nobody has said anything yet.'}</p>
+            )}
+            {turns.map((t, i) => {
+              if (t.speaker === 'learner') {
+                const name = own ? 'You' : data.session.user?.name || 'Learner';
+                return <Msg key={`t${i}`} me name={name} initials={initials(own ? user?.name || 'You' : name)}>{t.content}</Msg>;
+              }
+              if (t.pending && !t.content) return <Typing key={`t${i}`} initials={face} name={persona.name} />;
+              return (
+                <Msg
+                  key={`t${i}`}
+                  name={persona.name}
+                  initials={face}
+                  marks={i === last && i > 0 && t.id && !t.pending && own && <RateReply value={ratings[t.id]} onRate={(n) => rate(t, n)} />}
+                >
+                  {t.content || '…'}
+                </Msg>
+              );
+            })}
+          </div>
+          {active ? (
+            <ReplyBox
+              id="rp-reply"
+              value={text}
+              onChange={setText}
+              onSend={send}
+              busy={busy}
+              disabled={intro}
+              mic={mic}
+              maxLength={2000}
+              hint="Your scorecard comes when the conversation ends"
+              before={(
+                <>
+                  {error && <Band tone="bad" icon="warn"><p className="tq-p">{error}</p></Band>}
+                  {tip && <Pace tip={tip} />}
+                </>
+              )}
             />
+          ) : (
+            <div className="tq-rp-chatfoot" role="status">
+              {state.status === 'active' ? (
+                <p className="tq-p"><b>This conversation is still going on.</b></p>
+              ) : (
+                <p className="tq-p"><b>Conversation ended: {endText(state, own)}.</b> The scorecard is below.</p>
+              )}
+              {!back && <LinkButton to={home.to}>Back to {home.label}</LinkButton>}
+            </div>
           )}
-        </div>
-      </Card>
-      <Row gutter={16}>
-        <Col span={24} style={{ marginBottom: 16 }}>
-          <div ref={chatRef}>
-          <Card
-            className="mw-rp-chat"
-            // Fixed height: the messages scroll inside the card, never the page
-            style={{ height: chatH || 'calc(100vh - 120px)', display: 'flex', flexDirection: 'column' }}
-            styles={{ body: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, padding: 0 } }}
-          >
-            {mood && <InterestMeter mood={mood} previous={prevInterest} />}
-            <div ref={listRef} style={{ flex: '1 1 0', minHeight: 0, overflowY: 'auto', padding: 16 }}>
-              {turns.length === 0 && (
-                <Typography.Paragraph type="secondary" style={{ textAlign: 'center', marginTop: 24 }}>
-                  You start the conversation. Introduce yourself and start finding out what {persona.name.split(' ')[0]} needs.
-                </Typography.Paragraph>
-              )}
-              {turns.map((t, i) => (
-                <div key={`t${i}`} className={`mw-rp-row ${t.speaker === 'learner' ? 'me' : 'them'}`}>
-                  {t.speaker !== 'learner' && <BuyerAvatar name={persona.name} size={32} />}
-                  <div className="mw-rp-bubble">
-                    <span className="mw-rp-bubble-who">
-                      {t.speaker === 'learner' ? 'You' : `${persona.name}${t.pending && !t.content ? ' is typing…' : ''}`}
-                    </span>
-                    <div style={{ whiteSpace: 'pre-wrap' }}>
-                      {t.content || (t.pending ? <TypingDots /> : <Typography.Text type="secondary">…</Typography.Text>)}
-                    </div>
-                    {t.speaker === 'counterpart' && t.id && !t.pending && own && (
-                      <Space size={0}>
-                        <Tooltip title="Realistic reply"><Button size="small" type="text" icon={<LikeOutlined />} disabled={!!ratings[t.id]} onClick={() => rate(t, 1)} /></Tooltip>
-                        <Tooltip title="Unrealistic or wrong"><Button size="small" type="text" danger={ratings[t.id] === -1} icon={<DislikeOutlined />} disabled={!!ratings[t.id]} onClick={() => rate(t, -1)} /></Tooltip>
-                      </Space>
-                    )}
-                  </div>
-                  {t.speaker === 'learner' && <span className="mw-buyer-avatar mw-rp-me" style={{ width: 32, height: 32, fontSize: 12 }}>{(user?.name || 'You').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('')}</span>}
-                </div>
-              ))}
-            </div>
-            <div style={{ borderTop: '1px solid var(--mw-border)', padding: 12 }}>
-              {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 8 }} closable onClose={() => setError(null)} />}
-              {tip && tip.left <= 4 && (
-                <Alert
-                  type="warning"
-                  showIcon
-                  banner
-                  style={{ marginBottom: 8, borderRadius: 8 }}
-                  message={<span><b>{tip.left} message{tip.left === 1 ? '' : 's'} left.</b> {STAGE_TIP[tip.target]}</span>}
-                />
-              )}
-              {active ? (
-                <Space.Compact style={{ width: '100%' }}>
-                  <Input.TextArea
-                    value={text}
-                    onChange={(e) => setText(e.target.value)}
-                    onPressEnter={(e) => {
-                      if (!e.shiftKey) {
-                        e.preventDefault();
-                        send();
-                      }
-                    }}
-                    placeholder={dictation.listening ? 'Listening… speak now' : `Type what you say to the buyer (Enter to send)${dictation.supported ? ', or press the mic and speak' : ''}`}
-                    autoSize={{ minRows: 1, maxRows: 3 }}
-                    maxLength={2000}
-                    disabled={busy}
-                  />
-                  {dictation.supported && (
-                    <Tooltip title={dictation.listening ? 'Stop listening' : 'Speak your message'}>
-                      <Button
-                        className={dictation.listening ? 'mw-mic on' : 'mw-mic'}
-                        icon={<AudioOutlined />}
-                        aria-label={dictation.listening ? 'Stop listening' : 'Speak your message'}
-                        aria-pressed={dictation.listening}
-                        disabled={busy || intro}
-                        onClick={() => (dictation.listening ? dictation.stop() : dictation.start({ lang: speechLang, before: text }))}
-                      />
-                    </Tooltip>
-                  )}
-                  <Button type="primary" icon={<SendOutlined />} loading={busy} disabled={intro} onClick={send} />
-                </Space.Compact>
-              ) : null}
-              {active ? null : (
-                <Result
-                  status={state.end_reason === 'next_step' ? 'success' : 'info'}
-                  title={state.status === 'active' ? 'Conversation in progress' : `Conversation ended: ${ended?.text || state.status}`}
-                  subTitle={state.status === 'active' ? null : 'Your scorecard is below.'}
-                  extra={(
-                    <Space wrap style={{ justifyContent: 'center' }}>
-                      <Button onClick={() => navigate(`/learn/programs/${data.session.programId}/roleplay`)}>Back to Practise</Button>
-                      {own && <Button onClick={() => navigate(`/learn/programs/${data.session.programId}/readiness`)}>My certificate</Button>}
-                    </Space>
-                  )}
-                  // Compact so the transcript keeps most of the fixed-height card
-                  className="mw-result-compact"
-                  style={{ padding: 8 }}
-                />
-              )}
-            </div>
-          </Card>
-          </div>
-          {active && mood && <div className="mw-rp-concerns-below"><ConcernsStrip mood={mood} /></div>}
+        </section>
+        {(active || mood?.review?.length > 0) && <aside className="side" aria-label={active ? 'Concerns and tips' : 'After the conversation'}>
+          {active && mood && <Concerns concerns={mood.concerns} />}
+          {active && certification && (
+            <section className="tq-card" aria-labelledby="cert-h">
+              <h2 id="cert-h" className="tq-h2">Certification call</h2>
+              <p className="tq-p">This is the test, so the buyer&apos;s sentiment and concerns are not shown. Listen for them.</p>
+            </section>
+          )}
+          {active && <StageTip stage={state.stage} />}
           {!active && mood?.review?.length > 0 && <ConcernsReview review={mood.review} />}
-        </Col>
-      </Row>
-      {state.status !== 'active' && (
-        <div style={{ marginTop: 16 }}>
-          <SessionScorecard sessionId={sessionId} programId={data.session.programId} />
-        </div>
-      )}
-    </>
+        </aside>}
+      </div>
+      {state.status !== 'active' && <SessionScorecard sessionId={sessionId} programId={data.session.programId} />}
+    </div>
   );
 }

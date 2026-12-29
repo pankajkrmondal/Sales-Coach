@@ -150,7 +150,22 @@ test.describe('F-22: old and unknown admin addresses', () => {
     ['/admin/users', '/admin/people'],
     ['/admin/teams', '/admin/people?tab=teams'],
     ['/admin/activity', '/admin/activity-log'],
-    ['/admin/signups', '/admin/classic/signups'],
+    ['/admin/signups', '/admin/people?status=pending'],
+    // 8A: the old admin is switched off; each of its addresses opens the new page
+    ['/admin/classic', '/admin'],
+    ['/admin/classic/products', '/admin/products'],
+    [`/admin/classic/products/${PID}`, `/admin/products/${PID}`],
+    [`/admin/classic/products/${PID}?tab=review&sub=roleplay`, `/admin/products/${PID}?view=buyers`],
+    [`/admin/classic/products/${PID}?tab=review&sub=updates`, `/admin/products/${PID}?view=update`],
+    ['/admin/classic/users', '/admin/people'],
+    ['/admin/classic/teams', '/admin/people?tab=teams'],
+    ['/admin/classic/signups', '/admin/people?status=pending'],
+    ['/admin/classic/activity', '/admin/activity-log'],
+    ['/admin/classic/companies', '/admin/companies'],
+    ['/admin/classic/ai-cost', '/admin/ai-cost'],
+    ['/admin/classic/settings', '/admin/settings'],
+    ['/admin/classic/website-updates', '/admin/products'],
+    ['/admin/classic/no-such-page', '/admin'],
     ['/admin/home', '/admin'],
   ]) {
     test(`${from} opens ${to}`, async ({ page }) => {
@@ -192,12 +207,13 @@ test.describe('F-22: Super Admin only pages', () => {
   });
 });
 
-test.describe('F-22: classic admin keeps its base', () => {
-  test('a sidebar link on /admin/classic stays under /admin/classic', async ({ page }) => {
-    await boot(page);
-    await page.goto('/admin/classic');
-    await page.getByRole('menuitem', { name: 'Products' }).click();
-    await expect(page).toHaveURL('/admin/classic/products');
-    await expect(page.getByRole('menuitem', { name: 'Products' })).toHaveClass(/selected/);
-  });
-});
+// 8A (29 Dec 2026): RETIRED, the old admin is switched off.
+// test.describe('F-22: classic admin keeps its base', () => {
+//   test('a sidebar link on /admin/classic stays under /admin/classic', async ({ page }) => {
+//     await boot(page);
+//     await page.goto('/admin/classic');
+//     await page.getByRole('menuitem', { name: 'Products' }).click();
+//     await expect(page).toHaveURL('/admin/classic/products');
+//     await expect(page.getByRole('menuitem', { name: 'Products' })).toHaveClass(/selected/);
+//   });
+// });

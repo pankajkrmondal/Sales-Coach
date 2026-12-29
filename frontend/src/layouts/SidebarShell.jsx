@@ -7,6 +7,8 @@ import { useTheme } from '../context/ThemeContext.jsx';
 import { roleLabel } from '../constants/roles.js';
 import { Brand, BrandMark } from '../components/ui.jsx';
 import ChangePasswordModal from '../components/ChangePasswordModal.jsx';
+import { SkipLink } from '../tq/ui.jsx';
+import usePageTitle from '../tq/usePageTitle.js';
 
 const THEMES = [
   { key: 'skyline', label: 'Skyline' },
@@ -39,7 +41,7 @@ export default function SidebarShell({ items, selectedKey, onSelect, title, cont
   const [pwOpen, setPwOpen] = useState(false);
   const [narrow, setNarrow] = useState(false);
   const [open, setOpen] = useState(false);
-
+  usePageTitle(title, { frame: true });
 
   // A new page closes the sidebar on small screens and starts at the top
   useEffect(() => {
@@ -81,6 +83,7 @@ export default function SidebarShell({ items, selectedKey, onSelect, title, cont
   const org = user.organization?.name;
   return (
     <Layout className={`mw-glow ${className}`} style={{ minHeight: '100vh', background: 'var(--mw-canvas)' }}>
+      <SkipLink />
       {narrow && open && <div className="mw-side-scrim" onClick={() => setOpen(false)} aria-hidden="true" />}
       <Layout.Sider
         className={`mw-sider${narrow ? ' narrow' : ''}${narrow && open ? ' open' : ''}`}
@@ -130,9 +133,9 @@ export default function SidebarShell({ items, selectedKey, onSelect, title, cont
             </Dropdown>
           </header>
         )}
-        <main className="mw-content">{children}</main>
+        <main id="main" tabIndex={-1} className="mw-content">{children}</main>
       </Layout>
-      <ChangePasswordModal open={pwOpen} onClose={() => setPwOpen(false)} />
+      <ChangePasswordModal themed open={pwOpen} onClose={() => setPwOpen(false)} />
     </Layout>
   );
 }

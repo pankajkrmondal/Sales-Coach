@@ -1,0 +1,10 @@
+{
+  "components/RoleArt.jsx": {
+    "size": 2,
+    "colour": 87
+  },
+  "layouts/SidebarShell.jsx": {
+    "size": 2,
+    "button": 4
+  }
+}

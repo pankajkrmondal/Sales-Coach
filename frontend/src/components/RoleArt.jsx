@@ -228,16 +228,17 @@ export function BuyerBanner({ name, role, index = 0 }) {
   );
 }
 
-/** Passport-style portrait (public/roles/people/<name-slug>-passport.webp), else the round avatar. */
-export function BuyerPassport({ name = '', online = false }) {
-  const slug = roleSlug(name);
-  const [failedFor, setFailedFor] = useState(null);
-  return (
-    <span className="mw-rp-passport">
-      {slug && failedFor !== slug ? (
-        <img src={`${import.meta.env.BASE_URL}roles/people/${slug}-passport.webp`} alt={name} onError={() => setFailedFor(slug)} />
-      ) : <BuyerAvatar name={name} size={72} />}
-      {online && <i className="mw-rp-online" aria-hidden="true" />}
-    </span>
-  );
-}
+// 7E (29 Dec 2026): RETIRED, the role play page shows the round picture (BuyerAvatar).
+// /** Passport-style portrait (public/roles/people/<name-slug>-passport.webp), else the round avatar. */
+// export function BuyerPassport({ name = '', online = false }) {
+//   const slug = roleSlug(name);
+//   const [failedFor, setFailedFor] = useState(null);
+//   return (
+//     <span className="mw-rp-passport">
+//       {slug && failedFor !== slug ? (
+//         <img src={`${import.meta.env.BASE_URL}roles/people/${slug}-passport.webp`} alt={name} onError={() => setFailedFor(slug)} />
+//       ) : <BuyerAvatar name={name} size={72} />}
+//       {online && <i className="mw-rp-online" aria-hidden="true" />}
+//     </span>
+//   );
+// }

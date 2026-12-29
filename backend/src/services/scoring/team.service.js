@@ -10,7 +10,7 @@ import prisma from '../../config/database.js';
 import { ADMIN_ROLES, ROLES } from '../../config/roles.js';
 import AppError from '../../utils/AppError.js';
 import { assertCanReviewLearner, teamMemberIds, visibleTeams } from '../users/access.service.js';
-import { programsAvailableTo, orgWhere } from '../users/policy.js';
+import { programOpenTo, programsAvailableTo, orgWhere, PROGRAM_OPEN_SELECT } from '../users/policy.js';
 import { learnerReadiness, validCertificate } from './certificate.service.js';
 
 /**
@@ -35,7 +35,7 @@ export async function managerPrograms(user) {
 async function programInOrg(user, programId) {
   const program = await prisma.programs.findFirst({
     where: { AND: [{ id: programId }, programScope(user)] },
-    include: { rubric_dimensions: { orderBy: { sort_order: 'asc' } } },
+    include: { rubric_dimensions: { orderBy: { sort_order: 'asc' } }, product: PROGRAM_OPEN_SELECT.product },
   });
   if (!program) throw new AppError('Program not found.', 404);
   return program;
@@ -63,16 +63,18 @@ function certificateView(c) {
 export async function teamReadiness(user, programId, { teamId } = {}) {
   const program = await programInOrg(user, programId);
   const onlyIds = await learnerFilter(user, teamId);
-  const learners = await prisma.users.findMany({
+  const enrolled = await prisma.users.findMany({
     where: {
       ...orgWhere(user),
       role: { notIn: ADMIN_ROLES },
       enrollments: { some: { program_id: programId } },
       ...(onlyIds ? { id: { in: onlyIds } } : {}),
     },
-    select: { id: true, name: true, email: true, role: true, status: true, organization_id: true, last_login_at: true },
+    select: { id: true, name: true, email: true, role: true, status: true, organization_id: true, last_login_at: true, organization: { select: { name: true } } },
     orderBy: { name: 'asc' },
   });
+  // Learners stay enrolled when their company loses the course: they are not on the team list then
+  const learners = enrolled.filter((l) => programOpenTo(program, l.organization_id));
 
   const rows = [];
   for (const learner of learners) {
@@ -81,13 +83,13 @@ export async function teamReadiness(user, programId, { teamId } = {}) {
       validCertificate(learner.id, programId),
       prisma.roleplay_sessions.groupBy({
         by: ['mode'],
-        where: { user_id: learner.id, is_preview: false, persona: { program_id: programId }, turns: { some: {} } },
+        where: { user_id: learner.id, is_preview: false, persona: { program_id: programId }, turns: { some: { speaker: 'learner' } } },
         _count: { _all: true },
       }),
     ]);
     const count = (mode) => calls.find((c) => c.mode === mode)?._count._all || 0;
     rows.push({
-      user: { id: learner.id, name: learner.name, email: learner.email, role: learner.role, status: learner.status, last_login_at: learner.last_login_at },
+      user: { id: learner.id, name: learner.name, email: learner.email, role: learner.role, status: learner.status, last_login_at: learner.last_login_at, company: learner.organization?.name || null },
       modules: view.totals.modules,
       modulesComplete: view.totals.modulesComplete,
       quizAverage: readiness.quizAverage,
@@ -130,11 +132,12 @@ export async function learnerDetail(user, programId, learnerId) {
   if (!learner) throw new AppError('Learner not found.', 404);
   if (user.role === ROLES.SALES_MANAGER && ADMIN_ROLES.includes(learner.role)) throw new AppError('Learner not found.', 404);
   await assertCanReviewLearner(user, { learnerId: learner.id, learnerOrgId: learner.organization_id, productId: program.product_id });
+  if (!programOpenTo(program, learner.organization_id)) throw new AppError('This course is no longer open to the learner\'s company.', 404);
   const [{ readiness }, cert, sessions] = await Promise.all([
     learnerReadiness(learner, programId),
     validCertificate(learner.id, programId),
     prisma.roleplay_sessions.findMany({
-      where: { user_id: learner.id, persona: { program_id: programId }, turns: { some: {} } },
+      where: { user_id: learner.id, persona: { program_id: programId }, turns: { some: { speaker: 'learner' } } },
       include: { persona: { select: { name: true, role: true } }, evaluation: { select: { status: true, overall: true } }, _count: { select: { turns: true } } },
       orderBy: { started_at: 'desc' },
       take: 50,

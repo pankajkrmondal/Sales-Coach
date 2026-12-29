@@ -8,6 +8,7 @@
 import prisma from '../config/database.js';
 import { assertProductAccess } from '../services/users/access.service.js';
 import AppError from '../utils/AppError.js';
+import { UUID } from './ids.js';
 
 const programProduct = { select: { program: { select: { product_id: true } } } };
 
@@ -31,8 +32,6 @@ const RESOLVERS = {
   apiKey: async (id) => (await prisma.api_keys.findUnique({ where: { id }, select: { product_id: true } }))?.product_id,
   source: async (id) => (await prisma.kb_sources.findUnique({ where: { id }, select: { product_id: true } }))?.product_id,
 };
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * @param {keyof RESOLVERS} kind  what the route parameter names

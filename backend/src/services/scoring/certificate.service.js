@@ -23,6 +23,7 @@ import config from '../../config/index.js';
 import logger from '../../config/logger.js';
 import { programView } from '../learner/progress.service.js';
 import { computeOverall, readinessBand } from './readiness.js';
+import { centredText } from './pdfText.js';
 
 const PK = 'product_knowledge';
 const PRACTICE_ESTIMATE_CALLS = 3;
@@ -51,7 +52,7 @@ function averageScores(results, dimensions) {
  * @param {{ evaluationId, personaId, personaName, scores: {key,score}[], endedAt }[]} p.certResults  newest first
  * @param {{ evaluationId, scores: {key,score}[] }[]} p.practiceResults  newest first
  */
-export function computeReadiness({ dimensions, quizAverage = null, certResults = [], practiceResults = [], required = 1, passMark = 80, courseComplete = false }) {
+export function computeReadiness({ dimensions, quizAverage = null, certResults = [], practiceResults = [], required = 1, passMark = 80, minPracticeCalls = 0, courseComplete = false }) {
   const blend = (r) => {
     const dims = blendProductKnowledge(r.scores, quizAverage);
     return { ...r, dimensions: dims, overall: computeOverall(dims, dimensions) };
@@ -79,6 +80,16 @@ export function computeReadiness({ dimensions, quizAverage = null, certResults =
 
   const dims = used.length ? averageScores(used, dimensions) : null;
   const overall = dims ? computeOverall(dims, dimensions) : null;
+  // P11 (29 Dec 2026): readiness from practice calls alone, also after a certification call. It opens certification.
+  const blended = practiceResults.map(blend); // newest first
+  const overallFrom = (i) => computeOverall(averageScores(blended.slice(i, i + PRACTICE_ESTIMATE_CALLS), dimensions), dimensions);
+  const practice = {
+    overall: blended.length ? overallFrom(0) : null,
+    calls: blended.length,
+    // Decided by the user (29 Dec 2026): once finished, Practise stays finished; a weaker call later does not close
+    // certification. So look back: was the target met after any call, with the minimum number of calls made by then?
+    reached: blended.some((_, i) => blended.length - i >= minPracticeCalls && overallFrom(i) >= passMark),
+  };
   return {
     source,
     overall,
@@ -87,6 +98,7 @@ export function computeReadiness({ dimensions, quizAverage = null, certResults =
     weakDimensions: dims ? dims.filter((d) => d.score < passMark).map((d) => d.key) : [],
     quizAverage: quizAverage === null ? null : round1(quizAverage),
     passMark,
+    practice,
     eligible,
     requirements: { courseComplete, required, passedBuyers: passing.length },
     used: used.map((r) => ({ evaluationId: r.evaluationId, personaName: r.personaName || null, overall: r.overall })),
@@ -142,14 +154,16 @@ export async function learnerReadiness(learner, programId) {
     practiceResults: evaluations.filter((e) => e.session.mode === 'practice').map(toResult),
     required: Number(settings.cert_required_personas) || 1,
     passMark: Number(settings.overall_pass_mark) || 80,
+    minPracticeCalls: Number(settings.min_practice_calls) || 0,
     // Product learning and, where the product has it, Sales training
     courseComplete: view.totals.modules > 0 && view.totals.modulesComplete === view.totals.modules && (!view.sales || view.sales.complete),
   });
   // Recommended modules from the scorecards behind the readiness, most frequent first
   const usedIds = new Set(readiness.used.map((u) => u.evaluationId));
+  const canOpen = new Set(view.modules.map((m) => m.id)); // older scorecards also named Sales modules
   const counts = new Map();
   for (const e of evaluations.filter((x) => usedIds.has(x.id))) {
-    for (const m of e.feedback?.recommended_modules || []) {
+    for (const m of (e.feedback?.recommended_modules || []).filter((x) => canOpen.has(x.id))) {
       const c = counts.get(m.id) || { ...m, n: 0 };
       c.n += 1;
       counts.set(m.id, c);
@@ -176,8 +190,8 @@ export function verifyUrl(code) {
   return `${config.cors.frontendUrl.replace(/\/+$/, '')}/verify/${encodeURIComponent(code)}`;
 }
 
-export async function validCertificate(userId, programId) {
-  return prisma.certificates.findFirst({ where: { user_id: userId, program_id: programId, status: 'valid' }, orderBy: { issued_at: 'desc' } });
+export async function validCertificate(userId, programId, db = prisma) {
+  return db.certificates.findFirst({ where: { user_id: userId, program_id: programId, status: 'valid' }, orderBy: { issued_at: 'desc' } });
 }
 
 /** Issues the certificate when the learner qualifies. Returns the (new or existing) certificate or null. */
@@ -195,23 +209,31 @@ export async function issueCertificateIfEligible(userId, programId) {
   const overall = Math.round((basis.reduce((s, r) => s + r.overall, 0) / basis.length) * 10) / 10;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      const cert = await prisma.certificates.create({
-        data: {
-          user_id: userId,
-          program_id: programId,
-          code: newCertificateCode(),
-          title: settings.certificate_title || `Certified ${view.program.product.name} Sales Professional`,
-          is_pilot: settings.scoring_confirmed !== true,
-          overall,
-          details: {
-            dimensions: dims,
-            quiz_average: readiness.quizAverage,
-            evaluation_ids: basis.map((r) => r.evaluationId),
-            personas: basis.map((r) => r.personaName),
+      // Two requests at once: the second waits for the lock and then finds the certificate of the first.
+      // A new transaction for each try, because PostgreSQL refuses everything after an error in one.
+      const { cert, isNew } = await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`certificate:${userId}:${programId}`}::text, 0))`;
+        const other = await validCertificate(userId, programId, tx);
+        if (other) return { cert: other, isNew: false };
+        const created = await tx.certificates.create({
+          data: {
+            user_id: userId,
+            program_id: programId,
+            code: newCertificateCode(),
+            title: settings.certificate_title || `Certified ${view.program.product.name} Sales Professional`,
+            is_pilot: settings.scoring_confirmed !== true,
+            overall,
+            details: {
+              dimensions: dims,
+              quiz_average: readiness.quizAverage,
+              evaluation_ids: basis.map((r) => r.evaluationId),
+              personas: basis.map((r) => r.personaName),
+            },
           },
-        },
+        });
+        return { cert: created, isNew: true };
       });
-      logger.info('Certificate issued', { userId, programId, code: cert.code, overall, pilot: cert.is_pilot });
+      if (isNew) logger.info('Certificate issued', { userId, programId, code: cert.code, overall, pilot: cert.is_pilot });
       return cert;
     } catch (err) {
       if (err.code !== 'P2002') throw err; // code collision: try another code
@@ -242,12 +264,13 @@ export async function certificatePdf(cert, { learnerName, programName, productNa
   doc.rect(30, 30, W - 60, H - 60).lineWidth(1).stroke(gold);
 
   doc.fillColor(navy).font('Helvetica-Bold').fontSize(14).text('SALES COACH', 0, 70, { align: 'center', characterSpacing: 3 });
-  doc.fillColor('#111').font('Helvetica-Bold').fontSize(30).text(cert.title, 60, 110, { align: 'center', width: W - 120 });
+  centredText(doc.fillColor('#111'), cert.title, 60, 110, { width: W - 120, size: 30, bold: true });
   doc.font('Helvetica').fontSize(14).fillColor('#444').text('This certifies that', 0, 175, { align: 'center' });
-  doc.font('Helvetica-Bold').fontSize(32).fillColor(navy).text(learnerName, 60, 200, { align: 'center', width: W - 120 });
-  doc.font('Helvetica').fontSize(13).fillColor('#444').text(
+  centredText(doc.fillColor(navy), learnerName, 60, 200, { width: W - 120, size: 32, bold: true });
+  centredText(
+    doc.fillColor('#444'),
     `has completed every module of the ${programName} program and passed the scored certification roleplay with an AI ${productName} buyer.`,
-    120, 250, { align: 'center', width: W - 240 },
+    120, 250, { width: W - 240, size: 13 },
   );
 
   // Scores

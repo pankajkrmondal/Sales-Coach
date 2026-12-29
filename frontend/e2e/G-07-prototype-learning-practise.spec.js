@@ -271,7 +271,7 @@ test('7. the AI buyers tab: roles, buyers with their mood, the objections, and n
 
   // The buyers: five practice buyers and three certification buyers; Rohan plays Tough
   await expect(page.getByRole('heading', { name: 'AI buyers · 8 buyers · 8 approved' })).toBeVisible();
-  await expect(page.getByText('CEO at Kestrelway Interiors · Practice buyer · Tough mood · 14 calls')).toBeVisible();
+  await expect(page.getByText('CEO at Kestrelway Interiors, Pune · Practice buyer · Tough mood · 14 calls')).toBeVisible();
   await page.getByRole('button', { name: 'Edit buyer Rohan Deshmukh' }).click();
   const form = page.getByRole('form', { name: 'Edit AI buyer Rohan Deshmukh' });
   await expect(form.getByText('How the buyer plays')).toBeVisible();

@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, Field, Pill, TextLink } from '../../../tq/ui.jsx';
+import { Button, Field, Fold, Pill, RemoveTag, TextLink } from '../../../tq/ui.jsx';
 import Icon from '../../../tq/icons.jsx';
+import { useAuth } from '../../../context/AuthContext.jsx';
+import { ROLES } from '../../../constants/roles.js';
+import { FILE_TYPES } from '../../../services/addProduct.js';
 
 /** Every product gets these two tracks in this phase. */
 const TRACKS = [
@@ -8,8 +11,6 @@ const TRACKS = [
   { key: 'sales', name: 'Sales', note: 'Sales skills for this product, built from the same material.' },
 ];
 
-/** What the server can read (documents.service.js). */
-const FILE_TYPES = ['.pdf', '.docx', '.pptx', '.txt', '.md', '.json'];
 const MAX_MB = 15;
 
 function fileProblem(file) {
@@ -60,6 +61,7 @@ const EMPTY = { name: '', website_url: '', sitemap_url: '', exclude_paths: [] };
  * @param {(draft) => void} [props.onChange] - { name, website_url, documents, pasted } as typed so far
  */
 export default function ProductForm({ product, facts, documents = [], companies, busy, locked, hasCourse, submitLabel, busyLabel, cancel, error, help, onSubmit, onChange }) {
+  const isSuper = useAuth().user?.role === ROLES.SUPER_ADMIN;
   const adding = !product;
   const start = product || EMPTY;
   const startFacts = toFacts(facts);
@@ -199,7 +201,7 @@ export default function ProductForm({ product, facts, documents = [], companies,
 
         <div className="tq-field">
           <span className="tq-label">
-            Documents <span style={{ fontWeight: 400, color: '#5B5773' }}>(optional)</span>
+            Documents <span style={{ fontWeight: 400, color: 'var(--tq-muted)' }}>(optional)</span>
           </span>
           <div
             className={`tq-drop${over ? ' over' : ''}`}
@@ -214,8 +216,8 @@ export default function ProductForm({ product, facts, documents = [], companies,
               addFiles(e.dataTransfer.files);
             }}
           >
-            <Icon name="upload" size={28} stroke="#4F2FB8" />
-            <span style={{ fontSize: 15, fontWeight: 600 }}>Drop brochures, price lists, sales decks or manuals</span>
+            <Icon name="upload" size={28} stroke="var(--tq-violet)" />
+            <span style={{ fontSize: 'var(--tq-t-small)', fontWeight: 600 }}>Drop brochures, price lists, sales decks or manuals</span>
             <span className="tq-li-detail">PDF, Word, PowerPoint or text, up to 15 MB each</span>
             <Button onClick={() => fileInput.current?.click()}>Choose files</Button>
             <input
@@ -266,9 +268,7 @@ export default function ProductForm({ product, facts, documents = [], companies,
                         >
                           Replace
                         </TextLink>
-                        <button type="button" aria-label={`Remove ${d.title}`} onClick={() => setChange(d.id, 'remove')}>
-                          ×
-                        </button>
+                        <RemoveTag label={`Remove ${d.title}`} onClick={() => setChange(d.id, 'remove')} />
                       </>
                     )}
                   </span>
@@ -278,9 +278,7 @@ export default function ProductForm({ product, facts, documents = [], companies,
                 <span key={f.name} className="tq-tag">
                   <Icon name="file" size={14} />
                   {f.name}
-                  <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setFiles((list) => list.filter((x) => x !== f))}>
-                    ×
-                  </button>
+                  <RemoveTag label={`Remove ${f.name}`} onClick={() => setFiles((list) => list.filter((x) => x !== f))} />
                 </span>
               ))}
             </div>
@@ -310,10 +308,9 @@ export default function ProductForm({ product, facts, documents = [], companies,
           </div>
         </fieldset>
 
-        <button type="button" className="tq-disclosure" aria-expanded={advanced} aria-controls="advanced" onClick={() => setAdvanced((v) => !v)}>
+        <Fold open={advanced} controls="advanced" onToggle={() => setAdvanced((v) => !v)}>
           Advanced: sitemap, pages to leave out, pasted text, what the AI knows
-          <Icon name="chevron" />
-        </button>
+        </Fold>
         {advanced && (
           <div id="advanced" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
             <Field label="Sitemap" optional htmlFor="psitemap" help="Only if some pages are not linked from the home page." error={errors.sitemap}>
@@ -385,7 +382,7 @@ export default function ProductForm({ product, facts, documents = [], companies,
 
         {companies && (
           <p className="tq-p">
-            This course is for <strong>{companies}</strong>. {adding ? 'You can give it to other companies at Go live.' : 'You can change this at Go live.'}
+            This course is for <strong>{companies}</strong>. {!isSuper ? 'A Super Admin chooses the companies.' : adding ? 'You can give it to other companies at Go live.' : 'You can change this at Go live.'}
           </p>
         )}
       </fieldset>

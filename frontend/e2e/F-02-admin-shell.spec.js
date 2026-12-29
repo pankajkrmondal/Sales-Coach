@@ -23,13 +23,13 @@ test.describe('F-02: Admin Shell and Design System', () => {
     await expect(page.locator('nav')).not.toContainText('Companies');
   });
 
-  test('Product Manager redirected to old screens', async ({ page, context }) => {
+  test('Product Manager lands on the new admin (package 6C)', async ({ page, context }) => {
     const auth = await context.storageState({ path: 'e2e/.auth/product_manager.json' });
     page.context().addCookies(auth.cookies);
 
     await page.goto('/admin');
 
-    await expect(page).toHaveURL('/admin/classic');
+    await expect(page).toHaveURL('/admin');
   });
 
   test('Menu navigation works for Super Admin', async ({ page, context }) => {

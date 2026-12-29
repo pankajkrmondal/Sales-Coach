@@ -1,10 +1,12 @@
 import { Tag } from 'antd';
+import { useQuery } from '@tanstack/react-query';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   BookOutlined, CheckCircleFilled, CodeSandboxOutlined, HomeOutlined, LockOutlined, MessageOutlined, SafetyCertificateOutlined, TeamOutlined,
 } from '@ant-design/icons';
 import { useAuth } from '../context/AuthContext.jsx';
 import { ProgramProvider, useCurrentProgram } from '../context/ProgramContext.jsx';
+import api from '../services/api.js';
 import { ADMIN_ROLES, REVIEW_ROLES } from '../constants/roles.js';
 import SidebarShell, { AdminPortalIcon, PortalSwitch } from './SidebarShell.jsx';
 import { useSales } from '../pages/learner/sales/useSales.js';
@@ -55,6 +57,14 @@ function LearnerShell() {
   // Practise opens when Product learning and (where there is one) Sales training are finished
   const practiceOpen = admin || view?.program?.settings?.practice_requires_course === false || (courseDone && !salesNeeded);
 
+  // P11 (29 Dec 2026): certification also waits for Practise; the server decides (same query as Home and Certification)
+  const { data: readiness } = useQuery({
+    queryKey: ['readiness', programId],
+    queryFn: () => api.get(`/learn/programs/${programId}/readiness`).then((r) => r.data),
+    enabled: !!programId && !!view && !admin,
+  });
+  const certificationOpen = readiness?.certification ? readiness.certification.open : courseDone && !salesNeeded;
+
   const paths = {
     home: '/learn',
     learn: programId && `/learn/programs/${programId}`,
@@ -91,7 +101,7 @@ function LearnerShell() {
             ],
           },
           { key: 'practise', icon: <MessageOutlined />, label: navLabel('Practise', view && !practiceOpen ? 'locked' : null) },
-          { key: 'certification', icon: <SafetyCertificateOutlined />, label: navLabel('Certification', view && !admin && !(courseDone && !salesNeeded) ? 'locked' : null) },
+          { key: 'certification', icon: <SafetyCertificateOutlined />, label: navLabel('Certification', view && !admin && !certificationOpen ? 'locked' : null) },
         ]
       : []),
   ];

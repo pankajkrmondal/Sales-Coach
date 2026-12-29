@@ -10,11 +10,13 @@ import { enqueue } from '../../queues/enqueue.js';
 import AppError from '../../utils/AppError.js';
 import { isOrgAdmin, slugify, orgWhere } from '../users/policy.js';
 import { targetOrganization } from '../users/users.service.js';
+import { assertCanEnrol, enrolCompanies, queueLiveEmails } from './goLive.service.js';
 import { effectiveSettings, loadProductData, SETTINGS_KEYS } from './productData.js';
 import { capture } from '../activity-log/activity-log.service.js';
 import { isExcluded } from '../ingestion/sitemap.js';
 import { siteHost } from '../sync/websiteSync.service.js';
 import * as productStatus from '../admin/productStatus.service.js';
+import { waitingFor } from '../admin/waiting.service.js';
 import { deleteStates } from './deleteProduct.service.js';
 import { loadPresetStates } from '../roleplay/presets.js';
 import {
@@ -68,11 +70,12 @@ export async function companiesToAssign(actor, ownerId, organizationIds = []) {
  * The product list (doc 15, Phase 3; Sachin: product, assigned companies, date assigned).
  * Admins see the products they administer (canEdit), and organisation admins also the
  * products assigned to their company by another (read only: the owner keeps the content).
+ * id: only this product, for its page (G-06).
  */
-export async function listProducts(user, editableIds) {
+export async function listProducts(user, editableIds, { id } = {}) {
   const assigned = isOrgAdmin(user) ? { companies: { some: orgWhere(user) } } : null;
   const products = await prisma.products.findMany({
-    where: { OR: [{ id: { in: editableIds } }, ...(assigned ? [assigned] : [])] },
+    where: { AND: [...(id ? [{ id }] : []), { OR: [{ id: { in: editableIds } }, ...(assigned ? [assigned] : [])] }] },
     select: {
       id: true, organization_id: true, name: true, slug: true, description: true, website_url: true, sitemap_url: true, status: true, created_at: true,
       organization: { select: { id: true, name: true } },
@@ -83,8 +86,10 @@ export async function listProducts(user, editableIds) {
     orderBy: { name: 'asc' },
   });
   const editable = new Set(editableIds);
-  const items = products.map((loaded) => {
-    const p = productStatus.withStatusFields(loaded);
+  const withStatus = products.map((loaded) => productStatus.withStatusFields(loaded));
+  const waiting = await waitingFor(withStatus.filter((p) => editable.has(p.id)));
+  const items = withStatus.map((status) => {
+    const p = { ...status, todo: waiting.get(status.id) };
     const program = p.programs[0] ? { id: p.programs[0].id, name: p.programs[0].name } : null;
     const total = p.modules?.length || 0;
     const published = p.modules?.filter((m) => m.status === 'live').length || 0;
@@ -138,16 +143,28 @@ export async function assignCompanies(tx, productId, ids, actorId) {
 /**
  * Sets the companies a product is assigned to (super admin). The owner always stays.
  * Learners of a company taken off keep their progress, but the course closes for them.
+ * P5: with a live course, `enrolOrganizationIds` names the companies whose learners are enrolled now and told by email.
+ * Returns { companies, enrolled, invited }.
  */
-export async function setProductCompanies(actor, productId, organizationIds) {
-  const product = await prisma.products.findUniqueOrThrow({ where: { id: productId }, select: { id: true, organization_id: true } });
+export async function setProductCompanies(actor, productId, organizationIds, enrolOrganizationIds = []) {
+  const product = await prisma.products.findUniqueOrThrow({ where: { id: productId }, select: { id: true, name: true, organization_id: true } });
   const ids = await companiesToAssign(actor, product.organization_id, organizationIds);
-  await prisma.$transaction((tx) => assignCompanies(tx, product.id, ids, actor.id));
-  return prisma.product_companies.findMany({
+  const program = enrolOrganizationIds.length ? await assertCanEnrol(product.id, enrolOrganizationIds, ids) : null;
+  const assigned = () => prisma.product_companies.findMany({
     where: { product_id: product.id },
     select: { assigned_at: true, organization: { select: { id: true, name: true } } },
     orderBy: { assigned_at: 'asc' },
   });
+  const before = await assigned();
+  const { toEnrol, toNotify } = await prisma.$transaction(async (tx) => {
+    await assignCompanies(tx, product.id, ids, actor.id);
+    return program ? enrolCompanies(tx, program, enrolOrganizationIds) : { toEnrol: [], toNotify: [] };
+  }, { timeout: 60_000, maxWait: 10_000 });
+  const after = await assigned();
+  const names = (rows) => ({ companies: rows.map((r) => r.organization.name) });
+  await capture(product.organization_id, actor.id, 'UPDATE', 'PRODUCT', product.id, product.name, names(before), { ...names(after), ...(program ? { enrolled: toEnrol.length } : {}) });
+  const invited = await queueLiveEmails(product.id, toNotify);
+  return { companies: after, enrolled: toEnrol.length, invited };
 }
 
 /** Creates the product and its sales program with the six readiness dimensions. */
@@ -259,7 +276,7 @@ export async function updateProduct(productId, body, actor) {
  * Saves parts of the setup. A part set to null is cleared, so the data file
  * (if any) applies again.
  */
-export async function saveSettings(productId, parts) {
+export async function saveSettings(productId, parts, actor) {
   const product = await prisma.products.findUniqueOrThrow({ where: { id: productId } });
   const settings = { ...(product.settings || {}) };
   const allowed = Object.values(SETTINGS_KEYS);
@@ -269,6 +286,9 @@ export async function saveSettings(productId, parts) {
     else settings[key] = key === 'course' ? { ...value, exclude_paths: normalizePaths(value.exclude_paths || []) } : value;
   }
   const updated = await prisma.products.update({ where: { id: product.id }, data: { settings } });
+  // Only the parts that were sent: the whole settings can be large
+  const sent = (from) => Object.fromEntries(Object.keys(parts).filter((k) => allowed.includes(k)).map((k) => [k, from?.[k] ?? null]));
+  await capture(product.organization_id, actor.id, 'UPDATE', 'SETTINGS', product.id, `${product.name}: settings`, sent(product.settings), sent(settings));
   return effectiveSettings(updated);
 }
 
@@ -405,6 +425,7 @@ export async function createLearning(user, productId) {
 /** Queues one onboarding step. Refuses while the same step is still queued or running. */
 export async function startStep(user, productId, step, { force = false } = {}) {
   if (!ONBOARDING_STEPS.includes(step)) throw new AppError('Unknown step.', 404);
+  if (step === 'personas' && user.role !== ROLES.SUPER_ADMIN) throw new AppError('Only a Super Admin can build AI buyers.', 403);
   const product = await prisma.products.findUniqueOrThrow({ where: { id: productId } });
   const state = product.onboarding?.[step];
   if (isStepBusy(state)) throw new AppError('This step is already running. Wait for it to finish.', 409);

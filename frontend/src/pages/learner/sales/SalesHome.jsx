@@ -1,12 +1,13 @@
-import { Button, Result, Spin, Tag } from 'antd';
+import { Tag } from 'antd';
 import {
   CheckOutlined, LockOutlined, MailOutlined, PhoneOutlined,
 } from '@ant-design/icons';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { IconTile } from '../../../components/ui.jsx';
+import { Button, Empty, Loading } from '../../../components/scoped.jsx';
+import LoadFailed from '../../../components/LoadFailed.jsx';
 import StageLocked from '../../../components/StageLocked.jsx';
 import { useRememberProgram } from '../../../context/ProgramContext.jsx';
-import { errorMessage } from '../../../services/api.js';
 import { STEPS, salesPath, salesTeam, stageLabel, useSales } from './useSales.js';
 import '../../../tq/fonts.js';
 import '../../../tq/tq.css';
@@ -142,7 +143,7 @@ function Topics({ programId, data, state, short }) {
             <th scope="row">
               <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                 {s.open ? <Link to={salesPath(programId, t.id, s.next || 'learn')} className="tq-topic-link">{i + 1}. {t.title}</Link> : <span>{i + 1}. {t.title}</span>}
-                {!short && <span style={{ fontSize: 13, fontWeight: 400, color: '#5B5773' }}>{t.note}</span>}
+                {!short && <span style={{ fontSize: 'var(--tq-t-help)', fontWeight: 400, color: 'var(--tq-muted)' }}>{t.note}</span>}
               </span>
             </th>
             <td className="nowrap">{quizCell(s)}</td>
@@ -197,10 +198,10 @@ export default function SalesHome() {
   const sales = useSales(programId);
   const { data, state, learning, view } = sales;
 
-  if (sales.error) return <Result status="warning" title={errorMessage(sales.error)} extra={<Button onClick={() => navigate('/learn')}>Back to Home</Button>} />;
-  if (sales.isLoading || !data) return <Spin />;
+  if (sales.error) return <LoadFailed title="Sales learning could not be loaded" error={sales.error} onRetry={sales.retry} retrying={sales.retrying} home />;
+  if (sales.isLoading || !data) return <Loading />;
   if (!data.available) {
-    return <Result status="info" title="No Sales learning for this course yet" extra={<Button onClick={() => navigate('/learn')}>Back to Home</Button>} />;
+    return <Empty title="No Sales learning for this course yet" action={<Button onClick={() => navigate('/learn')}>Back to Home</Button>} />;
   }
   // G-07. RETIRED: const kicker = `${stageLabel(sales, 'sales')} · Sales training`;
   const kicker = `${stageLabel(sales, 'sales')} · Learning · Sales learning`;
@@ -212,7 +213,7 @@ export default function SalesHome() {
         text={`You have finished ${learning.done} of ${learning.total} modules. Pass the rest of the module quizzes and Sales learning opens by itself.`}
         cta="Continue Product learning"
         to={`/learn/programs/${programId}`}
-        note={`Already know ${view?.program?.product?.name || 'the product'}? Ask your admin to switch Product learning off for you.`}
+        note={`Already know ${view?.program?.product?.name || 'the product'}? You can go through the lessons quickly, but you need to pass every module quiz.`}
       />
     );
   }
@@ -220,7 +221,7 @@ export default function SalesHome() {
   const { basics } = data;
   if (state.complete) {
     return (
-      <div className="tq tq-in-app">
+      <div className="tq tq-themed tq-in-app">
         <PageHead kicker={kicker} title={<>Sales learning is <Hl>finished</Hl></>} pill={<StatusPill status="done" />} lead={`You passed all ${state.total} ${basics.name} quizzes. Learning is finished and Practise is open.`} />
         <NextBand band={{ title: 'Make your first practice call', line: 'Talk to an AI buyer and use what you learned. Your first call sets your readiness on six skills.', cta: 'Go to Practise', icon: 'phone', to: `/learn/programs/${programId}/roleplay` }} />
         <div className="tq-wrap stretch">
@@ -231,7 +232,7 @@ export default function SalesHome() {
           </section>
           <section className="tq-card tq-sidecard" aria-labelledby="learned-h">
             <CardHead icon="flag" id="learned-h" title="What you learned" />
-            <ul className="tq-checks" style={{ gap: 18 }}>
+            <ul className="tq-ticks" style={{ gap: 18 }}>
               {basics.topics.map((t) => <CheckItem key={t.id} done title={t.learned} />)}
             </ul>
           </section>
@@ -244,7 +245,7 @@ export default function SalesHome() {
 
   const pct = Math.round((state.doneCount / state.total) * 100);
   return (
-    <div className="tq tq-in-app">
+    <div className="tq tq-themed tq-in-app">
       <PageHead
         kicker={kicker}
         title={<>Learn how to <Hl>sell</Hl></>}
@@ -270,7 +271,7 @@ export default function SalesHome() {
               <li key={x.key}>
                 <span className="tq-dot todo">{i + 1}</span>
                 <span style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                  <b style={{ fontSize: 15 }}>{x.name}</b>
+                  <b style={{ fontSize: 'var(--tq-t-small)' }}>{x.name}</b>
                   <span className="tq-small">{x.note}</span>
                 </span>
               </li>

@@ -5,6 +5,7 @@ import logger from './config/logger.js';
 import { connectDatabase, disconnectDatabase } from './config/database.js';
 import { disconnectRedis, logRedisStatus } from './config/redis.js';
 import { checkConfiguredModels } from './ai/healthCheck.js';
+import { errorDetail } from './ai/errors.js';
 import { startDailySyncJob, stopDailySyncJob } from './jobs/dailySync.js';
 import { closeQueues } from './queues/index.js';
 
@@ -23,7 +24,7 @@ async function startServer() {
       await checkConfiguredModels();
     } catch (err) {
       if (config.ai.healthCheckStrict) throw err;
-      logger.error('AI model health check failed', { error: err.message });
+      logger.error('AI model health check failed', { error: errorDetail(err) });
     }
 
     // Daily website sync at 02:00 IST; self-gated by SC_SYNC_ENABLED

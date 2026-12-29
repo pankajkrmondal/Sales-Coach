@@ -4,7 +4,7 @@
  * Gates (decided in the plan's learner journey, doc 09 section 10):
  *  - practice opens when every module is complete (program setting
  *    practice_requires_course, default true); limit per learner per day
- *  - certification opens when every module is complete; only approved
+ *  - certification opens when Practise is finished too (P11); only approved
  *    certification personas; Tier 2; limit per learner per day
  *  - admins can try any persona that is not retired, in either mode; their
  *    sessions are marked is_preview and never count towards a certificate
@@ -62,28 +62,97 @@ export async function scoreInBackground(sessionId, { force = false } = {}) {
   }
 }
 
-/** Pure gate rules, unit-tested. */
-export function roleplayGates({ totals, settings = {}, admin: isAdmin = false, sales = null }) {
+/**
+ * P11 (29 Dec 2026): what a learner still needs before Practise is finished: the product's minimum number of
+ * scored practice calls, and its readiness target from practice calls.
+ */
+function practiceMissing({ overall, calls, passMark, reached }, minCalls) {
+  if (reached) return []; // finished once, finished for good
+  const missing = [];
+  const more = minCalls - calls;
+  if (more > 0) missing.push({ key: 'calls', text: `${more} more practice call${more === 1 ? '' : 's'}` });
+  if (overall === null) {
+    if (more <= 0) missing.push({ key: 'readiness', text: 'A first scored practice call' });
+  } else if (overall < passMark) missing.push({ key: 'readiness', text: `Readiness ${overall}%, target ${passMark}%` });
+  return missing;
+}
+
+/**
+ * Pure gate rules, unit-tested. `practice` (certificationAccess): { overall, calls, reached, passMark, hasBuyer, started }.
+ * Without it certification stays closed for learners, because Practise is not known to be finished.
+ */
+export function roleplayGates({ totals, settings: saved, admin: isAdmin = false, sales = null, practice = null }) {
+  const settings = saved || {};
   const admin = isAdmin;
   const courseComplete = totals.modules > 0 && totals.modulesComplete === totals.modules;
   // Sales training, where the product has it, comes between Product learning and Practise
   const salesComplete = !sales || !!sales.complete;
   const practiceNeedsCourse = settings.practice_requires_course !== false;
+  const minPracticeCalls = Number(settings.min_practice_calls) > 0 ? Number(settings.min_practice_calls) : 0;
+  // A course without a practice buyer cannot ask for practice calls: certification would never open
+  const noPracticeBuyer = practice?.hasBuyer === false;
+  const practiceLeft = practice && !noPracticeBuyer ? practiceMissing(practice, minPracticeCalls) : [];
+  const practiceComplete = !!practice && !practiceLeft.length;
+  // Whoever wrote in a certification call keeps certification, whatever changes later
+  const certificationStarted = !!practice?.started;
+  const certificationOpen = admin || certificationStarted || (courseComplete && salesComplete && practiceComplete);
   return {
     courseComplete,
     salesComplete,
     // Practice opens once every module and Sales training are complete (admins always; a product can switch the rule off)
     practiceOpen: admin || !practiceNeedsCourse || (courseComplete && salesComplete),
-    certificationOpen: admin || (courseComplete && salesComplete),
+    // P11: RETIRED, finished learning alone opened it: certificationOpen: admin || (courseComplete && salesComplete),
+    certificationOpen,
+    certificationStarted,
+    practiceComplete,
+    noPracticeBuyer,
+    minPracticeCalls,
+    // What is still missing, in words for the learner
+    certificationMissing: certificationOpen ? [] : [
+      ...(courseComplete ? [] : [{ key: 'learning', text: `Product learning: ${totals.modulesComplete} of ${totals.modules} modules finished` }]),
+      ...(salesComplete ? [] : [{ key: 'sales', text: `Sales learning: ${sales.passed} of ${sales.topics} topics finished` }]),
+      ...practiceLeft,
+    ],
     certRequired: Number(settings.cert_required_personas) || 1,
   };
 }
 
-/** Sessions of this mode started today that got at least one reply (failed starts do not count). */
+/**
+ * P11: the gates of one learner, with what opens certification: readiness from practice calls, how many were
+ * scored, whether there is a buyer to practise with, and whether they already started certification
+ * (a certification call in which they wrote something).
+ */
+export async function certificationAccess(user, programId, { view, readiness }) {
+  const [buyers, startedCalls] = await Promise.all([
+    prisma.personas.count({ where: { program_id: programId, is_certification: false, status: { in: ['approved', 'draft'] } } }),
+    prisma.roleplay_sessions.count({
+      where: {
+        user_id: user.id, mode: 'certification', is_preview: false, persona: { program_id: programId }, turns: { some: { speaker: 'learner' } },
+      },
+    }),
+  ]);
+  return roleplayGates({
+    totals: view.totals,
+    settings: view.program.settings,
+    admin: view.isAdmin,
+    sales: view.sales,
+    practice: { ...readiness.practice, passMark: readiness.passMark, hasBuyer: buyers > 0, started: startedCalls > 0 },
+  });
+}
+
+/** Calls of this mode started today in which the learner spoke. The buyer's first line is saved at once, so it does not count. */
 async function sessionsToday(userId, mode) {
   return prisma.roleplay_sessions.count({
-    where: { user_id: userId, mode, started_at: { gte: istPeriodStart('day') }, turns: { some: {} } },
+    where: { user_id: userId, mode, started_at: { gte: istPeriodStart('day') }, turns: { some: { speaker: 'learner' } } },
   });
+}
+
+/** Stops a new call when today's calls are used up. */
+async function assertCallsLeft(userId, mode) {
+  const limit = mode === 'certification' ? config.limits.certificationRoleplaysPerDay : config.limits.practiceRoleplaysPerDay;
+  if ((await sessionsToday(userId, mode)) >= limit) {
+    throw new AppError(`You have reached today's limit of ${limit} ${mode} roleplays. It resets at midnight IST.`, 429);
+  }
 }
 
 /** Unfinished sessions past the time limit are closed as expired. */
@@ -115,7 +184,6 @@ function sessionSummary(s) {
 export async function roleplayHub(user, programId) {
   const view = await programView(user, programId);
   const admin = view.isAdmin;
-  const gates = roleplayGates({ totals: view.totals, settings: view.program.settings, admin, sales: view.sales });
   await expireOldSessions(user.id);
 
   const [listed, mine, segments, practiceUsed, certUsed, sessions] = await Promise.all([
@@ -153,6 +221,7 @@ export async function roleplayHub(user, programId) {
   const options = {};
   for (const d of PERSONA_DIMENSIONS) options[d] = segments.filter((s) => s.dimension === d).map((s) => s.name);
   const { readiness } = await learnerReadiness(user, programId);
+  const gates = await certificationAccess(user, programId, { view, readiness });
   const practiceList = [...listed.filter((p) => !p.is_certification), ...mine.filter((p) => !listed.some((x) => x.id === p.id))];
 
   return {
@@ -161,6 +230,8 @@ export async function roleplayHub(user, programId) {
     // Admins: locks and approvals do not apply, sessions are previews
     preview: admin,
     totals: view.totals,
+    // P11: from practice calls alone; `readiness` below follows the certification calls once there are any
+    practice: readiness.practice,
     turnCap: config.limits.roleplayTurnCap,
     usage: {
       practice: { used: practiceUsed, limit: config.limits.practiceRoleplaysPerDay },
@@ -276,7 +347,7 @@ export async function createPracticePersona(user, programId, spec) {
 /**
  * G-04 (19 Dec 2026): the buyer's mood in a call. Certification is always Realistic, so every learner
  * meets the same test. In practice, the mood the admin set on the buyer (card.mood) wins; a buyer
- * without one (built before G-04, or from a preset) keeps the learner's pick, as before.
+ * without one (built before G-04, or from a preset) is Realistic: the pages stopped sending `asked` with 7A.
  * @param {{ mode: string, card?: object, asked?: string }} p
  */
 export function sessionDifficulty({ mode, card = {}, asked }) {
@@ -294,11 +365,14 @@ export async function startSession(user, { personaId, mode, difficulty = 'realis
     throw err.statusCode === 404 ? new AppError('Buyer not found.', 404) : err;
   }); // course and enrolment check
   const admin = view.isAdmin;
-  const gates = roleplayGates({ totals: view.totals, settings: view.program.settings, admin, sales: view.sales });
 
   if (!admin) {
+    // P11: certification also waits for Practise, so it needs the learner's readiness
+    const gates = mode === 'certification'
+      ? await certificationAccess(user, persona.program_id, await learnerReadiness(user, persona.program_id))
+      : roleplayGates({ totals: view.totals, settings: view.program.settings, admin, sales: view.sales });
     if (mode === 'certification') {
-      if (!gates.certificationOpen) throw new AppError(gates.courseComplete ? 'Certification opens when Sales training is finished.' : 'Certification opens when every module is complete.', 403);
+      if (!gates.certificationOpen) throw new AppError(`Certification is not open yet. Still needed: ${gates.certificationMissing.map((m) => m.text).join('; ')}.`, 403);
       if (!persona.is_certification || persona.status !== 'approved') throw new AppError('This buyer is not used for certification.', 400);
     } else {
       if (!gates.practiceOpen) throw new AppError(gates.courseComplete ? 'Practice opens when Sales training is finished.' : 'Practice opens when every module is complete.', 403);
@@ -310,10 +384,7 @@ export async function startSession(user, { personaId, mode, difficulty = 'realis
       if (!['approved', 'draft'].includes(persona.status)) throw new AppError('This buyer is not available. Choose one of the buyers your admin set up.', 400);
     }
   }
-  const limit = mode === 'certification' ? config.limits.certificationRoleplaysPerDay : config.limits.practiceRoleplaysPerDay;
-  if ((await sessionsToday(user.id, mode)) >= limit) {
-    throw new AppError(`You have reached today's limit of ${limit} ${mode} roleplays. It resets at midnight IST.`, 429);
-  }
+  await assertCallsLeft(user.id, mode);
 
   await expireOldSessions(user.id);
   const session = await prisma.roleplay_sessions.create({
@@ -466,6 +537,8 @@ export async function sendTurn({ user, sessionId, text, onDelta, signal }) {
   const cap = config.limits.roleplayTurnCap;
   const learnerTurns = session.turns.filter((t) => t.speaker === 'learner').length;
   if (learnerTurns >= cap) throw new AppError('This roleplay has reached its message limit.', 409);
+  // A call counts from the first message, so calls that were opened in advance meet the limit here
+  if (learnerTurns === 0) await assertCallsLeft(user.id, session.mode);
   const isLast = learnerTurns + 1 >= cap;
   const reached = furthestStage([session.stage, ...session.turns.map((t) => t.meta?.stage)]);
   const note = pacingNote({ turn: learnerTurns + 1, cap, reached });

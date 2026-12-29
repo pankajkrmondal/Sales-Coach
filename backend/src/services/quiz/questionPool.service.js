@@ -7,11 +7,16 @@
  *  3. Tier 1 checks each answer against the lesson: checked or flagged.
  *  4. Near-duplicates within a module are flagged using embeddings.
  *  5. A SuperAdmin approves the module's pool: checked → verified (live).
+ *
+ * When the text of a lesson changes, its checked and live questions go back to
+ * step 3 (sendQuestionsBack) and are checked against the new text straight away
+ * (recheckAfterChange); step 5 stays with a person.
  */
 import prisma from '../../config/database.js';
 import logger from '../../config/logger.js';
 import { callAI } from '../../ai/gateway.js';
 import { embedTexts } from '../../ai/embeddings.js';
+import { errorDetail } from '../../ai/errors.js';
 import { loadPrompt, renderPrompt } from '../../ai/prompts/index.js';
 import { questionSuggestSchema, questionVerifySchema, questionWriteSchema } from '../../ai/schemas/questions.js';
 import AppError from '../../utils/AppError.js';
@@ -24,6 +29,10 @@ export const TARGET_PER_MODULE = 40;
 const DUPLICATE_SIMILARITY = 0.92;
 const BANNED_OPTIONS = /^(all|none|both|neither) of (the )?(above|these)\.?$/i;
 const EDITABLE = ['unverified', 'checked', 'flagged']; // regeneration replaces these; verified and retired stay
+const RECHECK_LIMIT_MS = 40_000; // the admin's browser waits 60 s for an answer
+
+/** Statuses of questions that go back for a check when their lesson changes. */
+export const RECHECK_FROM = Object.freeze(['verified', 'checked']);
 
 export const questionsPerLesson = (lessonCount, target = TARGET_PER_MODULE) => Math.max(6, Math.ceil(target / Math.max(1, lessonCount)));
 /** Fewest usable questions a lesson's write must return; a shorter set is a failed write (3 Dec: Opus twice returned 1 of 10–14). */
@@ -199,14 +208,18 @@ export async function verifyLessonQuestions({ lessonId, userId = null }) {
     productId: lesson.module.program.product_id,
   });
 
+  // The lesson may have changed again while the AI was reading: these answers are about the old text
+  const now = await prisma.lessons.findUnique({ where: { id: lessonId }, select: { content_md: true } });
+  if (now?.content_md !== lesson.content_md) throw new AppError('The lesson changed while its questions were checked. Check them again.', 409);
+
   const byIndex = new Map(data.verdicts.map((v) => [v.index, v]));
   let checked = 0;
   let flagged = 0;
   for (const [i, q] of questions.entries()) {
     const v = byIndex.get(i + 1);
     const ok = v && v.answer_supported && v.single_correct;
-    await prisma.questions.update({
-      where: { id: q.id },
+    await prisma.questions.updateMany({
+      where: { id: q.id, status: 'unverified' }, // not one that an admin edited or retired meanwhile
       data: ok
         ? { status: 'checked', check_notes: null }
         : { status: 'flagged', check_notes: v ? v.issue || 'Failed the answer check.' : 'The checker returned no verdict.' },
@@ -215,6 +228,50 @@ export async function verifyLessonQuestions({ lessonId, userId = null }) {
     else flagged += 1;
   }
   return { checked, flagged, costUsd };
+}
+
+/**
+ * The text of a lesson changed: its checked and live questions leave the quiz until they are checked against
+ * the new text and approved again. Returns the query, so it can run in the same transaction as the change.
+ */
+export function sendQuestionsBack(lessonId, now = new Date()) {
+  return prisma.questions.updateMany({
+    where: { lesson_id: lessonId, status: { in: RECHECK_FROM } },
+    data: {
+      status: 'unverified',
+      check_notes: `The lesson was revised on ${now.toISOString().slice(0, 10)}. Re-check this question against the new text.`,
+      approved_by: null,
+      approved_at: null,
+    },
+  });
+}
+
+/**
+ * Checks the questions of a changed lesson straight away: one AI call of some seconds. It never throws, so the
+ * change itself always stands. `failed` means that `waiting` questions still need a check; when only the time
+ * limit was reached, the check goes on in the background.
+ * @returns {Promise<{ checked: number, flagged: number, waiting: number, failed: boolean }>}
+ */
+export async function recheckAfterChange({ lessonId, userId = null, limitMs = RECHECK_LIMIT_MS }) {
+  let waiting = 0;
+  let timer;
+  const check = async () => {
+    waiting = await prisma.questions.count({ where: { lesson_id: lessonId, status: 'unverified' } });
+    if (!waiting) return { checked: 0, flagged: 0, waiting: 0, failed: false };
+    const { checked, flagged } = await verifyLessonQuestions({ lessonId, userId });
+    return { checked, flagged, waiting: 0, failed: false };
+  };
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`No answer after ${limitMs} ms.`)), limitMs);
+  });
+  try {
+    return await Promise.race([check(), limit]);
+  } catch (err) {
+    logger.warn('Questions of a changed lesson not checked', { lessonId, waiting, error: errorDetail(err) });
+    return { checked: 0, flagged: 0, waiting, failed: true };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const cosine = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0); // vectors are L2-normalised

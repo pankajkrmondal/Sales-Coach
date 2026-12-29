@@ -98,7 +98,9 @@ function RevisionPanel({ lesson, productId, onJob, busy }) {
     mutationFn: () => api.post(`/admin/lesson-revisions/${revision.id}/approve`),
     onSuccess: (r) => {
       const n = r.data.questionsToRecheck;
-      message.success(`Revision is live.${n ? ` ${n} question(s) of this lesson left the quiz for a re-check.` : ''}`);
+      // G-06: the server checks them again by itself; the button below is for when that did not finish
+      const next = r.data.recheck?.failed ? 'wait for a re-check' : 'were checked again: approve the checked ones under "Quiz questions"';
+      message.success(`Revision is live.${n ? ` ${n} question(s) of this lesson left the quiz and ${next}.` : ''}`);
       refresh();
       queryClient.invalidateQueries({ queryKey: ['questions'] });
     },

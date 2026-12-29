@@ -116,7 +116,7 @@ export async function moveModule({ moduleId, direction, user }) {
     await swapOrder(tx.modules, module, other);
     await capture(module.organization_id, user.id, 'UPDATE', 'MODULE', module.id, module.title, { sort_order: a }, { sort_order: b, swappedWith: other.title });
     return { moduleId: module.id, sort_order: b, swappedWith: { id: other.id, sort_order: a } };
-  });
+  }, { timeout: 60_000, maxWait: 10_000 }); // a large course against a remote database
 }
 
 /** The queued job: the AI plans the module's outline and lessons. Stores them on the draft module. */
@@ -178,6 +178,6 @@ export async function draftModule({ moduleId, userId = null }) {
         model,
       },
     });
-  });
+  }, { timeout: 60_000, maxWait: 10_000 }); // a large course against a remote database
   return { moduleId: module.id, lessons: lessons.length, costUsd };
 }

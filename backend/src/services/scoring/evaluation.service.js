@@ -28,6 +28,7 @@ import { embedTexts } from '../../ai/embeddings.js';
 import { loadPrompt, renderPrompt } from '../../ai/prompts/index.js';
 import { evaluationSchema } from '../../ai/schemas/evaluation.js';
 import { hybridSearch } from '../ingestion/kbStore.js';
+import { learnerModulesWhere } from '../learner/progress.service.js';
 import { loadProductData } from '../products/productData.js';
 import { computeOverall, median } from './readiness.js';
 
@@ -294,7 +295,7 @@ export async function scoringInput({ session, turnCap = config.limits.roleplayTu
   const [chunks, modules] = await Promise.all([
     factChunks(program.product.id, learnerTexts, { userId: session.user_id, organizationId: session.user?.organization_id || null }),
     prisma.modules.findMany({
-      where: { program_id: program.id, status: 'published' },
+      where: learnerModulesWhere(program), // only what a learner can open is recommended
       select: { id: true, sort_order: true, title: true },
       orderBy: { sort_order: 'asc' },
     }),

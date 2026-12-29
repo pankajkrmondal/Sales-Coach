@@ -7,6 +7,7 @@ import api, { errorMessage } from '../../../services/api.js';
 import { defaultSitemap, saveProduct } from '../../../services/addProduct.js';
 import { Band, Button } from '../../../tq/ui.jsx';
 import DeleteProductDialog, { forgetProduct } from '../DeleteProductDialog.jsx';
+import BuildSettings from './BuildSettings.jsx';
 import FactsCard from './FactsCard.jsx';
 import ProductForm from './ProductForm.jsx';
 import { sourceCounts, total } from './sources.js';
@@ -117,6 +118,8 @@ export default function AddedView({ product, setup, goTo }) {
 
         <FactsCard facts={facts} />
       </div>
+
+      <BuildSettings product={product} setup={setup} hasCourse={hasCourse} goTo={goTo} />
 
       {/* F-24: only the Super Admin gets canDelete or a deleteNote; others see nothing here */}
       {(product.canDelete || product.deleteNote) && (

@@ -5,6 +5,7 @@
  * schema, store the output as a draft with its prompt version.
  */
 import prisma from '../../config/database.js';
+import AppError from '../../utils/AppError.js';
 import { callAI } from '../../ai/gateway.js';
 import { loadPrompt, renderPrompt } from '../../ai/prompts/index.js';
 import { segmentProfileSchema } from '../../ai/schemas/segmentProfile.js';
@@ -18,9 +19,10 @@ import { searchMaterial, segmentQuery } from '../products/material.service.js';
  * @param {string} p.segmentName e.g. "IT and Software"
  * @param {string} [p.userId]    who triggered it (for the usage log)
  * @param {boolean} [p.force]    regenerate even an approved profile whose page has not changed
+ * @param {boolean} [p.fresh]    a new version even if the input is unchanged (no cached answer)
  * @returns {Promise<{ segment: object, skipped: boolean, costUsd: number, cached: boolean }>}
  */
-export async function buildSegmentProfile({ sourceId, dimension, segmentName, userId = null, force = false }) {
+export async function buildSegmentProfile({ sourceId, dimension, segmentName, userId = null, force = false, fresh = false }) {
   const source = await prisma.kb_sources.findUniqueOrThrow({ where: { id: sourceId } });
   const product = await prisma.products.findUniqueOrThrow({ where: { id: source.product_id } });
 
@@ -31,6 +33,8 @@ export async function buildSegmentProfile({ sourceId, dimension, segmentName, us
   if (!force && current?.status === 'approved' && current.content_hash === sha256(source.text)) {
     return { segment: current, skipped: true, costUsd: 0, cached: false };
   }
+  // 6F: what a person wrote is replaced only when somebody asks for exactly that (rewriteSegment)
+  if (!force && current?.profile?._meta?.edited_at) return { segment: current, skipped: true, costUsd: 0, cached: false };
 
   const prompt = loadPrompt('segment_profile', 1);
   const system = renderPrompt(prompt.text, {
@@ -49,6 +53,7 @@ export async function buildSegmentProfile({ sourceId, dimension, segmentName, us
     promptVersion: prompt.version,
     userId,
     productId: product.id,
+    cacheKeyParts: fresh ? { regeneration: Date.now() } : {},
   });
 
   const segment = await prisma.product_segments.upsert({
@@ -94,7 +99,7 @@ export function materialText(passages) {
  * @param {boolean} [p.force]
  * @returns {Promise<{ segment: object, skipped: boolean, costUsd: number, cached: boolean }>}
  */
-export async function buildSegmentProfileFromMaterial({ productId, dimension, segmentName, userId = null, force = false }) {
+export async function buildSegmentProfileFromMaterial({ productId, dimension, segmentName, userId = null, force = false, fresh = false }) {
   const product = await prisma.products.findUniqueOrThrow({ where: { id: productId } });
   const where = { product_id_dimension_name: { product_id: product.id, dimension, name: segmentName } };
   const current = await prisma.product_segments.findUnique({ where });
@@ -116,6 +121,7 @@ export async function buildSegmentProfileFromMaterial({ productId, dimension, se
     promptVersion: prompt.version,
     userId,
     productId: product.id,
+    cacheKeyParts: fresh ? { regeneration: Date.now() } : {},
   });
 
   const profile = { ...data, _meta: { model, prompt_version: prompt.version, source_urls: passages.map((p) => p.url) } };
@@ -134,4 +140,18 @@ export async function buildSegmentProfileFromMaterial({ productId, dimension, se
     update: { profile, status: 'draft', content_hash: sha256(text), approved_by: null, approved_at: null },
   });
   return { segment, skipped: false, costUsd, cached };
+}
+
+/**
+ * 6F: one customer profile written again by the AI (Review, part 2), from its page or from the product's material.
+ * It replaces the profile, also one that was approved or edited by hand, and waits for approval.
+ */
+export async function rewriteSegment({ segmentId, userId = null }) {
+  const segment = await prisma.product_segments.findUnique({ where: { id: segmentId } });
+  if (!segment) throw new AppError('Customer not found.', 404);
+  const what = { dimension: segment.dimension, segmentName: segment.name, userId, force: true, fresh: true };
+  if (!segment.source_url) return buildSegmentProfileFromMaterial({ productId: segment.product_id, ...what });
+  const source = await prisma.kb_sources.findFirst({ where: { product_id: segment.product_id, url: segment.source_url } });
+  if (!source?.text) throw new AppError(`The page of this customer has not been read yet: ${segment.source_url}`, 409);
+  return buildSegmentProfile({ sourceId: source.id, ...what });
 }

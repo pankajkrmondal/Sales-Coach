@@ -4,7 +4,7 @@ import logger from '../../config/logger.js';
 import { embedTexts } from '../../ai/embeddings.js';
 import { sha256 } from '../../utils/hash.js';
 import { chunkText } from './chunker.js';
-import { insertChunk, supersedeSourceChunks } from './kbStore.js';
+import { insertChunk, supersedeSourceChunks, takeOverChunk } from './kbStore.js';
 import { tagChunksWithSegments } from '../segments/segmentRegistry.js';
 
 /**
@@ -14,7 +14,8 @@ import { tagChunksWithSegments } from '../segments/segmentRegistry.js';
  *   an unchanged or slightly changed page costs little or nothing.
  * - Chunks whose text is no longer on the page are marked superseded, never
  *   deleted; chunks still on the page keep their status (published stays
- *   published), and earlier superseded chunks whose text came back return as draft.
+ *   published). Earlier superseded chunks with this text return as draft, also from
+ *   another source: a document that was removed and is uploaded again is a new source.
  * - New chunks start as "draft" and become "published" when content is approved.
  */
 
@@ -35,40 +36,45 @@ export async function indexSource(sourceId) {
 
   const { chunks, hashes } = pageChunks(source.text, source.title);
 
+  const model = config.ai.gemini.embeddingModel;
   const existing = await prisma.$queryRawUnsafe(
-    `SELECT content_hash FROM kb_chunks WHERE product_id = $1::uuid AND content_hash = ANY($2::text[])`,
+    `SELECT id, content_hash, status, embedding_model, (embedding IS NOT NULL) AS has_embedding
+       FROM kb_chunks WHERE product_id = $1::uuid AND content_hash = ANY($2::text[])`,
     source.product_id,
     hashes,
   );
-  const known = new Set(existing.map((r) => r.content_hash.trim()));
-  const fresh = chunks.map((content, i) => ({ content, i })).filter((c) => !known.has(hashes[c.i]));
+  const known = new Map(existing.map((r) => [r.content_hash.trim(), r]));
+  const unique = chunks.map((content, i) => ({ content, i, old: known.get(hashes[i]) })).filter((c) => hashes.indexOf(hashes[c.i]) === c.i);
+  const returning = unique.filter((c) => c.old?.status === 'superseded');
+  const toEmbed = unique.filter((c) => !c.old || (c.old.status === 'superseded' && !(c.old.has_embedding && c.old.embedding_model === model)));
 
   const supersededIds = await supersedeSourceChunks(source.id, hashes);
 
-  const vectors = await embedTexts(fresh.map((c) => c.content), 'RETRIEVAL_DOCUMENT', { productId: source.product_id });
-  for (let k = 0; k < fresh.length; k += 1) {
+  const vectors = await embedTexts(toEmbed.map((c) => c.content), 'RETRIEVAL_DOCUMENT', { productId: source.product_id });
+  const vectorOf = new Map(toEmbed.map((c, k) => [c.i, vectors[k]]));
+  const metadata = (c) => ({ url: source.url, title: source.title, url_group: source.url_group, chunk_index: c.i });
+  for (const c of unique.filter((u) => !u.old)) {
     await insertChunk({
       organizationId: source.organization_id,
       productId: source.product_id,
       sourceId: source.id,
       sourceType: source.source_type,
-      content: fresh[k].content,
-      metadata: { url: source.url, title: source.title, url_group: source.url_group, chunk_index: fresh[k].i },
-      embedding: vectors[k],
-      embeddingModel: config.ai.gemini.embeddingModel,
+      content: c.content,
+      metadata: metadata(c),
+      embedding: vectorOf.get(c.i),
+      embeddingModel: model,
+    });
+  }
+  for (const c of returning) {
+    const embedding = vectorOf.get(c.i) ?? null;
+    await takeOverChunk({
+      id: c.old.id, sourceId: source.id, sourceType: source.source_type, metadata: metadata(c),
+      embedding, embeddingModel: embedding ? model : null,
     });
   }
 
-  // Earlier superseded chunks of this source whose text is back on the page: draft again
-  await prisma.$executeRawUnsafe(
-    `UPDATE kb_chunks SET status = 'draft'
-     WHERE source_id = $1::uuid AND status = 'superseded' AND content_hash = ANY($2::text[])`,
-    source.id,
-    hashes,
-  );
-
   await tagChunksWithSegments({ productId: source.product_id, sourceId: source.id });
 
-  logger.info('Indexed source', { url: source.url, chunks: chunks.length, embedded: fresh.length, superseded: supersededIds.length });
-  return { chunks: chunks.length, embedded: fresh.length, supersededIds };
+  logger.info('Indexed source', { url: source.url, chunks: chunks.length, embedded: toEmbed.length, returned: returning.length, superseded: supersededIds.length });
+  return { chunks: chunks.length, embedded: toEmbed.length, supersededIds };
 }

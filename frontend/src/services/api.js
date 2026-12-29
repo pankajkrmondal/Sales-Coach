@@ -18,6 +18,9 @@ api.interceptors.response.use(
   (error) => {
     if (error.response?.status === 401 && localStorage.getItem(TOKEN_KEY)) {
       localStorage.removeItem(TOKEN_KEY);
+      // The check when the app starts: RequireAuth (App.jsx) opens the login page and keeps the page asked for.
+      // Public pages, such as a certificate, stay open.
+      if (error.config?.url === '/auth/me') return Promise.reject(error);
       // The /prototype pages need no sign-in: an old token is cleared but the page stays
       const path = window.location.pathname;
       // Keep the page, so signing in again returns to it (LoginPage reads ?next=)

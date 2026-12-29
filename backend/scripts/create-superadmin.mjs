@@ -5,6 +5,7 @@
  *
  * Run: npm run user:superadmin -- <email> <password> [name]
  * An existing user's password is changed only when --reset-password is given.
+ * Whoever gets a password here must choose their own at the first login.
  */
 import bcrypt from 'bcryptjs';
 import prisma, { disconnectDatabase } from '../src/config/database.js';
@@ -25,7 +26,11 @@ async function main() {
   const existing = await prisma.users.findUnique({ where: { email } });
   if (existing) {
     const data = { role: ROLES.SUPER_ADMIN, status: USER_STATUS.ACTIVE, email_verified_at: existing.email_verified_at ?? new Date() };
-    if (resetPassword) data.password_hash = await bcrypt.hash(password, 12);
+    if (resetPassword) {
+      data.password_hash = await bcrypt.hash(password, 12);
+      data.must_change_password = true;
+      data.password_changed_at = new Date(); // ends the older sign-ins
+    }
     await prisma.users.update({ where: { id: existing.id }, data });
     console.log(`Updated ${email}: role super_admin, status active${resetPassword ? ', password reset' : ' (password unchanged)'}.`);
     return;
@@ -49,6 +54,7 @@ async function main() {
       status: USER_STATUS.ACTIVE,
       source: 'admin',
       email_verified_at: new Date(),
+      must_change_password: true,
     },
   });
   console.log(`Created SuperAdmin ${email} (${name}).`);

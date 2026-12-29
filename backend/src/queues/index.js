@@ -7,6 +7,7 @@ export const QUEUES = Object.freeze({
   INGEST: 'ingest', // chunk + embed sources
   GENERATE: 'generate', // course outline, lessons, question pool (bulk, Tier 3)
   ONBOARDING: 'onboarding', // G2: product setup steps run from Admin → Products
+  EMAIL: 'email', // P5: emails to many people, such as "your course is live"
 });
 
 /** Defaults copied from the ATS resume queue: 3 attempts with exponential backoff. */

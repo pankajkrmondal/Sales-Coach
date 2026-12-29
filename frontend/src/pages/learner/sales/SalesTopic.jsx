@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
-import { App, Button, Input, Radio, Result, Spin } from 'antd';
+import { App, Input, Radio } from 'antd';
 import {
-  AimOutlined, ArrowRightOutlined, CheckOutlined, CloseOutlined, EditOutlined, InfoCircleOutlined, LockOutlined, StarOutlined, TeamOutlined,
+  AimOutlined, CheckOutlined, CloseOutlined, EditOutlined, InfoCircleOutlined, LockOutlined, StarOutlined, TeamOutlined,
 } from '@ant-design/icons';
 import { useMutation } from '@tanstack/react-query';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useRememberProgram } from '../../../context/ProgramContext.jsx';
+import LoadFailed from '../../../components/LoadFailed.jsx';
+import { Button, Empty, Loading } from '../../../components/scoped.jsx';
+import usePageTitle from '../../../tq/usePageTitle.js';
 import api, { errorMessage } from '../../../services/api.js';
 import { STEPS, salesPath, useSales } from './useSales.js';
 
@@ -119,7 +122,7 @@ function LearnStep({ topic, onDone, saving }) {
       </div>
       {learn.remember && <div className="tq-note"><InfoCircleOutlined /><div><b>Remember:</b> {learn.remember}</div></div>}
       <Foot hint="Next: see a good and a poor reply">
-        <Button type="primary" size="large" loading={saving} onClick={onDone}>Mark as read and continue <ArrowRightOutlined /></Button>
+        <Button arrow kind="primary" size="lg" loading={saving} onClick={onDone}>Mark as read and continue</Button>
       </Foot>
     </>
   );
@@ -147,11 +150,11 @@ function SeeStep({ topic, onDone, saving }) {
       {see.note && <div className="tq-note"><AimOutlined /><div><b>{see.note[0]}</b> {see.note[1]}</div></div>}
       {/* G-07 (23 Dec 2026): Try it left the topic; See it goes to the quiz. RETIRED:
       <Foot hint="Next: your turn to reply">
-        <Button type="primary" size="large" loading={saving} onClick={onDone}>Try it yourself <ArrowRightOutlined /></Button>
+        <Button arrow kind="primary" size="lg" loading={saving} onClick={onDone}>Try it yourself</Button>
       </Foot> */}
       <div className="tq-note"><AimOutlined /><div><b>Try it out loud in Practise.</b> Hands-on practice with AI buyers is in Practise, once Learning is finished.</div></div>
       <Foot hint="Next: the quiz">
-        <Button type="primary" size="large" loading={saving} onClick={onDone}>Take the quiz <ArrowRightOutlined /></Button>
+        <Button arrow kind="primary" size="lg" loading={saving} onClick={onDone}>Take the quiz</Button>
       </Foot>
     </>
   );
@@ -188,8 +191,8 @@ function Feedback({ fb, passMark, quizCount, onAgain, onQuiz }) {
         <p>“{fb.model}”</p>
       </div>
       <Foot hint={`Next: ${quizCount} questions, pass mark ${passMark}%`}>
-        <Button size="large" onClick={onAgain}>Try again</Button>
-        <Button type="primary" size="large" onClick={onQuiz}>Go to the quiz <ArrowRightOutlined /></Button>
+        <Button size="lg" onClick={onAgain}>Try again</Button>
+        <Button arrow kind="primary" size="lg" onClick={onQuiz}>Go to the quiz</Button>
       </Foot>
     </>
   );
@@ -252,14 +255,14 @@ function TryStep({ programId, topic, saved, passMark, onFeedback, onQuiz }) {
         </div>
       </Radio.Group>
       <Foot hint="This is practice. It does not change your quiz score.">
-        <Button
-          type="primary"
-          size="large"
+        <Button arrow
+          kind="primary"
+          size="lg"
           disabled={!ready}
           loading={ask.isPending}
           onClick={() => ask.mutate(writeOwn ? { reply: own.trim() } : { choice: pick })}
         >
-          Get feedback <ArrowRightOutlined />
+          Get feedback
         </Button>
       </Foot>
     </>
@@ -326,18 +329,18 @@ function QuizStep({ programId, n, topic, basics, saved, nextTopic, onResult, onN
       </ol>
       {!result ? (
         <Foot hint={answered < topic.quiz.length ? 'Answer each question to go on.' : 'Your progress is saved.'}>
-          <Button type="primary" size="large" disabled={answered < topic.quiz.length} loading={submit.isPending} onClick={() => submit.mutate()}>
-            Check my answers <ArrowRightOutlined />
+          <Button arrow kind="primary" size="lg" disabled={answered < topic.quiz.length} loading={submit.isPending} onClick={() => submit.mutate()}>
+            Check my answers
           </Button>
         </Foot>
       ) : result.passed || passedBefore ? (
         <Foot hint="Your best quiz score counts.">
-          <Button size="large" onClick={() => { setResult(null); setAnswers(blank()); }}>Take it again</Button>
-          <Button type="primary" size="large" onClick={onNext}>{nextTopic ? 'Start the next topic' : 'Back to Sales learning'} <ArrowRightOutlined /></Button>
+          <Button size="lg" onClick={() => { setResult(null); setAnswers(blank()); }}>Take it again</Button>
+          <Button arrow kind="primary" size="lg" onClick={onNext}>{nextTopic ? 'Start the next topic' : 'Back to Sales learning'}</Button>
         </Foot>
       ) : (
         <Foot hint="The topic starts again from Learn it.">
-          <Button type="primary" size="large" onClick={onLearn}>Go through the topic again <ArrowRightOutlined /></Button>
+          <Button arrow kind="primary" size="lg" onClick={onLearn}>Go through the topic again</Button>
         </Foot>
       )}
     </>
@@ -352,6 +355,7 @@ export default function SalesTopic() {
   const sales = useSales(programId);
   const { data, state, markStep, setTopic } = sales;
   const { message } = App.useApp();
+  usePageTitle(data?.basics?.topics.find((t) => t.id === topicId)?.title);
   // A failed quiz restarts the topic; keep the result on screen until the learner moves on
   const [holdQuiz, setHoldQuiz] = useState(null);
   // Learn it / See it: saved by the server before the next step opens
@@ -362,12 +366,12 @@ export default function SalesTopic() {
 
   useEffect(() => { window.scrollTo({ top: 0 }); }, [topicId, step]);
 
-  if (sales.error) return <Result status="warning" title={errorMessage(sales.error)} extra={<Button onClick={() => navigate('/learn')}>Back to Home</Button>} />;
-  if (sales.isLoading || !data) return <Spin />;
+  if (sales.error) return <LoadFailed title="Sales learning could not be loaded" error={sales.error} onRetry={sales.retry} retrying={sales.retrying} home />;
+  if (sales.isLoading || !data) return <Loading />;
   if (!data.available || !sales.open) return <Navigate to={salesPath(programId)} replace />;
   const idx = data.basics.topics.findIndex((t) => t.id === topicId);
   if (idx < 0) {
-    return <Result status="404" title="This topic is not here" subTitle="It may have moved. Your next step is on the Sales learning page." extra={<Button onClick={() => navigate(salesPath(programId))}>Back to Sales learning</Button>} />;
+    return <Empty title="This topic is not here" action={<Button onClick={() => navigate(salesPath(programId))}>Back to Sales learning</Button>}>It may have moved. Your next step is on the Sales learning page.</Empty>;
   }
   const topic = data.basics.topics[idx];
   const s = state.topics[idx];

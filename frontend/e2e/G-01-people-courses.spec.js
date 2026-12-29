@@ -62,6 +62,7 @@ async function boot(page, { role = 'super_admin', users, patch } = {}) {
       'GET /admin/companies': { companies: [{ ...ORG, status: 'active' }, { ...ORG_B, status: 'active' }] },
       'GET /admin/users': () => ({ organization: ORG, users: list.users }),
       'GET /admin/teams': { teams: [] },
+      'GET /admin/overview': { stageByUser: {} },
       'POST /admin/users': () => ({ user: person('u9', 'New Person'), temporaryPassword: 'Temp-Pass-123', inviteSent: false }),
       'PATCH /admin/users/u2': (body) => (patch ? patch(body, list) : { user: person('u2', body.name) }),
       'PATCH /admin/users/u1': (body) => ({ user: person('u1', body.name, { isSelf: true }) }),
@@ -154,6 +155,29 @@ test.describe('G-01: people get their course', () => {
     expect(consoleErrors).toEqual([]);
   });
 
+  test('Edit: a course the company lost is named as such, stays on save and can be taken away', async ({ page, consoleErrors }) => {
+    const lost = { id: C3, name: 'Gamma sales training' };
+    const users = [person('u1', 'Test Admin', { role: 'super_admin', isSelf: true, canManage: false }), person('u2', 'Asha Rao', { programs: [lost] })];
+    const { calls } = await boot(page, { users, patch: () => ({ user: users[1] }) });
+    await page.goto('/admin/people');
+    const open = () => page.getByRole('button', { name: 'Edit Asha Rao' }).click();
+    const d = dialog(page, 'Edit Asha Rao');
+    const course = d.getByRole('checkbox', { name: 'Gamma sales training · no longer open to this company' });
+    const bodies = () => calls.filter((c) => c.key === 'PATCH /admin/users/u2').map((c) => c.body);
+
+    await open();
+    await expect(course).toBeChecked();
+    await d.getByLabel('Name').fill('Asha R. Rao');
+    await d.getByRole('button', { name: 'Save' }).click();
+    await expect(d).toBeHidden();
+    await open();
+    await course.uncheck();
+    await d.getByRole('button', { name: 'Save' }).click();
+    await expect(d).toBeHidden();
+    expect(bodies()).toEqual([{ name: 'Asha R. Rao', programIds: [C3], teamIds: [] }, { name: 'Asha Rao', programIds: [], teamIds: [] }]);
+    expect(consoleErrors).toEqual([]);
+  });
+
   test('Edit: a refusal from the server shows in the dialog and keeps it open', async ({ page }) => {
     await boot(page, { patch: () => ({ status: 403, json: { success: false, message: 'You cannot give this role.' } }) });
     await page.goto('/admin/people');
@@ -175,6 +199,7 @@ test.describe('G-01: people get their course', () => {
     await expect(d.getByRole('checkbox')).toHaveCount(0);
     await d.getByLabel('Name').fill('Test Admin Two');
     await d.getByRole('button', { name: 'Save' }).click();
+    await expect(d).toHaveCount(0); // saved: only now is the call sure to be there
     expect(calls.find((c) => c.key === 'PATCH /admin/users/u1').body).toEqual({ name: 'Test Admin Two' });
     expect(consoleErrors).toEqual([]);
   });

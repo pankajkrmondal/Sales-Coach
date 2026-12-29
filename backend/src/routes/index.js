@@ -6,10 +6,11 @@ import { pingRedis, withRedisTimeout } from '../config/redis.js';
 import { countWorkers } from '../queues/index.js';
 import { authenticate, requireActive, requireRole } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
-import { assistantLimiter, certificateLookupLimiter, loginLimiter, roleplayLimiter, signupLimiter, verifyLimiter } from '../middleware/rateLimits.js';
+import { assistantLimiter, certificateLookupLimiter, loginLimiter, passwordChangeLimiter, roleplayLimiter, forgotPasswordLimiter, signupLimiter, verifyLimiter } from '../middleware/rateLimits.js';
 import * as learner from '../controllers/learner.controller.js';
 import { ALL_ROLES, REVIEW_ROLES, ROLES } from '../config/roles.js';
 import { scopeObjectionIds, scopeTo } from '../middleware/scope.js';
+import { checkIds } from '../middleware/ids.js';
 import * as auth from '../controllers/auth.controller.js';
 import * as admin from '../controllers/admin.controller.js';
 import * as users from '../controllers/users.controller.js';
@@ -20,13 +21,16 @@ import { SEGMENT_DIMENSIONS } from '../services/segments/segmentRegistry.js';
 import * as course from '../controllers/course.controller.js';
 import * as personas from '../controllers/persona.controller.js';
 import * as roleplay from '../controllers/roleplay.controller.js';
+import * as drills from '../controllers/drills.controller.js';
 import * as scoring from '../controllers/scoring.controller.js';
 import * as activityLog from '../controllers/activity-log.controller.js';
+import { isPublicWebUrl, PRIVATE_ADDRESS } from '../services/ingestion/addressCheck.js';
 import { goLiveSchema, rulesPatchSchema } from '../services/products/goLive.service.js';
 import { OBJECTION_CATEGORIES } from '../ai/schemas/objectionLibrary.js';
 import { verifyCertificate } from '../controllers/verify.controller.js';
 
 const router = Router();
+checkIds(router);
 
 // ── Health ────────────────────────────────────────────────────────────
 // "ok" only when the database, Redis and at least one worker are up. HTTP 503 only
@@ -64,11 +68,16 @@ router.get('/auth/signup-status', auth.signupStatus);
 router.post('/auth/register', signupLimiter, validate(registerSchema), auth.register);
 router.post('/auth/resend-code', signupLimiter, validate(resendSchema), auth.resendCode);
 router.post('/auth/verify-email', verifyLimiter, validate(verifySchema), auth.verifyEmail);
+// "Forgot password?" by email (G-08)
+router.post('/auth/forgot-password', forgotPasswordLimiter, validate(resendSchema), auth.forgotPassword);
+router.post('/auth/reset-password', verifyLimiter, validate(verifySchema.extend({
+  newPassword: z.string().min(8, 'Use at least 8 characters').max(200),
+})), auth.resetPassword);
 
 // ── Public certificate verification (QR code) ─────────────────────────
 router.get('/verify/:code', certificateLookupLimiter, verifyCertificate);
 
-router.post('/auth/change-password', loginLimiter, authenticate, validate(z.object({
+router.post('/auth/change-password', authenticate, passwordChangeLimiter, validate(z.object({
   currentPassword: z.string().min(1, 'Enter your current password').max(200),
   newPassword: z.string().min(8, 'Use at least 8 characters').max(200),
 })), auth.changePassword);
@@ -107,7 +116,8 @@ router.post('/admin/content-updates/:id/review', ...contentAdmins, scopeTo('cont
 router.get('/admin/settings/overview', ...superAdmin, admin.settingsOverview);
 router.get('/admin/settings/signup', ...superAdmin, admin.signupSettings);
 router.put('/admin/settings/signup', ...superAdmin, validate(z.object({ enabled: z.boolean() })), admin.updateSignupSetting);
-router.patch('/admin/products/:productId/status', ...superAdmin, validate(z.object({ status: z.enum(['draft', 'published']) })), admin.updateProductStatus);
+// 8A (29 Dec 2026): only back to draft. A product goes live through /go-live, which checks the modules and enrols the learners
+router.patch('/admin/products/:productId/status', ...superAdmin, scopeTo('product', 'productId'), validate(z.object({ status: z.enum(['draft']) })), admin.updateProductStatus);
 
 // Users, teams and companies (G1)
 const orgQuery = z.object({ orgId: z.string().uuid().optional() });
@@ -148,7 +158,7 @@ router.get('/admin/access-options', ...orgAdmins, validate(orgQuery, 'query'), u
 router.get('/admin/users', ...orgAdmins, validate(orgOrAllQuery.extend({
   q: z.string().trim().max(100).optional(),
   role: roleEnum.optional(),
-  status: z.enum(['pending', 'active', 'disabled', 'invited']).optional(),
+  status: z.enum(['pending', 'active', 'disabled', 'invited', 'signed_in']).optional(),
 }), 'query'), users.listUsers);
 router.post('/admin/users', ...orgAdmins, validate(userCreate), users.createUser);
 router.patch('/admin/users/:userId', ...orgAdmins, validate(userUpdate), users.updateUser);
@@ -178,8 +188,10 @@ router.patch('/admin/companies/:orgId', ...superAdmin, validate(z.object({
 }).partial().refine((v) => Object.keys(v).length > 0, 'Nothing to update')), users.updateCompany);
 
 // Products: setup, onboarding steps and documents (G2)
-const webUrl = z.string().trim().max(500).regex(/^https?:\/\/[^\s]+$/i, 'Use a full web address starting with https://');
-const sourceRef = z.string().trim().max(500).regex(/^(https?|doc):\/\/[^\s]+$/i, 'Use a web address (https://…) or a document reference (doc://…)');
+const webUrl = z.string().trim().max(500).regex(/^https?:\/\/[^\s]+$/i, 'Use a full web address starting with https://')
+  .refine(isPublicWebUrl, PRIVATE_ADDRESS);
+const sourceRef = z.string().trim().max(500).regex(/^(https?|doc):\/\/[^\s]+$/i, 'Use a web address (https://…) or a document reference (doc://…)')
+  .refine((v) => /^doc:/i.test(v) || isPublicWebUrl(v), PRIVATE_ADDRESS);
 const shortText = (max) => z.string().trim().max(max);
 const pathList = z.array(shortText(200)).max(100);
 const productBody = {
@@ -253,7 +265,7 @@ const settingsBody = z.object({
 
 // organizationIds: the other companies the product is assigned to (super admin only; doc 15, Phase 3)
 router.post('/admin/products', ...orgAdmins, validate(z.object({ organizationId: z.string().uuid().optional(), organizationIds: idList.optional(), ...productBody })), products.createProduct);
-router.put('/admin/products/:productId/companies', ...superAdmin, scopeTo('product', 'productId'), validate(z.object({ organizationIds: idList })), products.setCompanies);
+router.put('/admin/products/:productId/companies', ...superAdmin, scopeTo('product', 'productId'), validate(z.object({ organizationIds: idList, enrolOrganizationIds: idList.optional() })), products.setCompanies);
 router.post('/admin/products/:productId/text-sources', ...inProduct, validate(z.object({
   title: z.string().trim().max(200).optional(),
   format: z.enum(['text', 'json']),
@@ -261,8 +273,9 @@ router.post('/admin/products/:productId/text-sources', ...inProduct, validate(z.
   deferIndex: z.boolean().optional(),
 })), products.addTextSource);
 router.get('/admin/products/:productId/setup', ...inProduct, products.getSetup);
-// F-15: certification rules and go live (a Company Admin reads the rules of a product assigned to their company)
-router.get('/admin/products/:productId/program-settings', ...orgAdmins, products.getProgramSettings);
+// F-15: certification rules and go live (a Company Admin reads the rules of a product assigned to
+// their company, a Product Manager those of their own products: getProgramSettings checks both)
+router.get('/admin/products/:productId/program-settings', ...contentAdmins, products.getProgramSettings);
 router.patch('/admin/products/:productId/program-settings', ...superAdmin, scopeTo('product', 'productId'), validate(rulesPatchSchema), products.updateProgramSettings);
 router.post('/admin/products/:productId/go-live', ...superAdmin, scopeTo('product', 'productId'), validate(goLiveSchema), products.goLiveNow);
 router.patch('/admin/products/:productId', ...inProduct, validate(z.object(productBody).partial().refine((v) => Object.keys(v).length > 0, 'Nothing to update')), products.updateProduct);
@@ -277,8 +290,24 @@ router.delete('/admin/documents/:sourceId', ...contentAdmins, scopeTo('source', 
 
 // Content review: segment profiles and the objection library
 router.get('/admin/products', ...contentAdmins, products.listProducts);
+// No scopeTo: a Company Admin also reads a product that another company assigned to them; listProducts filters
+router.get('/admin/products/:productId', ...contentAdmins, products.getProduct);
 router.get('/admin/products/:productId/segments', ...inProduct, content.listSegments);
 router.post('/admin/segments/:id/approve', ...contentAdmins, scopeTo('segment'), content.approveSegment);
+// 6F: a customer profile is edited, or written again by the AI
+const profileLines = z.array(z.string().trim().min(1).max(2000)).max(30);
+const profileEdit = z
+  .object({
+    summary: z.string().trim().min(3, 'Write a summary.').max(2000),
+    pains: profileLines,
+    goals: profileLines,
+    measures: profileLines,
+    proof_points: profileLines,
+    objections: z.array(z.object({ objection: z.string().trim().min(1).max(2000), supported_answer: z.string().trim().max(3000) })).max(30),
+    faqs: z.array(z.object({ question: z.string().trim().min(1).max(2000), answer: z.string().trim().max(3000) })).max(30),
+  });
+router.patch('/admin/segments/:id', ...contentAdmins, scopeTo('segment'), validate(profileEdit), content.updateSegment);
+router.post('/admin/segments/:id/regenerate', ...contentAdmins, scopeTo('segment'), content.regenerateSegment);
 
 const objectionFilter = z.object({
   status: z.enum(['draft', 'approved', 'rejected']).optional(),
@@ -364,6 +393,10 @@ router.post('/admin/programs/:programId/academy', ...inProgram, course.startAcad
 router.post('/admin/programs/:programId/academy/stop', ...inProgram, course.stopAcademy);
 router.patch('/admin/modules/:id', ...inModule, validate(moduleEdit), course.updateModule);
 router.post('/admin/modules/:id/outline/review', ...inModule, validate(reviewBody), course.reviewOutline);
+router.post('/admin/modules/:id/ask-for-changes', ...inModule, validate(z.object({
+  note: z.string().trim().min(3, 'Write what should change.').max(2000),
+  lessonIds: z.array(z.string().uuid()).min(1, 'Choose a lesson.').max(50),
+})), course.askForChanges);
 router.delete('/admin/modules/:id', ...inModule, course.deleteModule);
 router.post('/admin/modules/:id/write-lessons', ...inModule, course.writeModuleLessons);
 router.post('/admin/modules/:id/publish', ...inModule, course.publishModule);
@@ -481,8 +514,10 @@ const roleplaySettings = z
   .refine((v) => Object.keys(v).length > 0, 'Nothing to update');
 const inPersona = [...contentAdmins, scopeTo('persona')];
 router.get('/admin/products/:productId/personas', ...inProduct, personas.listPersonas);
-router.post('/admin/products/:productId/personas', ...inProduct, validate(personaBuild), personas.buildPersonaNow);
-router.patch('/admin/products/:productId/roleplay-settings', ...inProduct, validate(roleplaySettings), personas.updateRoleplaySettings);
+// 8A (29 Dec 2026): building a buyer costs AI money, so Super Admins only (the user's decision)
+router.post('/admin/products/:productId/personas', ...superAdmin, scopeTo('product', 'productId'), validate(personaBuild), personas.buildPersonaNow);
+// Certification rules: Super Admins only, as on the Go live page
+router.patch('/admin/products/:productId/roleplay-settings', ...superAdmin, scopeTo('product', 'productId'), validate(roleplaySettings), personas.updateRoleplaySettings);
 router.get('/admin/products/:productId/roleplay-sessions', ...inProduct, personas.listSessions);
 router.patch('/admin/personas/:id', ...inPersona, validate(personaEdit), personas.updatePersona);
 router.post('/admin/personas/:id/status', ...inPersona, validate(z.object({ status: z.enum(['approved', 'retired']) })), personas.setPersonaStatus);
@@ -539,6 +574,17 @@ router.post('/learn/programs/:programId/sales/topics/:topicId/step', ...learnerA
 router.post('/learn/programs/:programId/sales/topics/:topicId/try', ...learnerAuth, validate(salesTrySchema), learner.salesTry);
 router.post('/learn/programs/:programId/sales/topics/:topicId/quiz', ...learnerAuth, validate(salesQuizSchema), learner.salesQuiz);
 
+// Practise the basics (P9): a short chat per Sales topic with an AI customer, then feedback. `turns` is for an
+// admin's preview, which is not saved; a learner's chat is always read from the database
+const drillRef = {
+  drillId: z.string().uuid().nullish(),
+  turns: z.array(z.object({ from: z.enum(['customer', 'learner']), text: z.string().min(1).max(2000) })).max(6).optional(),
+};
+const drillMessageSchema = z.object({ text: z.string().trim().min(1, 'Type your message').max(1200, 'Keep your message under 1,200 characters'), ...drillRef });
+router.get('/learn/programs/:programId/drills', ...learnerAuth, drills.list);
+router.post('/learn/programs/:programId/drills/:topicId/messages', ...learnerAuth, roleplayLimiter, validate(drillMessageSchema), drills.send);
+router.post('/learn/programs/:programId/drills/:topicId/end', ...learnerAuth, roleplayLimiter, validate(z.object(drillRef)), drills.end);
+
 // AI buyer roleplay (doc 09 phase 5): practice on Tier 1, certification on Tier 2
 const segmentName = z.string().trim().min(1).max(100);
 const personaSpec = z.object({
@@ -571,8 +617,8 @@ router.get('/learn/certificates/:certificateId/pdf', ...learnerAuth, scoring.cer
 const activityLogQuery = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').optional(),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').optional(),
-  resourceType: z.enum(['PRODUCT', 'PROGRAM', 'MODULE', 'CONTENT_UPDATE', 'TEAM', 'ENROLLMENT', 'SETTINGS']).optional(),
-  action: z.enum(['CREATE', 'UPDATE', 'DELETE', 'APPROVE']).optional(),
+  resourceType: z.enum(['PRODUCT', 'PROGRAM', 'MODULE', 'LESSON', 'DOCUMENT', 'CONTENT_UPDATE', 'OBJECTION', 'CUSTOMER', 'BUYER', 'USER', 'TEAM', 'COMPANY', 'CERTIFICATE', 'ENROLLMENT', 'SETTINGS']).optional(),
+  action: z.enum(['CREATE', 'UPDATE', 'DELETE', 'APPROVE', 'REJECT']).optional(),
   userId: z.string().uuid().optional(),
   organizationId: z.string().uuid().optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),
@@ -589,6 +635,7 @@ router.get('/admin/activity-log/:id', ...orgAdmins, activityLog.getDetail);
 //   companyId: z.string().uuid().optional(),
 // });
 // router.get('/admin/dashboard', ...orgAdmins, validate(dashboardQuery, 'query'), admin.getDashboard);
-router.get('/admin/products/:id/overview', ...inProduct, admin.getProductOverview);
+// G-06 (28 Dec 2026): inProduct reads :productId; with :id it always answered 404
+router.get('/admin/products/:productId/overview', ...inProduct, admin.getProductOverview);
 
 export default router;

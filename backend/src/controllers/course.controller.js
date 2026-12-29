@@ -17,6 +17,7 @@ import { approveLesson as approveLessonService, approveOutline as approveOutline
 import * as tracks from '../services/course/tracks.service.js';
 import * as structure from '../services/course/structure.service.js';
 import { orgWhere, productOrgWhere } from '../services/users/policy.js';
+import { capture } from '../services/activity-log/activity-log.service.js';
 
 const GENERATE_JOB = { attempts: 1 }; // the gateway already retries provider errors
 
@@ -54,7 +55,17 @@ export const getCourse = catchAsync(async (req, res) => {
     },
   });
   if (!program) throw new AppError('This product has no sales program.', 404);
-  res.json({ success: true, program });
+  // Quiz questions per module by status, so the screens can say where some wait for a check or an approval
+  const grouped = await prisma.questions.groupBy({
+    by: ['module_id', 'status'],
+    where: { module_id: { in: program.modules.map((m) => m.id) } },
+    _count: { _all: true },
+  });
+  const modules = program.modules.map((m) => ({
+    ...m,
+    question_counts: Object.fromEntries(grouped.filter((g) => g.module_id === m.id).map((g) => [g.status, g._count._all])),
+  }));
+  res.json({ success: true, program: { ...program, modules } });
 });
 
 export const generateOutline = catchAsync(async (req, res) => {
@@ -168,7 +179,27 @@ export const regenerateLesson = catchAsync(async (req, res) => {
 });
 
 /**
- * Edits a lesson. Content edits send it back to draft for a fresh approval.
+ * 6F, "Ask for changes": the admin's note and the chosen lessons of a module in Review. The AI writes them again as
+ * drafts in one job; their quiz questions are checked again.
+ */
+export const askForChanges = catchAsync(async (req, res) => {
+  const module = await moduleInOrg(req.params.id, req.user);
+  if (module.status !== 'outline_approved') throw new AppError('You can ask for changes while the module is in Review. In an approved module, edit a lesson instead.', 409);
+  await structure.assertNotBuilding(module.program_id);
+  const { note } = req.body;
+  const ids = [...new Set(req.body.lessonIds)];
+  const lessons = await prisma.lessons.findMany({ where: { module_id: module.id, id: { in: ids } }, orderBy: { sort_order: 'asc' } });
+  if (lessons.length !== ids.length) throw new AppError('One of the lessons is not in this module any more. Reload the page.', 404);
+  const empty = lessons.find((l) => !l.content_md?.trim());
+  if (empty) throw new AppError(`Lesson "${empty.title}" has not been written yet.`, 409);
+  const jobId = await enqueue(QUEUES.GENERATE, 'module-changes', { moduleId: module.id, lessonIds: ids, note, userId: req.user.id }, GENERATE_JOB);
+  await capture(module.organization_id, req.user.id, 'UPDATE', 'MODULE', module.id, module.title, null, { event: 'Asked the AI for changes', note, lessons: lessons.map((l) => l.title) });
+  res.status(202).json({ success: true, jobId });
+});
+
+/**
+ * Edits a lesson. Content edits send it back to draft for a fresh approval, and its
+ * quiz questions are checked again against the new text (`recheck` in the answer).
  * The plan (title, focus, pages) can change only before the lesson is approved.
  */
 export const updateLesson = catchAsync(async (req, res) => {
@@ -189,13 +220,14 @@ export const updateLesson = catchAsync(async (req, res) => {
   if (content_md !== undefined || lesson.status === 'approved') {
     Object.assign(data, { status: 'draft', approved_by: null, approved_at: null });
   }
-  const updated = await prisma.lessons.update({ where: { id: lesson.id }, data });
-  // F-13: questions written before the module was live were checked against the old text.
-  // Send them back to "unverified" so the next build checks them again.
-  if (content_md !== undefined && (await pool.programAllowsEarlyQuestions(lesson.module.program_id))) {
-    await prisma.questions.updateMany({ where: { lesson_id: lesson.id, status: 'checked' }, data: { status: 'unverified' } });
-  }
-  res.json({ success: true, lesson: updated });
+  // F-13: questions written before the module was live were checked (and maybe approved) against the old text
+  const textChanged = content_md !== undefined && content_md.trim() !== lesson.content_md.trim();
+  const [updated] = await prisma.$transaction([
+    prisma.lessons.update({ where: { id: lesson.id }, data }),
+    ...(textChanged ? [pool.sendQuestionsBack(lesson.id)] : []),
+  ]);
+  const recheck = textChanged ? await pool.recheckAfterChange({ lessonId: lesson.id, userId: req.user.id }) : null;
+  res.json({ success: true, lesson: updated, recheck });
 });
 
 export const approveLesson = catchAsync(async (req, res) => {
@@ -207,12 +239,14 @@ export const approveLesson = catchAsync(async (req, res) => {
 export const publishModule = catchAsync(async (req, res) => {
   const module = await moduleInOrg(req.params.id, req.user);
   const result = await publishModuleService({ moduleId: module.id, userId: req.user.id });
+  await capture(module.organization_id, req.user.id, 'APPROVE', 'MODULE', module.id, module.title, { status: module.status }, { status: 'published' });
   res.json({ success: true, ...result });
 });
 
 export const approveModule = catchAsync(async (req, res) => {
   const module = await moduleInOrg(req.params.id, req.user);
   const result = await approveModuleService({ moduleId: module.id, userId: req.user.id });
+  await capture(module.organization_id, req.user.id, 'APPROVE', 'MODULE', module.id, module.title, { status: module.status }, { status: 'published' });
   res.json({ success: true, ...result });
 });
 
@@ -253,9 +287,12 @@ export const editRevision = catchAsync(async (req, res) => {
   res.json({ success: true, revision });
 });
 
+/** Puts a revision live and checks the lesson's questions against the new text; approving them stays with a person. */
 export const approveRevision = catchAsync(async (req, res) => {
   const r = await revisionInOrg(req.params.id, req.user);
-  res.json({ success: true, ...(await revisions.approveRevision({ revisionId: r.id, userId: req.user.id })) });
+  const result = await revisions.approveRevision({ revisionId: r.id, userId: req.user.id });
+  const recheck = await pool.recheckAfterChange({ lessonId: r.lesson_id, userId: req.user.id });
+  res.json({ success: true, ...result, recheck });
 });
 
 export const rejectRevision = catchAsync(async (req, res) => {

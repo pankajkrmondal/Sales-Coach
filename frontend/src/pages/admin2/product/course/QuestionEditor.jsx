@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import api from '../../../../services/api.js';
-import { Band, Button, Field } from '../../../../tq/ui.jsx';
+import { Band, Button, Field, SaveFirst } from '../../../../tq/ui.jsx';
 import { apiMessage, BANNED_OPTION, same } from './shared.js';
 
 /**
@@ -44,7 +44,7 @@ function check(v, concepts) {
 }
 
 /** The fields both forms share. trueFalse: the two options are fixed. */
-function QuestionFields({ idp, v, set, errors, concepts, trueFalse, disabled }) {
+function QuestionFields({ idp, v, set, errors, concepts, trueFalse, disabled, children }) {
   const id = (n) => `${idp}-${n}`;
   const known = concepts.some((c) => c.id === v.concept_id);
   return (
@@ -52,6 +52,8 @@ function QuestionFields({ idp, v, set, errors, concepts, trueFalse, disabled }) 
       <Field label="Question" htmlFor={id('stem')} error={errors.stem}>
         <textarea id={id('stem')} className="tq-textarea" rows={3} value={v.stem} onChange={(e) => set({ stem: e.target.value })} aria-invalid={!!errors.stem} maxLength={2000} disabled={disabled} />
       </Field>
+
+      {children}
 
       <fieldset className="tq-field" style={{ border: 0, padding: 0, margin: 0 }} aria-describedby={errors.options || errors.correct ? id('opt-err') : undefined}>
         <legend className="tq-label">Options, with the correct one chosen</legend>
@@ -209,13 +211,14 @@ export default function QuestionEditor({ question, module, lessonTitle, canAppro
           {save.isPending ? 'Saving…' : 'Save question'}
         </Button>
         {canApprove && question.status === 'checked' && (
-          <Button onClick={() => approve.mutate()} disabled={busy || dirty} title={dirty ? 'Save your changes first' : undefined}>
+          <Button onClick={() => approve.mutate()} disabled={busy || dirty}>
             {approve.isPending ? 'Approving…' : 'Approve question'}
           </Button>
         )}
         <Button onClick={onCancel} disabled={busy}>
           Close
         </Button>
+        <SaveFirst show={dirty && canApprove && question.status === 'checked'} />
       </Actions>
     </form>
   );
@@ -244,6 +247,44 @@ export function AddQuestion({ module, onSaved, onCancel, onDirty }) {
     onError: (err) => setServerError(apiMessage(err, 'The question was not added.')),
   });
 
+  // 6B: the AI proposes the four options, the answer and the explanation from the approved lessons. Nothing is saved.
+  const [found, setFound] = useState(null); // { filled, problem }
+  const known = v.correct == null ? '' : v.options[v.correct].trim(); // the right answer, when the admin gave it
+  const suggest = useMutation({
+    mutationFn: async () =>
+      (await api.post(
+        `/admin/modules/${module.id}/questions/suggest`,
+        { stem: v.stem.trim(), ...(known ? { correct_answer: known } : {}), ...(v.lesson_id ? { lesson_id: v.lesson_id } : {}) },
+        { timeout: 120_000 },
+      )).data.suggestion,
+    onMutate: () => {
+      setServerError('');
+      setFound(null);
+    },
+    onSuccess: (s) => {
+      const filled = !!s.options?.length;
+      setFound({ filled, problem: s.problem || '' });
+      if (!filled) return;
+      const options = [...s.options, '', '', '', ''].slice(0, 4);
+      const correct = options.indexOf(s.correct_option_text);
+      setErrors({});
+      set({
+        options,
+        correct: s.correct_option_text && correct >= 0 ? correct : null,
+        explanation: s.explanation || '',
+        concept_id: s.concept_id || v.concept_id,
+        difficulty: s.difficulty || v.difficulty,
+      });
+    },
+    onError: (err) => setServerError(apiMessage(err, 'The AI could not suggest options.')),
+  });
+  const askAI = () => {
+    if (v.stem.trim().length < 15) return setErrors({ stem: 'Write the question first: at least 15 characters.' });
+    setErrors({});
+    suggest.mutate();
+  };
+  const busy = add.isPending || suggest.isPending;
+
   const submit = (e) => {
     e.preventDefault();
     const next = check(v, concepts);
@@ -264,10 +305,36 @@ export function AddQuestion({ module, onSaved, onCancel, onDirty }) {
   return (
     <form className="tq-box" onSubmit={submit} noValidate aria-label={`Add a question to ${module.title}`} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <h4 className="tq-h3">Add a question</h4>
-      <QuestionFields idp={idp} v={v} set={set} errors={errors} concepts={concepts} disabled={add.isPending} />
+      <QuestionFields idp={idp} v={v} set={set} errors={errors} concepts={concepts} disabled={busy}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' }}>
+          <Button size="sm" onClick={askAI} loading={suggest.isPending} disabled={busy || !lessons.length}>
+            Suggest options with AI
+          </Button>
+          <p className="tq-help">
+            {lessons.length
+              ? 'The AI fills in the options and the explanation from the approved lessons. If you know the right answer, type it as an option and choose it first.'
+              : 'The AI can suggest options once a lesson of this module is approved.'}
+          </p>
+          {suggest.isPending && (
+            <p className="tq-small" role="status">
+              The AI is writing the options. This can take a minute.
+            </p>
+          )}
+          {found?.problem && (
+            <Band tone="warn" icon="warn">
+              The lessons do not fully answer this question. {found.problem}
+            </Band>
+          )}
+          {found?.filled && (
+            <p className="tq-small" role="status">
+              The AI filled in the options. Check them, then add the question.
+            </p>
+          )}
+        </div>
+      </QuestionFields>
       {lessons.length > 0 && (
         <Field label="Lesson it comes from" htmlFor={`${idp}-lesson`} optional help="A learner who gets it wrong is sent back to this lesson. Only approved lessons are listed.">
-          <select id={`${idp}-lesson`} className="tq-select" value={v.lesson_id} onChange={(e) => set({ lesson_id: e.target.value })} disabled={add.isPending}>
+          <select id={`${idp}-lesson`} className="tq-select" value={v.lesson_id} onChange={(e) => set({ lesson_id: e.target.value })} disabled={busy}>
             <option value="">No lesson</option>
             {lessons.map((l) => (
               <option key={l.id} value={l.id}>
@@ -279,10 +346,10 @@ export function AddQuestion({ module, onSaved, onCancel, onDirty }) {
       )}
       <ServerError text={serverError} />
       <Actions>
-        <Button type="submit" kind="primary" disabled={add.isPending}>
+        <Button type="submit" kind="primary" disabled={busy}>
           {add.isPending ? 'Adding…' : 'Add the question'}
         </Button>
-        <Button onClick={onCancel} disabled={add.isPending}>
+        <Button onClick={onCancel} disabled={busy}>
           Cancel
         </Button>
       </Actions>

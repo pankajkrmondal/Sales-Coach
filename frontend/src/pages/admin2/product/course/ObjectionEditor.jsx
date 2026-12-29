@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import api from '../../../../services/api.js';
-import { Band, Button, Field } from '../../../../tq/ui.jsx';
+import { Band, Button, Field, SaveFirst } from '../../../../tq/ui.jsx';
 import { apiMessage, OBJECTION_CATEGORIES, same, toLines } from './shared.js';
 
 /**
@@ -105,13 +105,14 @@ export default function ObjectionEditor({ item, onSaved, onCancel, onDirty }) {
           {save.isPending ? 'Saving…' : 'Save objection'}
         </Button>
         {item.status !== 'approved' && (
-          <Button onClick={() => approve.mutate()} disabled={busy || dirty} title={dirty ? 'Save your changes first' : undefined}>
+          <Button onClick={() => approve.mutate()} disabled={busy || dirty}>
             {approve.isPending ? 'Approving…' : 'Approve objection'}
           </Button>
         )}
         <Button onClick={onCancel} disabled={busy}>
           Close
         </Button>
+        <SaveFirst show={dirty && item.status !== 'approved'} />
       </div>
     </form>
   );

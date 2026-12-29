@@ -3,8 +3,10 @@ import { useMutation } from '@tanstack/react-query';
 import { App } from 'antd';
 import api from '../../../../services/api.js';
 import Markdown from '../../../../components/Markdown.jsx';
-import { Band, Button, Field, Seg } from '../../../../tq/ui.jsx';
-import { apiMessage, lineChanges, same, toLines } from './shared.js';
+import { Band, Button, Field, SaveFirst, Seg } from '../../../../tq/ui.jsx';
+import { Confirm } from '../../../../tq/Dialog.jsx';
+import useLessonJob from './useLessonJob.js';
+import { apiMessage, lineChanges, recheckNote, same, toLines } from './shared.js';
 
 const MIN_TEXT = 20;
 
@@ -46,6 +48,16 @@ function ServerError({ text }) {
   );
 }
 
+/** While a new text is saved or put live: the AI checks the lesson's quiz questions against it (G-06). */
+function CheckingQuestions({ when, children }) {
+  if (!when) return null;
+  return (
+    <p className="tq-small" role="status">
+      {children} and checking the quiz questions against the new text. This can take a few seconds.
+    </p>
+  );
+}
+
 /** A lesson of a module that is not live: plan, text and key points; Approve once it is written. */
 function LessonForm({ lesson, module, onSaved, onCancel, onDirty }) {
   const initial = useMemo(
@@ -63,9 +75,10 @@ function LessonForm({ lesson, module, onSaved, onCancel, onDirty }) {
   const id = (n) => `le-${lesson.id}-${n}`;
 
   const save = useMutation({
-    mutationFn: async (body) => (await api.patch(`/admin/lessons/${lesson.id}`, body)).data.lesson,
+    mutationFn: async (body) => (await api.patch(`/admin/lessons/${lesson.id}`, body)).data,
     onMutate: () => setServerError(''),
-    onSuccess: (saved) => onSaved(saved, saved.status === 'draft' ? 'Saved. Approve the lesson when it is ready.' : 'Saved.', { keepOpen: saved.status === 'draft' }),
+    onSuccess: ({ lesson: saved, recheck }) =>
+      onSaved(saved, `${saved.status === 'draft' ? 'Saved. Approve the lesson when it is ready.' : 'Saved.'}${recheckNote(recheck, { live: false })}`, { keepOpen: saved.status === 'draft' }),
     onError: (err) => setServerError(apiMessage(err, 'The lesson was not saved.')),
   });
   const approve = useMutation({
@@ -74,6 +87,21 @@ function LessonForm({ lesson, module, onSaved, onCancel, onDirty }) {
     onSuccess: (saved) => onSaved(saved, 'Lesson approved.'),
     onError: (err) => setServerError(apiMessage(err, 'The lesson was not approved.')),
   });
+
+  // 6B: the AI writes the text (again), before the module is live. The server allows it once the plan is approved.
+  const [asking, setAsking] = useState(false);
+  const [note, setNote] = useState('');
+  const [writing, follow] = useLessonJob(lesson.id, {
+    onDone: () => onSaved(null, 'The AI wrote the lesson. Read it, then approve it.', { keepOpen: true }),
+    onFailed: (why) => setServerError(`The AI did not finish the lesson. ${why || 'Try again.'}`),
+  });
+  const write = async () => {
+    const { data } = await api.post(`/admin/lessons/${lesson.id}/regenerate`, { note: note.trim() });
+    setServerError('');
+    setAsking(false);
+    setNote('');
+    follow(data.jobId);
+  };
 
   const submit = (e) => {
     e.preventDefault();
@@ -95,41 +123,73 @@ function LessonForm({ lesson, module, onSaved, onCancel, onDirty }) {
   };
 
   const written = Boolean(lesson.content_md?.trim());
-  const busy = save.isPending || approve.isPending;
+  const busy = save.isPending || approve.isPending || writing;
   return (
     <form className="tq-box" onSubmit={submit} noValidate aria-label={`Edit lesson ${lesson.title}`} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       {lesson.status === 'approved' && <Band>This lesson is approved. A change sends it back for approval.</Band>}
       <Field label="Lesson title" htmlFor={id('title')} error={errors.title}>
-        <input id={id('title')} className="tq-input" value={v.title} onChange={(e) => set({ title: e.target.value })} aria-invalid={!!errors.title} maxLength={200} />
+        <input id={id('title')} className="tq-input" value={v.title} onChange={(e) => set({ title: e.target.value })} aria-invalid={!!errors.title} maxLength={200} disabled={writing} />
       </Field>
       <Field label="What it must cover" htmlFor={id('focus')} optional help={written ? undefined : 'The AI writes the lesson from this when the plan is approved.'}>
-        <textarea id={id('focus')} className="tq-textarea" rows={3} value={v.focus} onChange={(e) => set({ focus: e.target.value })} maxLength={2000} />
+        <textarea id={id('focus')} className="tq-textarea" rows={3} value={v.focus} onChange={(e) => set({ focus: e.target.value })} maxLength={2000} disabled={writing} />
       </Field>
       <TextField
         id={id('text')}
         value={v.content_md}
         onChange={(t) => set({ content_md: t })}
         error={errors.content_md}
+        disabled={writing}
         optional={!written && module.status === 'draft'}
         help="Markdown: # for headings, - for lists, **bold**."
       />
       <Field label="Key points" htmlFor={id('kp')} optional help="One per line." error={errors.key_points}>
-        <textarea id={id('kp')} className="tq-textarea" rows={4} value={v.key_points} onChange={(e) => set({ key_points: e.target.value })} aria-invalid={!!errors.key_points} />
+        <textarea id={id('kp')} className="tq-textarea" rows={4} value={v.key_points} onChange={(e) => set({ key_points: e.target.value })} aria-invalid={!!errors.key_points} disabled={writing} />
       </Field>
       <ServerError text={serverError} />
+      {writing && (
+        <p className="tq-small" role="status">
+          The AI is writing this lesson. This takes a minute or two. The new text appears here.
+        </p>
+      )}
+      <CheckingQuestions when={save.isPending && written && save.variables?.content_md !== undefined}>Saving</CheckingQuestions>
       <Actions>
         <Button type="submit" kind="primary" disabled={busy || !dirty}>
           {save.isPending ? 'Saving…' : 'Save lesson'}
         </Button>
         {lesson.status === 'draft' && written && (
-          <Button onClick={() => approve.mutate()} disabled={busy || dirty} title={dirty ? 'Save your changes first' : undefined}>
+          <Button onClick={() => approve.mutate()} disabled={busy || dirty}>
             {approve.isPending ? 'Approving…' : 'Approve lesson'}
           </Button>
         )}
-        <Button onClick={onCancel} disabled={busy}>
+        {module.status === 'outline_approved' && (
+          <Button onClick={() => setAsking(true)} loading={writing} disabled={busy || dirty}>
+            {written ? 'Write again with AI' : 'Write with AI'}
+          </Button>
+        )}
+        <Button onClick={onCancel} disabled={save.isPending || approve.isPending}>
           Close
         </Button>
+        <SaveFirst show={dirty && ((lesson.status === 'draft' && written) || module.status === 'outline_approved')} />
       </Actions>
+      {asking && (
+        <Confirm
+          title={written ? 'Write this lesson again?' : 'Write this lesson?'}
+          action={written ? 'Write again' : 'Write it'}
+          onClose={() => setAsking(false)}
+          onAction={write}
+          dirty={!!note.trim()}
+          affected={
+            written
+              ? 'The AI replaces the text and the key points. The old text is not kept. You approve the new one, and its quiz questions are checked again.'
+              : 'The AI writes the text and the key points. You read and approve them.'
+          }
+          kept="Learners do not see this module yet. This uses AI credit."
+        >
+          <Field label="Note for the AI" htmlFor={id('note')} optional help="For example: shorter, or add how to install it.">
+            <textarea id={id('note')} className="tq-textarea" rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} />
+          </Field>
+        </Confirm>
+      )}
     </form>
   );
 }
@@ -167,7 +227,7 @@ function LiveLesson({ lesson, onSaved, onCancel, onDirty }) {
   const approve = useMutation({
     mutationFn: async () => (await api.post(`/admin/lesson-revisions/${revision.id}/approve`)).data,
     onMutate: () => setServerError(''),
-    onSuccess: () => onSaved(null, 'The new text is live. Its quiz questions wait for a re-check in Review.'),
+    onSuccess: ({ recheck }) => onSaved(null, `The new text is live.${recheckNote(recheck)}`),
     onError: fail('The draft was not approved.'),
   });
   const discard = useMutation({
@@ -244,6 +304,7 @@ function LiveLesson({ lesson, onSaved, onCancel, onDirty }) {
           <p className="tq-small">The text is the same as the live text.</p>
         ))}
       <ServerError text={serverError} />
+      <CheckingQuestions when={approve.isPending}>Putting it live</CheckingQuestions>
       <Actions>
         <Button type="submit" kind="primary" disabled={busy || rewriting || !dirty}>
           {save.isPending ? 'Saving…' : 'Save draft'}
@@ -252,7 +313,7 @@ function LiveLesson({ lesson, onSaved, onCancel, onDirty }) {
           onClick={() =>
             modal.confirm({
               title: 'Put this draft live?',
-              content: 'Learners see the new text at once. The lesson’s quiz questions wait for a re-check.',
+              content: 'Learners see the new text at once. The AI checks the lesson’s quiz questions against it, and they leave the quiz until you approve them again.',
               okText: 'Put it live',
               cancelText: 'Not yet',
               onOk: () => approve.mutate(),

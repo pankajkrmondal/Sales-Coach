@@ -22,6 +22,7 @@ async function boot(page, { refuse = false } = {}) {
     if (req.method() !== 'GET') calls.push(key);
     if (key === 'GET /auth/me') return json({ user: { id: 'u1', name: 'Test', email: 't@e.com', role: 'super_admin', organization_id: 'o1', must_change_password: false, status: 'active' } });
     if (key === 'GET /admin/products') return json({ products: [product('review')] });
+    if (key === `GET /admin/products/${PID}`) return json({ product: product('review') });
     if (key === `GET /admin/products/${PID}/setup`) return json(setup(product('review')));
     if (key === `GET /admin/products/${PID}/course`) {
       const modules = courseModules('outline_approved', 3).slice(0, 2).map((m, i) => ({ ...m, id: [M1, M2][i] }));
@@ -39,10 +40,12 @@ async function boot(page, { refuse = false } = {}) {
 }
 
 test.describe('F-14: Approve a module in one click', () => {
-  test('one click makes one approve call, nothing else', async ({ page }) => {
+  test('approving makes one approve call, nothing else', async ({ page }) => {
     const calls = await boot(page);
     await page.goto(`/admin/products/${PID}?view=review`);
     await page.getByRole('button', { name: /Approve module 1/ }).click();
+    // G-06 (3B): approving asks first
+    await page.getByRole('dialog').getByRole('button', { name: 'Approve module', exact: true }).click();
     await expect(page.getByText(/Module approved/)).toBeVisible();
     expect(calls).toEqual([`POST /admin/modules/${M1}/approve`]);
   });
@@ -51,6 +54,8 @@ test.describe('F-14: Approve a module in one click', () => {
     await boot(page, { refuse: true });
     await page.goto(`/admin/products/${PID}?view=review`);
     await page.getByRole('button', { name: /Approve module 1/ }).click();
+    // G-06 (3B): approving asks first
+    await page.getByRole('dialog').getByRole('button', { name: 'Approve module', exact: true }).click();
     await expect(page.getByText('Lesson "Pricing" has not been written yet.')).toBeVisible();
     await expect(page.getByRole('button', { name: /Approve module 1/ })).toBeVisible();
   });

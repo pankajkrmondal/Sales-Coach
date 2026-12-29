@@ -40,7 +40,7 @@ try {
     {
       concurrency: 3,
       onDone: ({ item, value, error }) => {
-        if (error) return console.log(`❌ ${item.key}: ${error.message}`);
+        if (error) return console.log(`❌ ${item.key}: ${error.detail || error.message}`);
         total += value.costUsd;
         const dropped = value.dropped.length ? `, ${value.dropped.length} dropped (${value.dropped.map((d) => d.reason).join('; ')})` : '';
         console.log(`✅ ${item.key}: ${value.kept} items from ${value.sources} source(s)${dropped} ` +

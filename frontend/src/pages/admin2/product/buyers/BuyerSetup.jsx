@@ -236,8 +236,9 @@ function CustomersCard({ product, setup, ctx, segments }) {
   const byName = new Map((segments || []).map((s) => [`${s.dimension}|${s.name}`, s]));
   const written = (c) => !!byName.get(`${c.dimension}|${c.name}`)?.profile?.summary;
   const approved = (c) => byName.get(`${c.dimension}|${c.name}`)?.status === 'approved';
+  const edited = (c) => !!byName.get(`${c.dimension}|${c.name}`)?.profile?._meta?.edited_at; // 6F: by hand, left alone
   // Rows without a page are written once; rows with a page are written again unless approved (onboarding.service.js runSegments)
-  const toWrite = list.filter((c) => (c.url ? !approved(c) : !written(c))).length;
+  const toWrite = list.filter((c) => (c.url ? !approved(c) && !edited(c) : !written(c))).length;
   const canRun = ctx.isSuper && !ctx.readOnly;
 
   const view = list.length ? (

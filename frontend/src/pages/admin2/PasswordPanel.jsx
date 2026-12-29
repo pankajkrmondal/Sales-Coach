@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Modal } from 'antd';
+import Dialog from '../../tq/Dialog.jsx';
 import { Button } from '../../tq/ui.jsx';
 
+/** A one-time password. It is shown only once, so a click outside does not close it. */
 export default function PasswordPanel({ issued, onDone }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
@@ -13,34 +14,20 @@ export default function PasswordPanel({ issued, onDone }) {
       setCopied(false);
     }
   };
+  if (!issued) return null;
   return (
-    <Modal
-      title={issued?.title}
-      open={!!issued}
-      onCancel={onDone}
-      footer={
-        <Button kind="primary" onClick={onDone}>
-          Done
+    <Dialog title={issued.title} onClose={onDone} cancel={null} action="Done" onAction={onDone} sticky>
+      <p className="tq-p">{issued.text}</p>
+      <div className="tq-box tq-password">
+        <span className="tq-li-text">
+          <span className="tq-eyebrow">One-time password · shown only once</span>
+          <span className="tq-mono">{issued.password}</span>
+        </span>
+        <Button size="sm" icon="copy" onClick={copy}>
+          {copied ? 'Copied' : 'Copy'}
         </Button>
-      }
-    >
-      {issued && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <p className="tq-p">{issued.text}</p>
-          <div className="tq-box" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, background: '#F9F7FE' }}>
-            <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <span className="tq-eyebrow">One-time password · shown only once</span>
-              <span className="tq-mono" style={{ fontSize: 20, fontWeight: 600, letterSpacing: '0.04em' }}>
-                {issued.password}
-              </span>
-            </span>
-            <Button size="sm" icon="copy" onClick={copy}>
-              {copied ? 'Copied' : 'Copy'}
-            </Button>
-          </div>
-          <p className="tq-small">They choose their own password when they first sign in.</p>
-        </div>
-      )}
-    </Modal>
+      </div>
+      <p className="tq-small">They choose their own password when they first sign in.</p>
+    </Dialog>
   );
 }

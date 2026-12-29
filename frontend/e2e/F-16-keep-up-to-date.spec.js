@@ -30,6 +30,7 @@ async function boot(page, { updates, role = 'super_admin', lastRun = { started_a
     if (req.method() !== 'GET') calls.push({ key, body: req.postDataJSON() });
     if (key === 'GET /auth/me') return json({ user: { id: 'u1', name: 'Test', email: 't@e.com', role, organization_id: OWNER, must_change_password: false, status: 'active' } });
     if (key === 'GET /admin/products') return json({ products: [product('live')] });
+    if (key === `GET /admin/products/${PID}`) return json({ product: product('live') });
     if (key === `GET /admin/products/${PID}/setup`) return json(setup(product('live'), { counts: { modules: { published: 3 } } }));
     if (key === `GET /admin/products/${PID}/course`) return json({ program: { modules: courseModules('published', 3) } });
     if (key === `GET /admin/products/${PID}/updates`) {
@@ -41,7 +42,7 @@ async function boot(page, { updates, role = 'super_admin', lastRun = { started_a
     if (key === `GET /admin/products/${PID}/personas`) return json({ options: {}, personas: [] });
     if (key === `GET /admin/products/${PID}/objections`) return json({ objections: [] });
     if (key === `POST /admin/content-updates/${U1}/revisions`) return json({ revisions: [{ id: R1 }], skipped: [] }, 202);
-    if (key === `POST /admin/content-updates/${U1}/approve` || key === `POST /admin/content-updates/${U2}/approve`) return json({ approvedRevisions: 0, recheckFailed: [] });
+    if (key === `POST /admin/content-updates/${U1}/approve` || key === `POST /admin/content-updates/${U2}/approve`) return json({ approvedRevisions: 0, recheckFailed: [], recheck: { checked: 0, flagged: 0, waiting: 0, failed: false } });
     if (key === `POST /admin/content-updates/${U1}/reject`) return json({ rejectedRevisions: 0 });
     return json({}, 404);
   });
@@ -71,7 +72,8 @@ test.describe('F-16: Keep it up to date', () => {
   test('a preset and a note start the AI rewrite for the flagged lessons', async ({ page }) => {
     const calls = await boot(page, { updates: [base(U1, 'Pricing page changed')] });
     await page.goto(`/admin/products/${PID}?view=update`);
-    await page.getByRole('button', { name: 'Rewrite with the AI' }).click(); // F-20: the AI tools open on demand
+    await page.getByRole('button', { name: 'More for Pricing page changed' }).click(); // 6H: the AI rewrite is under More
+    await page.getByRole('menuitem', { name: 'Rewrite with the AI' }).click();
     await page.getByRole('button', { name: 'Simpler words' }).click();
     await page.getByLabel('Anything else the AI should do (optional)').fill('Keep the table');
     await page.getByRole('button', { name: 'Draft new text for 1 lesson' }).click();

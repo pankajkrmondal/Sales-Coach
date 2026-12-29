@@ -93,7 +93,7 @@ try {
     concurrency: 3,
     maxErrorsInARow: 3,
     onDone: ({ item, value, error }) => {
-      if (error) console.log(`❌ ${item.name}: ${error.message}`);
+      if (error) console.log(`❌ ${item.name}: ${error.detail || error.message}`);
       else console.log(`✔ ${value.transcript}: overall ${value.overall} (runs ${value.run_overalls.join(', ')}; spread ${value.spread}) ${value.dims.map((d) => d.ai).join('/')} $${value.cost.toFixed(4)}`);
     },
   });

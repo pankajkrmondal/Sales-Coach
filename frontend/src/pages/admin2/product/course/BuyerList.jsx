@@ -8,7 +8,7 @@ import AddBuyer from './AddBuyer.jsx';
 import BuyerEditor from './BuyerEditor.jsx';
 // G-04 (19 Dec 2026): RETIRED, import { apiMessage, BUYER_STATUS } from './shared.js';
 import { apiMessage, BUYER_STATUS, moodText } from './shared.js';
-import { buyersPoll } from './queries.js';
+import { approveBuyersText, buyersPoll, isOpen } from './queries.js';
 import FreshVersion, { replacesText } from '../buyers/FreshVersion.jsx';
 
 /**
@@ -27,6 +27,7 @@ const ORDER = ['draft', 'approved'];
 export default function BuyerList({ product, ctx, defaultShown = false }) {
   const { readOnly, isSuper, editing, open, close, onSaved, setDirty, guard, stopEditing } = ctx;
   const { message, modal } = App.useApp();
+  const live = isOpen(product);
   const queryClient = useQueryClient();
   const [shown, setShown] = useState(defaultShown);
   const [showRetired, setShowRetired] = useState(false);
@@ -45,7 +46,7 @@ export default function BuyerList({ product, ctx, defaultShown = false }) {
       const n = ids.length;
       message.success(
         status === 'approved'
-          ? `${plural(n, 'buyer')} approved. Learners can meet them.`
+          ? `${plural(n, 'buyer')} approved. Learners can meet them${live ? '' : ' when the course is live'}.`
           : 'Buyer retired. Learners no longer meet them.',
       );
       return queryClient.invalidateQueries({ queryKey: key });
@@ -91,7 +92,7 @@ export default function BuyerList({ product, ctx, defaultShown = false }) {
   const confirmApproveAll = () =>
     modal.confirm({
       title: `Approve ${plural(waiting.length, 'buyer')}?`,
-      content: 'Learners can meet them in practice and certification calls.',
+      content: approveBuyersText(waiting, live), // D7: who will see it
       okText: 'Approve',
       cancelText: 'Not yet',
       onOk: () => setStatus.mutateAsync({ ids: waiting.map((p) => p.id), status: 'approved' }).catch(() => {}),
@@ -164,7 +165,7 @@ export default function BuyerList({ product, ctx, defaultShown = false }) {
           title={readOnly ? p.name : `Check ${p.name}`}
           styles={{ body: { height: 'calc(100vh - 72px)', overflowY: 'auto', paddingRight: 4, paddingBottom: 16 } }}
         >
-          {editingThis && <BuyerEditor persona={p} readOnly={readOnly} onSaved={onSaved} onCancel={readOnly ? () => stopEditing() : close} onDirty={setDirty} />}
+          {editingThis && <BuyerEditor live={live} persona={p} readOnly={readOnly} onSaved={onSaved} onCancel={readOnly ? () => stopEditing() : close} onDirty={setDirty} />}
         </Modal>
       </li>
     );
@@ -185,7 +186,7 @@ export default function BuyerList({ product, ctx, defaultShown = false }) {
         </Button>
       }
     >
-      {!shown && <p className="tq-small">Made-up buyers for practice and certification calls. Learners meet only approved ones.</p>}
+      {!shown && <p className="tq-small">Made-up buyers for practice and certification calls. Learners can practise with a practice buyer as soon as it is built. A certification buyer needs your approval first.</p>}
       {shown && q.isLoading && (
         <p className="tq-small" role="status">
           Loading the AI buyers…

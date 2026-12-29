@@ -69,7 +69,7 @@ export async function renameWebsitePage(product, source, to) {
     await tx.content_updates.updateMany({ where: { source_id: source.id, status: 'pending' }, data: { url: to } });
 
     return renamed;
-  });
+  }, { timeout: 60_000, maxWait: 10_000 }); // a large course against a remote database
 }
 
 /** The old address of a website the admin said has moved, until a check finishes. */

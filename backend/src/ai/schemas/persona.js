@@ -57,8 +57,9 @@ export function publicPersona(persona) {
     team_type: persona.team_type,
     need: persona.need,
     is_certification: persona.is_certification,
-    status: persona.status,
-    // G-04 (19 Dec 2026): the mood the admin set (easy | realistic | tough), or null when the learner picks.
+    // 7A (29 Dec 2026): RETIRED, a learner is not told that a buyer is a draft, and no screen reads it here. status: persona.status,
+    // G-04 (19 Dec 2026): the mood the admin set (easy | realistic | tough), or null: the call is then realistic
+    // (7A: learners no longer pick).
     // Certification calls are always realistic. The admin's short prompt (card.prompt) is never shown.
     mood: persona.is_certification ? null : c.mood || null,
     // BUYER-MOODS (23 Dec 2026): the mood's name ("Busy"), from real calls; null without one

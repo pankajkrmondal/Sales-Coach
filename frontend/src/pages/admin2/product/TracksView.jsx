@@ -5,7 +5,7 @@ import { App } from 'antd';
 import api from '../../../services/api.js';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import Icon from '../../../tq/icons.jsx';
-import { ArrowLink, BetaTag, Band, Card, CardHead, IconTile, Pill, TBox } from '../../../tq/ui.jsx';
+import { ArrowLink, Band, Button, Card, CardHead, IconButton, IconTile, Pill, TBox } from '../../../tq/ui.jsx';
 import SalesTrainingSee, { useSalesTraining } from './SalesTrainingSee.jsx';
 import { buyersQuery, objectionsQuery } from './course/queries.js';
 
@@ -13,7 +13,7 @@ import { buyersQuery, objectionsQuery } from './course/queries.js';
  * F-17 tracks pilot. Every product has Product knowledge and Sales.
  * Only a Super Admin sees Add and Move. Since F-19 both tracks have them; the AI drafts
  * Sales modules only, so a Product knowledge module is written by hand.
- * "Add a track" and "From a template" are January.
+ * "Add a track" and "From a template" are hidden until they work (G-06).
  */
 // Real module status → the board's pill
 const STATUS = { published: ['good', 'Live'], draft: ['warn', 'To review'], outline_approved: ['new', 'Not written yet'] };
@@ -78,11 +78,12 @@ export function TrackStrip({ programId, productId, current }) {
           </span>
         </Link>
       )}
+      {/* G-06 (28 Dec 2026): RETIRED until tracks can be added.
       <span className="tq-tracktab soon" aria-disabled="true" title="Adding tracks comes in a later release">
         <Icon name="plus" size={16} width={2} />
         Add a track
         <BetaTag />
-      </span>
+      </span> */}
     </nav>
   );
 }
@@ -150,12 +151,13 @@ export function AddModule({ programId, kind = 'skills', onDone, onAdded }) {
         {salesTrack ? (
           <label><input type="radio" name="am-how" checked={how === 'ai'} onChange={() => setHow('ai')} /> The AI drafts it from the sources</label>
         ) : (
-          <label style={{ color: '#6b6880' }}><input type="radio" name="am-how" disabled /> The AI drafts it <span className="tq-small">(Sales modules only)</span></label>
+          <label style={{ color: 'var(--tq-muted)' }}><input type="radio" name="am-how" disabled /> The AI drafts it <span className="tq-small">(Sales modules only)</span></label>
         )}
         <br />
         <label><input type="radio" name="am-how" checked={how === 'hand'} onChange={() => setHow('hand')} /> I'll write it</label>
+        {/* G-06 (28 Dec 2026): RETIRED until there are templates.
         <br />
-        <label style={{ color: '#6b6880' }}><input type="radio" name="am-how" disabled /> From a template <span className="tq-pill tq-pill-info">January</span></label>
+        <label style={{ color: 'var(--tq-muted)' }}><input type="radio" name="am-how" disabled /> From a template <span className="tq-pill tq-pill-info">January</span></label> */}
       </fieldset>
       <label htmlFor="am-brief">Brief (optional)</label>
       <textarea id="am-brief" className="tq-textarea" rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} disabled={busy} placeholder="What should learners be able to do afterwards?" />
@@ -163,8 +165,8 @@ export function AddModule({ programId, kind = 'skills', onDone, onAdded }) {
       {state === 'failed' && <p className="tq-error" role="alert">{job.data?.error || 'The AI draft failed.'} The module was added empty; you can write it yourself.</p>}
       {busy && jobId && <p role="status">The AI is drafting the module…</p>}
       <div style={{ display: 'flex', gap: 12 }}>
-        <button type="submit" className="tq-btn tq-btn-primary" disabled={busy}>Add the module</button>
-        <button type="button" className="tq-btn tq-btn-secondary" onClick={onDone} disabled={busy}>Cancel</button>
+        <Button type="submit" kind="primary" loading={busy}>Add the module</Button>
+        <Button onClick={onDone} disabled={busy}>Cancel</Button>
       </div>
     </form>
   );
@@ -186,7 +188,7 @@ function StageChips({ stages }) {
     <div className="tq-stagechips" aria-label="Stages of this track">
       {STAGE_CHIPS.map(([k, name, cls], idx) => (
         <Fragment key={k}>
-          {idx > 0 && <Icon name="right" size={14} width={2} style={{ color: '#B5B3C7' }} />}
+          {idx > 0 && <Icon name="right" size={14} width={2} style={{ color: 'var(--tq-dot)' }} />}
           {stages[k] ? (
             <span className={`tq-pill ${cls}`}>
               <span className="pdot" />
@@ -277,7 +279,7 @@ export default function TracksView({ programId, trackId, goTo }) {
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {/* F-21 step 6: the ?view=inputs screen is "Sales calls" (it was labelled "Sales training") */}
             {track.id === 'sales' && <Link to={{ search: '?view=inputs' }} className="tq-btn outline">Sales calls</Link>}
-            {canEdit && !adding && <button type="button" className="tq-btn primary" onClick={() => setAdding(true)}><Icon name="plus" size={16} />Add a module</button>}
+            {canEdit && !adding && <Button kind="primary" icon="plus" onClick={() => setAdding(true)}>Add a module</Button>}
           </div>
         </div>
         {track.id === 'sales' && salesQ.data?.available && (
@@ -302,12 +304,8 @@ export default function TracksView({ programId, trackId, goTo }) {
                     <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       {canEdit && (
                         <span className="tq-movebtns">
-                          <button type="button" className="tq-iconbtn" aria-label={`Move module ${idx + 1}, ${m.title}, up`} disabled={idx === 0 || move.isPending} onClick={() => move.mutate({ id: m.id, direction: 'up' })}>
-                            <Icon name="up" size={16} width={2} />
-                          </button>
-                          <button type="button" className="tq-iconbtn" aria-label={`Move module ${idx + 1}, ${m.title}, down`} disabled={idx === mods.length - 1 || move.isPending} onClick={() => move.mutate({ id: m.id, direction: 'down' })}>
-                            <Icon name="down" size={16} width={2} />
-                          </button>
+                          <IconButton icon="up" label={`Move module ${idx + 1}, ${m.title}, up`} disabled={idx === 0 || move.isPending} onClick={() => move.mutate({ id: m.id, direction: 'up' })} />
+                          <IconButton icon="down" label={`Move module ${idx + 1}, ${m.title}, down`} disabled={idx === mods.length - 1 || move.isPending} onClick={() => move.mutate({ id: m.id, direction: 'down' })} />
                         </span>
                       )}
                       <span>{idx + 1}. {m.title}</span>

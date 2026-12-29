@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Modal } from 'antd';
-import { Button, Field } from '../../tq/ui.jsx';
+import Dialog from '../../tq/Dialog.jsx';
+import { Field } from '../../tq/ui.jsx';
 import api, { errorMessage } from '../../services/api.js';
 
 /** As the server checks it: spaces at either end are ignored, capitals count. */
@@ -20,78 +20,38 @@ export function forgetProduct(queryClient, productId) {
  */
 export default function DeleteProductDialog({ product, open, onClose, onDeleted }) {
   const [typed, setTyped] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
   const ok = nameMatches(typed, product?.name);
 
   const close = () => {
-    if (busy) return;
     setTyped('');
-    setError('');
     onClose();
   };
 
-  const submit = async (e) => {
-    e?.preventDefault();
-    if (!ok || busy) return;
-    setBusy(true);
-    setError('');
+  const remove = async () => {
+    let res;
     try {
-      const res = await api.delete(`/admin/products/${product.id}`, { data: { name: typed.trim() } });
-      setTyped('');
-      onDeleted(res.data.deleted);
+      res = await api.delete(`/admin/products/${product.id}`, { data: { name: typed.trim() } });
     } catch (err) {
-      setError(`The product was not deleted. ${errorMessage(err)}`);
-    } finally {
-      setBusy(false);
+      throw new Error(`The product was not deleted. ${errorMessage(err)}`);
     }
+    setTyped('');
+    onDeleted(res.data.deleted);
   };
 
   if (!product) return null;
   return (
-    <Modal
-      title={`Delete ${product.name}?`}
-      open={open}
-      onCancel={close}
-      maskClosable={!busy}
-      closable={!busy}
-      destroyOnHidden
-      footer={
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-          <Button onClick={close} disabled={busy}>
-            Cancel
-          </Button>
-          <Button kind="danger" type="submit" form="delete-product-form" disabled={!ok || busy}>
-            {busy ? 'Deleting…' : 'Delete product'}
-          </Button>
-        </div>
-      }
-    >
-      <form id="delete-product-form" onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <p className="tq-small" style={{ color: 'inherit', fontSize: 14 }}>
-          This cannot be undone. Deleted with the product:
-        </p>
-        <ul style={{ margin: 0, paddingLeft: 22, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 14 }}>
-          <li>its course: modules, lessons, quiz questions, rubric and AI buyers, with admins&apos; preview calls</li>
-          <li>what the AI read: web pages and documents</li>
-          <li>customers, objections, sales calls and recordings, API keys and proposed updates</li>
-          <li>the companies it is assigned to</li>
-        </ul>
-        <p className="tq-small">Kept: the AI cost log and the activity log. Teams stay, without this product.</p>
-        <Field label={`Type ${product.name} to confirm`} htmlFor="delete-product-name" error={error || undefined}>
-          <input
-            id="delete-product-name"
-            className="tq-input"
-            value={typed}
-            onChange={(e) => setTyped(e.target.value)}
-            autoComplete="off"
-            spellCheck={false}
-            disabled={busy}
-            aria-invalid={!!error}
-            autoFocus
-          />
-        </Field>
-      </form>
-    </Modal>
+    <Dialog title={`Delete ${product.name}?`} open={open} onClose={close} action="Delete product" onAction={remove} danger disabled={!ok}>
+      <p className="tq-p">This cannot be undone. Deleted with the product:</p>
+      <ul className="tq-bullets">
+        <li>its course: modules, lessons, quiz questions, rubric and AI buyers, with admins&apos; preview calls</li>
+        <li>what the AI read: web pages and documents</li>
+        <li>customers, objections, sales calls and recordings, API keys and proposed updates</li>
+        <li>the companies it is assigned to</li>
+      </ul>
+      <p className="tq-small">Kept: the AI cost log and the activity log. Teams stay, without this product.</p>
+      <Field label={`Type ${product.name} to confirm`} htmlFor="delete-product-name">
+        <input id="delete-product-name" className="tq-input" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} autoFocus />
+      </Field>
+    </Dialog>
   );
 }

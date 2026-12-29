@@ -101,7 +101,7 @@ The Super Admin can set, from the product page, everything a learner learns and 
 | `GET /admin/products/:id/segments`, `POST /admin/segments/:id/approve` | Existing | Super Admin, product admins | Step 2 |
 | `GET /admin/products/:id/personas` | Existing | Super Admin, product admins | `options` for Step 3; `program.settings` for Step 4 |
 | `POST /admin/products/:id/personas` | Existing | Super Admin, product admins | Step 3; AI call through `callAI` |
-| `PATCH /admin/products/:id/roleplay-settings` | Existing | Super Admin, product admins | Step 4: `practice_requires_course`, `scoring_confirmed` |
+| `PATCH /admin/products/:id/roleplay-settings` | Existing | Super Admin only (since G-06, 28 Dec 2026) | Step 4: `practice_requires_course`, `scoring_confirmed` |
 | `GET /admin/products/:id/certificates`, `POST /admin/certificates/:id/revoke` | Existing | Super Admin, product admins | Step 5 |
 | `GET /learn/programs/:id/sales` | Existing | admins preview with no locks | Step 6 card |
 | `POST /learn/programs/:id/roleplay/personas` | Existing, **now refuses** | learners | Step 7: 403 "Buyers are set up by your admin." |

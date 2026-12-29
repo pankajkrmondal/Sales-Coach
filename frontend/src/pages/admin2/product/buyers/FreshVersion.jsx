@@ -10,8 +10,8 @@ import { COST, money, plural } from './setup.js';
  * G-03: a buyer is a snapshot of the objection library when it was built. GET .../personas gives each buyer
  * `newObjections` (approved after it was built) and each draft `replaces` (the approved buyer with the same
  * combination it would replace). "Build a fresh version" sends the buyer's own role, customers, size and use to
- * POST .../personas (the same as Add a buyer); the draft opens in the buyer editor. Learners keep meeting the
- * approved buyer until the Super Admin approves the new one and retires the old.
+ * POST .../personas (the same as Add a buyer); the draft opens in the buyer editor. Learners can
+ * practise with the old buyer and with the draft until the old one is retired; a certification draft waits for approval.
  */
 
 /** The spec of a built buyer, as POST .../personas takes it. Only customers that are approved count (`options`). */

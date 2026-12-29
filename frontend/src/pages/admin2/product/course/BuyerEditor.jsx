@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import api from '../../../../services/api.js';
-import { Band, Button, Field, Switch, TextLink } from '../../../../tq/ui.jsx';
+import { Band, Button, Field, SaveFirst, Switch, TextLink } from '../../../../tq/ui.jsx';
 // G-04 (19 Dec 2026): RETIRED, import { apiMessage, BUYER_OBJECTIONS, categoryName, same, toLines } from './shared.js';
 // BUYER-MOODS (23 Dec 2026). RETIRED: import { apiMessage, BUYER_MOODS, BUYER_OBJECTIONS, BUYER_PROMPT_MAX, categoryName, CERT_MOOD_NOTE, moodHelp, same, toLines } from './shared.js';
 import {
@@ -13,10 +13,10 @@ import {
  * The server checks the whole card (persona.service.js storedCardSchema, checkPersonaCard), so the
  * card is sent whole, with any field this form does not show kept as it was.
  * Any edit puts the buyer back to "Needs approval"; after Save it stays open with Approve.
- * readOnly: the same fields, shown but not editable.
+ * readOnly: the same fields, shown but not editable. live: the course is open to learners (isOpen).
  * G-04 (19 Dec 2026): "How the buyer plays": the mood (card.mood, practice buyers; it wins over the learner's
  * pick) and the short prompt (card.prompt, followed in every call). A buyer built before G-04 has no mood:
- * "Not set: learners choose" keeps the learner's pick.
+ * "Not set: realistic" (7A: learners no longer pick a level).
  */
 
 const LIST_FIELDS = [
@@ -51,7 +51,7 @@ function fromCard(persona) {
     success_measures: (c.success_measures || []).join('\n'),
     company_facts: (c.company_facts || []).join('\n'),
     hidden: (c.hidden_objections || []).map((o) => ({ ...o, raise_as: o.raise_as || '', when: o.when || '', satisfied_when: o.satisfied_when || '' })),
-    // G-04: '' = no mood (the learner picks), no short prompt
+    // G-04: '' = no mood (realistic), no short prompt
     // BUYER-MOODS: the mood from real calls; a buyer with only a level shows the mood closest to it. RETIRED: mood: c.mood || '',
     sentiment: c.sentiment || sentimentFromLevel(c.mood),
     prompt: c.prompt || '',
@@ -150,7 +150,7 @@ function BuyerCard({ v }) {
   );
 }
 
-export default function BuyerEditor({ persona, readOnly, onSaved, onCancel, onDirty }) {
+export default function BuyerEditor({ persona, readOnly, live, onSaved, onCancel, onDirty }) {
   // SIMPLE-BUYER: the short card first; the full form on request
   const [full, setFull] = useState(false);
   const initial = useMemo(
@@ -168,17 +168,23 @@ export default function BuyerEditor({ persona, readOnly, onSaved, onCancel, onDi
   const setCompany = (patch) => setV((cur) => ({ ...cur, company: { ...cur.company, ...patch } }));
   const setHidden = (i, patch) => setV((cur) => ({ ...cur, hidden: cur.hidden.map((o, j) => (j === i ? { ...o, ...patch } : o)) }));
   const id = (n) => `be-${persona.id}-${n}`;
+  const whenLive = live ? '' : ' when the course is live';
 
   const save = useMutation({
     mutationFn: async (body) => (await api.patch(`/admin/personas/${persona.id}`, body)).data.persona,
     onMutate: () => setServerError(''),
-    onSuccess: (saved) => onSaved(saved, 'Saved. Approve the buyer so learners can meet them.', { keepOpen: true }),
+    onSuccess: (saved) => onSaved(
+        saved,
+        // A practice buyer needs no approval (22 Dec 2026); a certification buyer does
+        saved?.is_certification ? 'Saved. Approve the buyer so learners can meet them in certification calls.' : `Saved. Learners can practise with this buyer${whenLive}.`,
+        { keepOpen: true },
+      ),
     onError: (err) => setServerError(apiMessage(err, 'The buyer was not saved.')),
   });
   const approve = useMutation({
     mutationFn: async () => (await api.post(`/admin/personas/${persona.id}/status`, { status: 'approved' })).data.persona,
     onMutate: () => setServerError(''),
-    onSuccess: (saved) => onSaved(saved, 'Buyer approved. Learners can meet them.'),
+    onSuccess: (saved) => onSaved(saved, `Buyer approved. Learners can meet them${whenLive}.`),
     onError: (err) => setServerError(apiMessage(err, 'The buyer was not approved.')),
   });
 
@@ -219,7 +225,7 @@ export default function BuyerEditor({ persona, readOnly, onSaved, onCancel, onDi
       style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
     >
       {/* NO-APPROVAL-PRACTICE (22 Dec 2026). RETIRED: {!readOnly && persona.status === 'approved' && <Band>Learners meet this buyer now. A change takes the buyer out of practice until you approve them again.</Band>} */}
-      {!readOnly && persona.status === 'approved' && <Band>{persona.is_certification ? 'Learners meet this buyer now. A change takes the buyer out of certification until you approve them again.' : 'Learners meet this buyer now. A change is used in practice straight away.'}</Band>}
+      {!readOnly && persona.status === 'approved' && <Band>{live ? 'Learners meet this buyer now.' : 'Learners meet this buyer when the course is live.'} {persona.is_certification ? 'A change takes the buyer out of certification until you approve them again.' : 'A change is used in practice straight away.'}</Band>}
       {!readOnly && persona.status === 'retired' && <Band>This buyer is retired. Approve them to bring them back.</Band>}
 
       {/* SIMPLE-BUYER: the short card and the few things to change */}
@@ -232,7 +238,7 @@ export default function BuyerEditor({ persona, readOnly, onSaved, onCancel, onDi
           {!v.is_certification && (
             <Field label="Mood" htmlFor={id('mood-s')} style={{ maxWidth: 420 }}>
               <select id={id('mood-s')} className="tq-select" value={v.sentiment} onChange={(e) => set({ sentiment: e.target.value, prompt: syncedPrompt(v.prompt, v.sentiment, e.target.value) })} disabled={off}>
-                {!initial.sentiment && <option value="">Not set: learners choose</option>}
+                {!initial.sentiment && <option value="">Not set: realistic</option>}
                 {BUYER_SENTIMENTS.map(([key, label]) => (
                   <option key={key} value={key}>
                     {label}
@@ -288,11 +294,11 @@ export default function BuyerEditor({ persona, readOnly, onSaved, onCancel, onDi
           <Field
             label="Mood"
             htmlFor={id('mood')}
-            help={v.sentiment ? 'How the buyer feels about this call, as in real sales calls. Used in every practice call with this buyer.' : 'Learners pick Easy, Realistic or Tough before each practice call.'}
+            help={v.sentiment ? 'How the buyer feels about this call, as in real sales calls. Used in every practice call with this buyer.' : 'Without a mood, the buyer acts like a real busy buyer.'}
             style={{ maxWidth: 420 }}
           >
             <select id={id('mood')} className="tq-select" value={v.sentiment} onChange={(e) => set({ sentiment: e.target.value, prompt: syncedPrompt(v.prompt, v.sentiment, e.target.value) })} disabled={off}>
-              {!initial.sentiment && <option value="">Not set: learners choose</option>}
+              {!initial.sentiment && <option value="">Not set: realistic</option>}
               {BUYER_SENTIMENTS.map(([key, label]) => (
                 <option key={key} value={key}>
                   {label}
@@ -403,13 +409,14 @@ export default function BuyerEditor({ persona, readOnly, onSaved, onCancel, onDi
           </Button>
         )}
         {!readOnly && persona.status !== 'approved' && (
-          <Button kind={dirty ? undefined : 'primary'} onClick={() => approve.mutate()} disabled={busy || dirty} title={dirty ? 'Save your changes first' : undefined}>
+          <Button kind={dirty ? undefined : 'primary'} onClick={() => approve.mutate()} disabled={busy || dirty}>
             {approve.isPending ? 'Approving…' : 'Approve buyer'}
           </Button>
         )}
         <Button onClick={onCancel} disabled={busy}>
           Close
         </Button>
+        <SaveFirst show={dirty && !readOnly && persona.status !== 'approved'} />
       </div>
     </form>
   );

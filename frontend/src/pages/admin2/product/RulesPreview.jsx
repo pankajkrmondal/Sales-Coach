@@ -9,9 +9,10 @@ import { IconTile } from '../../../tq/ui.jsx';
  */
 export function rulesInWords(s) {
   const min = Number(s?.minCalls) > 0 ? Number(s.minCalls) : 0;
-  const n = Number(s?.certBuyers) || 1;
-  const passMark = Number(s?.passMark) || 80;
-  const readiness = Number(s?.readiness) || 80;
+  // G-06 (28 Dec 2026): a rule that is not known shows as a dash, not as a typed-in number (was: 1, 80 and 80)
+  const n = Number(s?.certBuyers) || '–';
+  const passMark = Number(s?.passMark) || '–';
+  const readiness = Number(s?.readiness) || '–';
   const certTitle = s?.certTitle || 'certificate';
   const inOrder = s?.inOrder !== false;
   const opens = s?.afterCourse === true ? ' It opens once the learning is finished.' : s?.afterCourse === false ? ' It is open from the start.' : '';
@@ -50,10 +51,10 @@ export default function RulesPreview({ settings = {}, showHint }) {
         <li key={r.key}>
           <IconTile icon={r.icon} tone={r.tone} size={36} iconSize={17} />
           <span style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
-            <span style={{ fontSize: 15, fontWeight: 600, color: '#120E35' }}>{r.title}</span>
-            <span style={{ fontSize: 14, lineHeight: 1.55, color: '#222222' }}>{r.text}</span>
+            <span style={{ fontSize: 'var(--tq-t-small)', fontWeight: 600, color: 'var(--tq-plum)' }}>{r.title}</span>
+            <span style={{ fontSize: 'var(--tq-t-text)', lineHeight: 1.55, color: 'var(--tq-body)' }}>{r.text}</span>
             {showHint && r.key === 'practise' && !r.minSet && (
-              <span style={{ fontSize: 13, lineHeight: 1.5, color: '#5B5773' }}>With a minimum set, it adds: &quot;and make at least 5 scored calls&quot;.</span>
+              <span style={{ fontSize: 'var(--tq-t-help)', lineHeight: 1.5, color: 'var(--tq-muted)' }}>With a minimum set, it adds: &quot;and make at least 5 scored calls&quot;.</span>
             )}
           </span>
         </li>

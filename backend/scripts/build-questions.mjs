@@ -69,7 +69,7 @@ try {
       const c = await poolCounts(m.id);
       console.log(`   pool: ${Object.entries(c).map(([k, v]) => `${k} ${v}`).join(', ')}${r.duplicatesFlagged ? `; ${r.duplicatesFlagged} near-duplicates flagged` : ''}`);
     } catch (err) {
-      console.log(`   ❌ ${err.message}`);
+      console.log(`   ❌ ${err.detail || err.message}`);
       if (/spending limit|paused for today/i.test(err.message)) {
         console.log('\nDaily AI cap reached. Run again tomorrow; finished lessons are kept and skipped.');
         process.exitCode = 1;

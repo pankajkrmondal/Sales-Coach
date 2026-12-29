@@ -1,18 +1,24 @@
 import { useEffect, useState } from 'react';
 import {
-  Alert, App, Button, Card, Col, Empty, Modal, Progress, Row, Segmented, Space, Spin, Table, Tag, Typography,
+  App, Card, Col, Modal, Progress, Row, Space, Table, Tag, Typography,
 } from 'antd';
 import {
   AimOutlined, ArrowRightOutlined, LoadingOutlined, MessageOutlined, TrophyOutlined,
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import dayjs from 'dayjs';
 import api, { errorMessage } from '../../services/api.js';
 import { IconTile, PageHeader } from '../../components/ui.jsx';
 import { BuyerAvatar, BuyerBanner, RoleArt } from '../../components/RoleArt.jsx';
-import StageLocked from '../../components/StageLocked.jsx';
-import { salesPath, stageLabel, useSales } from './sales/useSales.js';
+import { Band, Button, Empty, Loading } from '../../components/scoped.jsx';
+import { PressCard } from '../../tq/ui.jsx';
+import LoadFailed from '../../components/LoadFailed.jsx';
+import BasicsBand from './BasicsBand.jsx';
+import PractiseLocked from './PractiseLocked.jsx';
+import { openRow } from './openRow.js';
+import { useDrills } from './useDrills.js';
+import { stageLabel, useSales } from './sales/useSales.js';
 
 export const END_REASON = {
   next_step: { color: 'green', text: 'next step agreed' },
@@ -33,7 +39,7 @@ export function BuyerCard({ persona, actions, compact = false }) {
           <Space direction="vertical" size={0}>
             <Space wrap>
               <Typography.Text strong>{persona.name}</Typography.Text>
-              {persona.status === 'draft' && <Tag color="gold">draft</Tag>}
+              {/* 7A (29 Dec 2026): RETIRED, learners are not told that a buyer is a draft. {persona.status === 'draft' && <Tag color="gold">draft</Tag>} */}
             </Space>
             <Typography.Text type="secondary">{persona.title}{c ? ` at ${c.name}` : ''}</Typography.Text>
           </Space>
@@ -63,10 +69,12 @@ function whenLabel(d) {
 }
 
 /** Ring with the overall score and one bar per skill, each with a marker at the pass mark. */
-function ReadinessCard({ readiness }) {
-  const { overall, passMark, dimensions } = readiness;
+function ReadinessCard({ readiness, practiceComplete, missing }) {
+  const { overall, passMark, dimensions, source } = readiness;
   const weak = new Set([...dimensions].sort((a, b) => a.score - b.score).slice(0, 2).filter((d) => d.score < passMark).map((d) => d.key));
-  const ready = overall !== null && overall >= passMark;
+  // P11 (29 Dec 2026): Practise can also ask for a number of calls; the server says when it is finished.
+  // After a certification call the number here comes from that call, so it is compared with the target.
+  const ready = overall !== null && (source === 'certification' ? overall >= passMark : practiceComplete);
   return (
     <Card className="mw-rp-card" style={{ height: '100%' }}>
       <div className="mw-rp-card-head">
@@ -85,7 +93,7 @@ function ReadinessCard({ readiness }) {
               size={120}
               strokeWidth={9}
               percent={overall}
-              strokeColor={{ '0%': 'var(--mw-primary)', '100%': '#1aa6d6' }}
+              strokeColor="var(--mw-primary)"
               format={() => (
                 <span className="mw-rp-ring-text"><b>{Math.round(overall)}%</b><span>target {passMark}%</span></span>
               )}
@@ -93,9 +101,9 @@ function ReadinessCard({ readiness }) {
             <div>
               <Typography.Paragraph style={{ marginBottom: 6 }}>
                 Practise is finished when your readiness reaches <b>{passMark}%</b>.{' '}
-                {ready ? 'You are there: take a certification conversation.' : <>You need <b>{Math.ceil(passMark - overall)} more points</b>.</>}
+                {ready ? (overall < passMark ? 'You reached it before, so certification stays open.' : 'You are there: take a certification conversation.') : <>Still needed: <b>{missing.length ? missing.map((m) => m.text).join(' · ') : `${Math.ceil(passMark - overall)} more points`}</b>.</>}
               </Typography.Paragraph>
-              <Typography.Text type="secondary" style={{ fontSize: 13 }}>Readiness comes from the six skills below, scored on each practice conversation.</Typography.Text>
+              <p className="mw-card-note">Readiness comes from the six skills below, scored on each practice conversation.</p>
             </div>
           </div>
           <div className="mw-rp-skills">
@@ -142,10 +150,10 @@ export function wantsLine(role, buyer) {
 
 // The goal meter's little story: sceptical, then neutral, then interested (the target)
 const GOAL_STEPS = [
-  { n: 1, label: 'Sceptical', color: '#94a3b8' },
-  { n: 2, label: 'Neutral', color: '#f59e0b' },
-  { n: 3, label: 'Interested', color: '#22c55e' },
-  { n: 4, label: 'Ready to commit', color: '#7c3aed' },
+  { n: 1, label: 'Sceptical', color: 'var(--mw-muted)' },
+  { n: 2, label: 'Neutral', color: 'var(--mw-warn)' },
+  { n: 3, label: 'Interested', color: 'var(--mw-good)' },
+  { n: 4, label: 'Ready to commit', color: 'var(--mw-primary)' },
 ];
 
 /**
@@ -178,7 +186,7 @@ function GoalMeter({ play }) {
 }
 
 /** Full-screen brief shown before a conversation: who the buyer is, what they want, and what the salesperson must do. */
-export function RoleBrief({ role, index, buyer, mode, open, onClose, onStart, starting, disabled }) {
+export function RoleBrief({ role, index, buyer, mode, open, onClose, onStart, starting, disabled, reason }) {
   if (!role) return null;
   const cert = mode === 'certification';
   const c = buyer?.company;
@@ -194,8 +202,8 @@ export function RoleBrief({ role, index, buyer, mode, open, onClose, onStart, st
       title={null}
       footer={(
         <Space>
-          <Button size="large" onClick={onClose} disabled={starting}>Cancel</Button>
-          <Button type="primary" size="large" icon={cert ? <TrophyOutlined /> : <MessageOutlined />} loading={starting} disabled={disabled} onClick={onStart}>
+          <Button size="lg" onClick={onClose} disabled={starting}>Cancel</Button>
+          <Button kind="primary" size="lg" icon={cert ? 'award' : 'practise'} loading={starting} disabled={disabled} onClick={onStart}>
             {starting && !buyer ? 'Preparing your buyer…' : cert ? 'Start certification conversation' : 'Start conversation'}
           </Button>
         </Space>
@@ -211,7 +219,7 @@ export function RoleBrief({ role, index, buyer, mode, open, onClose, onStart, st
             {buyer ? (
               <>
                 <Typography.Title level={2} style={{ margin: '4px 0 2px' }}>{buyer.name}</Typography.Title>
-                <Typography.Text type="secondary" style={{ fontSize: 15 }}>{buyer.title}{c ? ` at ${c.name}` : ''}</Typography.Text>
+                <Typography.Text type="secondary">{buyer.title}{c ? ` at ${c.name}` : ''}</Typography.Text>
                 <Space size={[6, 6]} wrap style={{ marginTop: 10, display: 'flex' }}>
                   {c?.industry && <Tag>{c.industry}</Tag>}
                   {c?.employees && <Tag>{c.employees.toLocaleString('en-IN')} employees</Tag>}
@@ -245,7 +253,7 @@ export function RoleBrief({ role, index, buyer, mode, open, onClose, onStart, st
           </div>
 
           {disabled && !starting && (
-            <Alert type="info" showIcon style={{ marginTop: 12 }} message={cert ? 'Certification is not available right now. Check the Certification page.' : 'Practice is not available right now. Check the message at the top of the page.'} />
+            <Band tone="warn"><p>{reason}</p></Band>
           )}
         </div>
       </div>
@@ -255,11 +263,12 @@ export function RoleBrief({ role, index, buyer, mode, open, onClose, onStart, st
 
 
 /** Learner roleplay home: readiness, the recommended buyer, buyers by role, certification, past calls (doc 09 phase 5). */
-const DIFFICULTY_HELP = {
-  easy: 'Open and friendly; raises only the main concerns.',
-  realistic: 'Like a real busy buyer.',
-  tough: 'Rushed and sceptical; pushes back and asks for proof.',
-};
+// 7A (29 Dec 2026): RETIRED, the admin's mood decides how a buyer behaves, so learners no longer pick a level.
+// const DIFFICULTY_HELP = {
+//   easy: 'Open and friendly; raises only the main concerns.',
+//   realistic: 'Like a real busy buyer.',
+//   tough: 'Rushed and sceptical; pushes back and asks for proof.',
+// };
 
 export default function RoleplayHub() {
   const { programId } = useParams();
@@ -269,17 +278,19 @@ export default function RoleplayHub() {
   const [starting, setStarting] = useState(null);
   const [buildingRole, setBuildingRole] = useState(null);
   const [briefRole, setBriefRole] = useState(null);
-  // Practice buyer mood; kept for the browser session so a learner's choice sticks between chats
-  const [difficulty, setDifficulty] = useState(() => window.sessionStorage.getItem('rp-difficulty') || 'realistic');
-  const pickDifficulty = (v) => { setDifficulty(v); window.sessionStorage.setItem('rp-difficulty', v); };
+  // 7A (29 Dec 2026): RETIRED, see DIFFICULTY_HELP.
+  // // Practice buyer mood; kept for the browser session so a learner's choice sticks between chats
+  // const [difficulty, setDifficulty] = useState(() => window.sessionStorage.getItem('rp-difficulty') || 'realistic');
+  // const pickDifficulty = (v) => { setDifficulty(v); window.sessionStorage.setItem('rp-difficulty', v); };
   // Sales training (when the course has it) must be finished first; its progress is in this browser
   const sales = useSales(programId);
-  const { data, isLoading, error } = useQuery({
+  const drills = useDrills(programId); // the list of BasicsBand
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['roleplay-hub', programId],
     queryFn: () => api.get(`/learn/programs/${programId}/roleplay`).then((r) => r.data),
   });
   const start = useMutation({
-    mutationFn: ({ personaId, mode }) => api.post('/learn/roleplay/sessions', { personaId, mode, difficulty }).then((r) => r.data),
+    mutationFn: ({ personaId, mode }) => api.post('/learn/roleplay/sessions', { personaId, mode }).then((r) => r.data),
     onMutate: ({ personaId }) => setStarting(personaId),
     onSuccess: (d) => navigate(`/learn/roleplay/${d.sessionId}`),
     onError: (err) => message.error(errorMessage(err)),
@@ -303,15 +314,20 @@ export default function RoleplayHub() {
     onSettled: () => setBuildingRole(null),
   });
 
-  if (isLoading) return <Spin />;
-  if (error) return <Alert type="error" showIcon message={errorMessage(error)} />;
+  if (isLoading) return <Loading />;
+  if (!data) return <LoadFailed title="Practise could not be loaded" error={error} onRetry={refetch} retrying={isFetching} home />;
 
-  const practiceBuyers = [...data.practicePersonas, ...data.myPracticePersonas.filter((p) => !data.practicePersonas.some((x) => x.id === p.id))];
+  // 7A (29 Dec 2026): RETIRED, only "Other buyers" used it.
+  // const practiceBuyers = [...data.practicePersonas, ...data.myPracticePersonas.filter((p) => !data.practicePersonas.some((x) => x.id === p.id))];
   const practiceLeft = Math.max(0, data.usage.practice.limit - data.usage.practice.used);
   const practiceBlocked = !data.practiceOpen || practiceLeft === 0;
   const certFull = data.usage.certification.used >= data.usage.certification.limit;
+  const limitText = `You have used all ${data.usage.practice.limit} practice conversations for today. More open at midnight (IST).`;
   const rec = data.recommended;
-  const others = practiceBuyers.filter((p) => p.id !== rec?.persona.id);
+  // One violet button: the first drill not done yet; after the warm-ups, the recommended call
+  const drillFirst = drills.left > 0 && !!drills.data?.topics?.some((t) => !t.result);
+  // 7A (29 Dec 2026): RETIRED, only "Other buyers" used it.
+  // const others = practiceBuyers.filter((p) => p.id !== rec?.persona.id);
   // Every start goes through the brief: by role (buyer found or built), or a given buyer and mode
   const openBrief = ({ roleName, buyer = null, mode = 'practice' }) => {
     const index = data.roles.findIndex((r) => r.name === roleName);
@@ -321,25 +337,14 @@ export default function RoleplayHub() {
   };
   const practise = (p) => openBrief({ roleName: p.role, buyer: p });
 
-  if (!data.preview && !data.practiceOpen && data.courseComplete && data.salesComplete === false) {
-    return (
-      <StageLocked
-        stage={`${stageLabel(sales, 'practise')} · Practise`}
-        title="Practise opens when Learning is finished"
-        text={`You have finished ${sales.state?.doneCount ?? 0} of ${sales.state?.total ?? 5} Sales learning topics. Pass the rest of the topic quizzes and Practise opens by itself.`}
-        cta="Continue Sales learning"
-        to={salesPath(programId)}
-      />
-    );
-  }
   if (!data.practiceOpen && !data.preview) {
     return (
-      <StageLocked
-        stage={`${stageLabel(sales, 'practise')} · Practise`}
-        title="Practise opens when Learning is finished"
-        text={`You have finished ${data.totals.modulesComplete} of ${data.totals.modules} modules. Pass the rest of the module quizzes${sales.available ? ', then Sales learning,' : ''} and Practise opens by itself.`}
-        cta="Continue Product learning"
-        to={`/learn/programs/${programId}`}
+      <PractiseLocked
+        programId={programId}
+        sales={sales}
+        modulesDone={data.totals.modulesComplete}
+        modules={data.totals.modules}
+        courseComplete={data.courseComplete && data.salesComplete === false}
       />
     );
   }
@@ -351,28 +356,32 @@ export default function RoleplayHub() {
         title="Practise"
         accent="selling"
         subtitle={`Practise with AI buyers as you would with real customers: understand their needs, answer their questions, address their concerns and agree a clear next step. Each conversation allows up to ${data.turnCap} messages.`}
-        extra={(
-          <div className="mw-rp-difficulty">
-            <span>Buyer for practice</span>
-            <Segmented
-              value={difficulty}
-              onChange={pickDifficulty}
-              options={[
-                { value: 'easy', label: 'Easy' },
-                { value: 'realistic', label: 'Realistic' },
-                { value: 'tough', label: 'Tough' },
-              ]}
-            />
-            <small>{DIFFICULTY_HELP[difficulty]}</small>
-          </div>
-        )}
+        // 7A (29 Dec 2026): RETIRED, the difficulty picker; the admin's mood decides.
+        // extra={(
+        //   <div className="mw-rp-difficulty">
+        //     <span>Buyer for practice</span>
+        //     <Segmented
+        //       value={difficulty}
+        //       onChange={pickDifficulty}
+        //       options={[
+        //         { value: 'easy', label: 'Easy' },
+        //         { value: 'realistic', label: 'Realistic' },
+        //         { value: 'tough', label: 'Tough' },
+        //       ]}
+        //     />
+        //     <small>{DIFFICULTY_HELP[difficulty]}</small>
+        //   </div>
+        // )}
       />
       {data.practiceOpen && practiceLeft === 0 && (
-        <Alert type="warning" showIcon style={{ marginBottom: 16 }} message={`You have used all ${data.usage.practice.limit} practice conversations for today`} description="More open at midnight (IST)." />
+        <Band tone="warn"><p>{limitText}</p></Band>
       )}
       {data.preview && (
-        <Alert type="warning" showIcon style={{ marginBottom: 16 }} message="Admin preview: locks and approvals do not apply to you (draft buyers are shown), and your conversations never count towards a certificate." />
+        <Band tone="warn"><p>Admin preview: locks and approvals do not apply to you (draft buyers are shown), and your conversations never count towards a certificate.</p></Band>
       )}
+
+      {/* P9 (29 Dec 2026): the drills come first, as warm-ups before the calls */}
+      <BasicsBand programId={programId} />
 
       {data.roles?.length > 0 && (
         <section style={{ marginBottom: 24 }}>
@@ -381,8 +390,10 @@ export default function RoleplayHub() {
           <div className="mw-rp-roles">
             {data.roles.map((r, i) => {
               const busy = buildingRole === r.name;
+              // P12 (29 Dec 2026): the mood of the practice buyer this card opens
+              const mood = data.practicePersonas.find((p) => p.role === r.name)?.mood_label;
               return (
-                <button key={r.name} type="button" className="mw-rp-role" disabled={byRole.isPending || start.isPending} onClick={() => openBrief({ roleName: r.name })}>
+                <PressCard key={r.name} className="mw-rp-role" disabled={byRole.isPending || start.isPending} onClick={() => openBrief({ roleName: r.name })}>
                   <span className="mw-rp-role-art">
                     <RoleArt role={r.name} index={i} />
                     {busy && <span className="mw-rp-role-busy"><LoadingOutlined /></span>}
@@ -390,11 +401,12 @@ export default function RoleplayHub() {
                   <span className="mw-rp-role-body">
                     <span className="mw-rp-role-text">
                       <b>{r.name}</b>
+                      {mood && <small className="mw-rp-role-mood">{mood} buyer</small>}
                       <span>{busy ? 'Preparing your buyer. This can take up to a minute.' : r.summary || 'Practise a conversation with this role.'}</span>
                     </span>
                     <ArrowRightOutlined className="mw-rp-role-go" />
                   </span>
-                </button>
+                </PressCard>
               );
             })}
           </div>
@@ -412,10 +424,11 @@ export default function RoleplayHub() {
           : byRole.mutate(briefRole.role.name))}
         starting={byRole.isPending || start.isPending}
         disabled={briefRole?.mode === 'certification' ? !data.certificationOpen || certFull : practiceBlocked}
+        reason={data.practiceOpen ? limitText : 'Practise is not open yet. Finish Learning first.'}
       />
 
       <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
-        <Col xs={24} lg={14}><ReadinessCard readiness={data.readiness} /></Col>
+        <Col xs={24} lg={14}><ReadinessCard readiness={data.readiness} practiceComplete={data.practiceComplete} missing={data.certificationMissing || []} /></Col>
         <Col xs={24} lg={10}>
           {rec ? (
             <Card className="mw-rp-card mw-rp-recommended" style={{ height: '100%' }}>
@@ -425,23 +438,22 @@ export default function RoleplayHub() {
                 <div><div className="mw-rp-name">{rec.persona.name}</div><Typography.Text type="secondary">{rec.persona.title}{rec.persona.company ? ` · ${rec.persona.company.name}` : ''}</Typography.Text></div>
               </div>
               <Typography.Paragraph style={{ margin: '12px 0 20px' }}><b>Why:</b> {rec.reason}</Typography.Paragraph>
-              <Button type="primary" size="large" icon={<MessageOutlined />} loading={starting === rec.persona.id} disabled={practiceBlocked} onClick={() => practise(rec.persona)}>
+              <Button kind={drillFirst ? 'outline' : 'primary'} size="lg" icon="practise" loading={starting === rec.persona.id} disabled={practiceBlocked} onClick={() => practise(rec.persona)}>
                 Start practice conversation
               </Button>
-              <div style={{ marginTop: 8 }}>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  Scored on the six skills when you finish · {practiceLeft} of {data.usage.practice.limit} practice conversations left today
-                </Typography.Text>
-              </div>
+              <p className="mw-card-note">
+                Scored on the six skills when you finish · {practiceLeft} of {data.usage.practice.limit} practice conversations left today
+              </p>
             </Card>
           ) : (
             <Card className="mw-rp-card" style={{ height: '100%' }}>
-              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Pick a buyer role below to start your first practice conversation." />
+              <Empty title="No recommendation yet">Pick a buyer role above to start your first practice conversation.</Empty>
             </Card>
           )}
         </Col>
       </Row>
 
+      {/* 7A (29 Dec 2026): RETIRED, "Other buyers": learners pick a role above, and the recommended buyer changes after every call.
       {others.length > 0 && (
         <section style={{ marginBottom: 24 }}>
           <Typography.Title level={4}>Other buyers</Typography.Title>
@@ -465,6 +477,7 @@ export default function RoleplayHub() {
           </Row>
         </section>
       )}
+      */}
 
       <div className="mw-rp-certlink">
         <TrophyOutlined />
@@ -472,11 +485,11 @@ export default function RoleplayHub() {
           <b>Certification</b>
           <span>
             {data.certificationOpen
-              ? `When your readiness reaches ${data.readiness.passMark}%, take your certification conversation.`
-              : 'Certification opens when every module is complete.'}
+              ? 'Certification is open. Take your certification conversation when you are ready.'
+              : `Still needed to open it: ${(data.certificationMissing || []).map((m) => m.text).join(' · ')}.`}
           </span>
         </div>
-        <Button onClick={() => navigate(`/learn/programs/${programId}/readiness`)}>Go to Certification <ArrowRightOutlined /></Button>
+        <Button arrow onClick={() => navigate(`/learn/programs/${programId}/readiness`)}>Go to Certification</Button>
       </div>
 
       <Card
@@ -484,7 +497,7 @@ export default function RoleplayHub() {
         title={(
           <Space>
             <IconTile small icon={<MessageOutlined />} color="violet" />
-            <span>Your conversations <Typography.Text type="secondary" style={{ fontWeight: 400, fontSize: 13 }}>{data.sessions.filter((x) => x.score !== null).length} scored · newest first</Typography.Text></span>
+            <span>Your conversations <Typography.Text type="secondary" style={{ fontWeight: 400 }}>{data.sessions.filter((x) => x.score !== null).length} scored · newest first</Typography.Text></span>
           </Space>
         )}
       >
@@ -493,8 +506,9 @@ export default function RoleplayHub() {
           rowKey="id"
           dataSource={data.sessions}
           pagination={false}
+          scroll={{ x: 'max-content' }} // phones: the table scrolls, not the page
           locale={{ emptyText: 'No conversations yet' }}
-          onRow={(r) => ({ onClick: () => navigate(`/learn/roleplay/${r.id}`), style: { cursor: 'pointer' } })}
+          onRow={(r) => ({ onClick: openRow(navigate, `/learn/roleplay/${r.id}`), style: { cursor: 'pointer' } })}
           columns={[
             { title: 'When', dataIndex: 'started_at', render: (v) => <b>{whenLabel(v)}</b> },
             { title: 'Buyer', dataIndex: 'persona', render: (p) => <span>{p.name} <Typography.Text type="secondary">· {p.title}</Typography.Text></span> },
@@ -503,7 +517,7 @@ export default function RoleplayHub() {
               title: 'Score',
               align: 'right',
               render: (_, r) => (r.score !== null
-                ? <Typography.Text strong style={{ color: r.score >= data.readiness.passMark ? '#389e0d' : undefined }}>{Math.round(r.score)}%</Typography.Text>
+                ? <Typography.Text strong style={{ color: r.score >= data.readiness.passMark ? 'var(--mw-good)' : undefined }}>{Math.round(r.score)}%</Typography.Text>
                 : r.status === 'active' ? <Tag color="processing">in progress</Tag>
                   : r.scoring === 'pending' ? <Tag color="processing">scoring</Tag>
                     : r.scoring === 'failed' ? <Tag color="warning">open to retry</Tag>
@@ -513,10 +527,10 @@ export default function RoleplayHub() {
               title: 'Change',
               align: 'right',
               render: (_, r) => (r.score === null ? '' : r.first ? <Typography.Text type="secondary">First conversation</Typography.Text>
-                : r.change > 0 ? <Typography.Text style={{ color: '#389e0d' }}>+{r.change}</Typography.Text>
+                : r.change > 0 ? <Typography.Text style={{ color: 'var(--mw-good)' }}>+{r.change}</Typography.Text>
                   : r.change < 0 ? <Typography.Text type="danger">{r.change}</Typography.Text> : <Typography.Text type="secondary">0</Typography.Text>),
             },
-            { title: 'Scorecard', align: 'right', render: () => <a>Open <ArrowRightOutlined /></a> },
+            { title: 'Scorecard', align: 'right', render: (_, r) => <Link to={`/learn/roleplay/${r.id}`} aria-label={`Open the conversation with ${r.persona.name}, ${whenLabel(r.started_at)}`}>Open <ArrowRightOutlined /></Link> },
           ]}
         />
       </Card>

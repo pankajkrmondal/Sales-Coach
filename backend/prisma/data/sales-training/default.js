@@ -102,6 +102,8 @@ function topics(P, p) {
         ],
         model: `Many teams spend hours every week on work they do by hand. ${P} takes much of it off them, so your team saves time for the work that matters. How does your team handle this today?`,
       },
+      // Practise the basics: the drill's goal and first line (its chat starts from tryIt)
+      drill: { goal: 'Pitch in one or two sentences', lead: `Pitch ${P} to the customer in a short chat.` },
       quiz: [
         { q: 'What is a lead?', options: ['A person or company that may want to buy', 'A signed order', 'The head of the sales team'], answer: 0 },
         { q: 'What is a pitch?', options: ['The price list', 'A short reason why the product helps this customer', 'A list of every feature'], answer: 1 },
@@ -172,6 +174,7 @@ function topics(P, p) {
         ],
         model: `Thank you. This is Asha from ${P}. We help teams like yours save time on routine work, so they can focus on what matters. How does your team handle that work today?`,
       },
+      drill: { goal: 'Open the call in four steps', lead: 'Open the call with the customer in a short chat.' },
       quiz: [
         { q: 'Which step comes first?', options: ['Show', 'Contact', 'Agree'], answer: 1 },
         { q: 'What do you do in Discover?', options: ['Ask about their work, and listen', 'Show every screen', 'Send the price'], answer: 0 },
@@ -243,6 +246,7 @@ function topics(P, p) {
         ],
         model: 'I see, late billing is a real problem. How does the work from each city reach you today, and where does it get stuck?',
       },
+      drill: { goal: 'Ask before you pitch', lead: 'Find out more about the customer’s problem in a short chat.' },
       quiz: [
         { q: 'Which of these is an open question?', options: ['Do you use a tool for this?', 'How does your team handle this today?', 'Is your team in one office?'], answer: 1 },
         { q: 'When is a closed question useful?', options: ['To check a fact', 'To learn about a problem', 'Never'], answer: 0 },
@@ -315,6 +319,7 @@ function topics(P, p) {
         ],
         model: `I understand, cost matters. What are you comparing it with? Many teams find that ${P} saves them hours every week. Shall we work out what that would save you?`,
       },
+      drill: { goal: 'Answer the objection in four steps', lead: 'Answer the customer’s objection in a short chat.' },
       quiz: [
         { q: 'What does an objection often mean?', options: ['The customer needs to know something more', 'The call is over', 'The customer wants a discount'], answer: 0 },
         { q: '“Call me next quarter.” Which kind of objection is this?', options: ['Price', 'Trust', 'Time'], answer: 2 },
@@ -386,6 +391,7 @@ function topics(P, p) {
         ],
         model: 'Of course, take your time. To help you decide, shall we show it to your team in a 15-minute demo? Would Tuesday or Wednesday suit you?',
       },
+      drill: { goal: 'Agree a clear next step', lead: 'Agree a next step with the customer in a short chat.' },
       quiz: [
         { q: 'What does a good next step always have?', options: ['A discount', 'An action and a date', 'A long email'], answer: 1 },
         { q: 'Which is the best next step?', options: ['Let us stay in touch', 'Call me if you need anything', 'A 15-minute demo on Tuesday at 11'], answer: 2 },

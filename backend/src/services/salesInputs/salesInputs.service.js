@@ -25,6 +25,7 @@ import { salesInputSchema } from '../../ai/schemas/salesInput.js';
 import AppError from '../../utils/AppError.js';
 import { sha256 } from '../../utils/hash.js';
 import { mentionsDiscount } from '../../utils/contentGuards.js';
+import { maskPersonal } from '../../utils/personal.js';
 import { objectionHash } from '../objections/objectionLibrary.service.js';
 import { extractText } from '../products/documents.service.js';
 import { loadProductData } from '../products/productData.js';
@@ -45,9 +46,7 @@ const groupKey = (inputId) => `input:${inputId}`;
 
 /** Emails and phone numbers out before anything is stored or sent to the AI (names are the AI's job). */
 export function scrubPersonal(text) {
-  return String(text || '')
-    .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '[email removed]')
-    .replace(/(?:\+?\d[\d\s().-]{8,}\d)/g, '[phone removed]');
+  return maskPersonal(text);
 }
 
 /** Questions and answers as one text: "Q: … / A: …". */

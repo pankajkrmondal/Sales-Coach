@@ -9,7 +9,7 @@
 import prisma from '../../config/database.js';
 import AppError from '../../utils/AppError.js';
 import { mentionsDiscountAmount } from '../../utils/contentGuards.js';
-import { QUIZ_SIZE } from '../quiz/quiz.service.js';
+import { QUIZ_SIZE } from '../quiz/rules.js';
 
 /** Replaces the module's chunk mapping with the live chunks of its lessons' pages. */
 export async function mapModuleChunks(moduleId, db = prisma) {
@@ -113,7 +113,9 @@ export function planModuleApproval({ module, lessons, questions }) {
   const toVerify = questions.filter((q) => q.status === 'checked').map((q) => q.id);
   const usable = toVerify.length + questions.filter((q) => q.status === 'verified').length;
   if (usable < QUIZ_SIZE) {
-    problems.push(`The quiz needs at least ${QUIZ_SIZE} checked questions; this module has ${usable}.`);
+    const waiting = questions.filter((q) => q.status === 'unverified').length;
+    const more = waiting === 1 ? ' 1 more waits for a check against its lesson.' : ` ${waiting} more wait for a check against their lesson.`;
+    problems.push(`The quiz needs at least ${QUIZ_SIZE} checked questions; this module has ${usable}.${waiting ? more : ''}`);
   }
   return { problems, toVerify, lessonIds: lessons.map((l) => l.id) };
 }
@@ -126,7 +128,7 @@ export async function approveModule({ moduleId, userId }) {
   return prisma.$transaction(async (tx) => {
     const module = await tx.modules.findUniqueOrThrow({ where: { id: moduleId }, include: { lessons: { orderBy: { sort_order: 'asc' } } } });
     const questions = await tx.questions.findMany({
-      where: { module_id: moduleId, status: { in: ['checked', 'verified'] } },
+      where: { module_id: moduleId, status: { in: ['checked', 'verified', 'unverified'] } },
       select: { id: true, status: true },
     });
     const plan = planModuleApproval({ module, lessons: module.lessons, questions });
@@ -138,5 +140,5 @@ export async function approveModule({ moduleId, userId }) {
     const chunksPublished = await publishModuleChunks(moduleId, tx);
     await tx.modules.update({ where: { id: moduleId }, data: { status: 'published', published_by: userId, published_at: now } });
     return { lessons: plan.lessonIds.length, questionsApproved: plan.toVerify.length, chunksPublished };
-  });
+  }, { timeout: 60_000, maxWait: 10_000 }); // a large course against a remote database
 }

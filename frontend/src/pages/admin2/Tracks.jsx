@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import api from '../../services/api.js';
-import { Button, Card, CardHead, IconTile, PageHead, Pill, TBox } from '../../tq/ui.jsx';
+import { Card, CardHead, IconTile, PageHead, Pill, TBox } from '../../tq/ui.jsx';
 
 /**
  * Learning tracks: every product's tracks (Product knowledge and Sales), one row each.
@@ -38,7 +38,7 @@ export default function Tracks() {
         kicker="Manage"
         title="Learning tracks"
         lead="Every product has its tracks: Product knowledge from the website and documents, and Sales. Open one to see its modules."
-        extra={<Button kind="primary" after="plus" disabled title="New tracks come in a later release">New track</Button>}
+        // G-06 (28 Dec 2026): RETIRED until tracks can be added. extra={<Button kind="primary" after="plus" disabled title="New tracks come in a later release">New track</Button>}
       />
       <Card aria-labelledby="at-h">
         <CardHead id="at-h" icon="list" title="All tracks" sub={loading ? 'Loading…' : `${rows.length} track${rows.length === 1 ? '' : 's'} across ${withProgram.length} product${withProgram.length === 1 ? '' : 's'}`} />

@@ -1,9 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { App } from 'antd';
 import api from '../../../services/api.js';
-import Icon from '../../../tq/icons.jsx';
 import Markdown from '../../../components/Markdown.jsx';
-import { Band, Button, Card, Pill, TextLink } from '../../../tq/ui.jsx';
+import { Band, Button, Card, IconButton, Pill, TextLink } from '../../../tq/ui.jsx';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import { AddModule } from './TracksView.jsx';
 import ModuleEditor from './course/ModuleEditor.jsx';
@@ -11,7 +10,7 @@ import LessonEditor, { AddLesson } from './course/LessonEditor.jsx';
 import ModuleQuiz from './course/ModuleQuiz.jsx';
 import ObjectionList from './course/ObjectionList.jsx';
 import BuyerList from './course/BuyerList.jsx';
-import { apiMessage, LESSON_STATUS, MODULE_STATUS, TRACKS, trackOf } from './course/shared.js';
+import { apiMessage, LESSON_STATUS, MODULE_STATUS, readTime, TRACKS, trackOf } from './course/shared.js';
 import useEditing from './course/useEditing.js';
 
 /**
@@ -25,12 +24,8 @@ import useEditing from './course/useEditing.js';
 function MoveButtons({ label, upDisabled, downDisabled, onMove, disabled }) {
   return (
     <span className="tq-movebtns">
-      <button type="button" className="tq-iconbtn" aria-label={`Move ${label} up`} disabled={disabled || upDisabled} onClick={() => onMove('up')}>
-        <Icon name="up" size={16} />
-      </button>
-      <button type="button" className="tq-iconbtn" aria-label={`Move ${label} down`} disabled={disabled || downDisabled} onClick={() => onMove('down')}>
-        <Icon name="down" size={16} />
-      </button>
+      <IconButton icon="up" label={`Move ${label} up`} disabled={disabled || upDisabled} onClick={() => onMove('up')} />
+      <IconButton icon="down" label={`Move ${label} down`} disabled={disabled || downDisabled} onClick={() => onMove('down')} />
     </span>
   );
 }
@@ -159,7 +154,8 @@ function ReadLesson({ lesson, onClose }) {
   );
 }
 
-export default function CourseView({ product, course, refetch }) {
+/** openQuiz: the module whose quiz another screen links to (?quiz=, G-06). */
+export default function CourseView({ product, course, refetch, openQuiz }) {
   const { user } = useAuth();
   const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
@@ -184,7 +180,7 @@ export default function CourseView({ product, course, refetch }) {
   /** Every editor reports here. keepOpen: the editor stays open (a lesson draft, a lesson waiting for Approve). */
   const onSaved = async (_saved, text, { keepOpen } = {}) => {
     saved(keepOpen);
-    message.success(text);
+    message.success(text, readTime(text));
     await refresh();
   };
 
@@ -230,7 +226,7 @@ export default function CourseView({ product, course, refetch }) {
     onError: (err) => message.error(apiMessage(err, 'The plan was not approved.')),
   });
 
-  const ctx = { readOnly, isSuper, editing, open, close, onSaved, setDirty, move, remove, guard, stopEditing, course };
+  const ctx = { readOnly, isSuper, editing, open, close, onSaved, setDirty, move, remove, guard, stopEditing, course, openQuiz };
 
   if (!modules.length) {
     return (

@@ -122,6 +122,12 @@ export default defineConfig({
       testMatch: 'e2e/G-04-*.spec.js',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
+    // G-06: the Super Admin check and the closing plan of 28 Dec 2026 (both modules), stubbed API, no backend needed
+    {
+      name: 'g06-stubbed',
+      testMatch: 'e2e/G-06-*.spec.js',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
     // F-24: delete a draft product, stubbed API, no backend needed
     {
       name: 'f24-stubbed',
@@ -166,6 +172,24 @@ export default defineConfig({
     {
       name: 'g07-prototype',
       testMatch: 'e2e/G-07-*.spec.js',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    // Step 7: the learner's real screens, stubbed API, no backend needed
+    {
+      name: 'g07-stubbed',
+      testMatch: 'e2e/L-07-*.spec.js',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    // G-08: "Forgot password?" by email, stubbed API, no backend needed
+    {
+      name: 'g08-stubbed',
+      testMatch: 'e2e/G-08-*.spec.js',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    // G-09: the sample screens and the shared design parts, no backend needed
+    {
+      name: 'g09-stubbed',
+      testMatch: 'e2e/G-09-*.spec.js',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
     // app: authenticated tests with API (company_admin)

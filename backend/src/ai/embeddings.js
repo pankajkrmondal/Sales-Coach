@@ -4,6 +4,7 @@
  * whatever the version of Google's JS library (Road-Map doc 09, step 0.5).
  */
 import config from '../config/index.js';
+import logger from '../config/logger.js';
 import { ProviderError } from './errors.js';
 import { assertWithinBudget } from './budget.js';
 import { logUsage } from './usageLog.js';
@@ -22,6 +23,12 @@ export function toPgVector(vector) {
   return `[${vector.join(',')}]`;
 }
 
+/** The error for the caller; what the provider said goes to the log here. */
+function embeddingError(detail, { status, body = '' }) {
+  logger.error('Embedding failed', { status, error: detail, ...(body ? { answer: body } : {}) });
+  return new ProviderError(detail, { status, body });
+}
+
 /**
  * @param {string[]} texts
  * @param {'RETRIEVAL_DOCUMENT'|'RETRIEVAL_QUERY'} [taskType]
@@ -30,7 +37,7 @@ export function toPgVector(vector) {
  */
 export async function embedTexts(texts, taskType = 'RETRIEVAL_DOCUMENT', who = {}) {
   const { apiKey, embeddingModel, embeddingDims } = config.ai.gemini;
-  if (!apiKey) throw new ProviderError('SC_GEMINI_API_KEY is not set', { status: 401 });
+  if (!apiKey) throw embeddingError('SC_GEMINI_API_KEY is not set', { status: 401 });
   if (!texts.length) return [];
 
   await assertWithinBudget('embedding');
@@ -55,17 +62,17 @@ export async function embedTexts(texts, taskType = 'RETRIEVAL_DOCUMENT', who = {
         signal: AbortSignal.timeout(60_000),
       });
     } catch (err) {
-      throw new ProviderError(`Gemini embedding request failed: ${err.message}`, { status: 0 });
+      throw embeddingError(`Gemini embedding request failed: ${err.message}`, { status: 0 });
     }
     if (!res.ok) {
       const body = await res.text().catch(() => '');
-      throw new ProviderError(`Gemini embedding returned ${res.status}`, { status: res.status, body: body.slice(0, 500) });
+      throw embeddingError(`Gemini embedding returned ${res.status}`, { status: res.status, body: body.slice(0, 500) });
     }
     const data = await res.json();
     for (const item of data.embeddings || []) {
       const values = item.values || [];
       if (values.length !== embeddingDims) {
-        throw new ProviderError(`Embedding has ${values.length} dimensions, expected ${embeddingDims}`, { status: 500 });
+        throw embeddingError(`Embedding has ${values.length} dimensions, expected ${embeddingDims}`, { status: 500 });
       }
       vectors.push(l2Normalize(values));
     }

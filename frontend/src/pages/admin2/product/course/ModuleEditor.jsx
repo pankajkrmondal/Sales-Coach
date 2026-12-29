@@ -36,6 +36,29 @@ export default function ModuleEditor({ module, onSaved, onCancel, onDirty }) {
     onError: (err) => setServerError(apiMessage(err, 'The module was not saved.')),
   });
 
+  // 6B: the AI compares the saved plan with the written lessons and fills in better texts. Nothing is saved.
+  const [note, setNote] = useState('');
+  const [proposal, setProposal] = useState(null); // { values, changes }
+  const review = useMutation({
+    mutationFn: async () => (await api.post(`/admin/modules/${module.id}/outline/review`, { note: note.trim() }, { timeout: 180_000 })).data.proposal,
+    onMutate: () => setServerError(''),
+    onSuccess: (p) => {
+      const values = {
+        title: v.title,
+        summary: p.summary || '',
+        objectives: (p.objectives || []).join('\n'),
+        concepts: (p.concepts || []).map((c) => ({ id: c.id, name: c.name, description: c.description || '' })),
+      };
+      setErrors({});
+      setV(values);
+      setProposal({ values, changes: p.changes || [] });
+    },
+    onError: (err) => setServerError(apiMessage(err, 'The AI could not check this plan.')),
+  });
+  const written = (module.lessons || []).some((l) => l.content_md?.trim());
+  const typed = dirty && !same(v, proposal?.values); // the AI's texts would replace what you typed
+  const busy = save.isPending || review.isPending;
+
   const submit = (e) => {
     e.preventDefault();
     const objectives = toLines(v.objectives);
@@ -63,6 +86,38 @@ export default function ModuleEditor({ module, onSaved, onCancel, onDirty }) {
         <Band tone="warn" icon="warn">
           This module is live. A change here shows to learners as soon as you save. A concept that has quiz questions cannot be removed.
         </Band>
+      )}
+      {written && (
+        <fieldset className="tq-group" disabled={busy}>
+          <legend>Check this plan with AI</legend>
+          <p className="tq-help">The AI reads the lessons and fills in a better summary, objectives and concepts below. Nothing is saved until you save the module.</p>
+          <Field label="What to look at" htmlFor={id('note')} optional help="For example: add a concept on pricing.">
+            <input id={id('note')} className="tq-input" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()} maxLength={2000} />
+          </Field>
+          <div>
+            <Button size="sm" onClick={() => review.mutate()} loading={review.isPending} disabled={busy || typed}>
+              Check with AI
+            </Button>
+          </div>
+          {typed && <p className="tq-help">Save or cancel your own changes first. The AI would replace them.</p>}
+          {review.isPending && (
+            <p className="tq-small" role="status">
+              The AI is reading the lessons. This can take a minute.
+            </p>
+          )}
+          {proposal && !review.isPending && (
+            <div role="status">
+              <p className="tq-small">{proposal.changes.length ? 'The AI filled in its texts below. Read them, then save. What it changed:' : 'The AI found nothing to change.'}</p>
+              {proposal.changes.length > 0 && (
+                <ul className="tq-small">
+                  {proposal.changes.map((c) => (
+                    <li key={c}>{c}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </fieldset>
       )}
       <Field label="Module title" htmlFor={id('title')} error={errors.title}>
         <input id={id('title')} className="tq-input" value={v.title} onChange={(e) => set({ title: e.target.value })} aria-invalid={!!errors.title} maxLength={200} />
@@ -106,10 +161,10 @@ export default function ModuleEditor({ module, onSaved, onCancel, onDirty }) {
         </p>
       )}
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-        <Button type="submit" kind="primary" disabled={save.isPending || !dirty}>
+        <Button type="submit" kind="primary" disabled={busy || !dirty}>
           {save.isPending ? 'Saving…' : 'Save module'}
         </Button>
-        <Button onClick={onCancel} disabled={save.isPending}>
+        <Button onClick={onCancel} disabled={busy}>
           Cancel
         </Button>
       </div>

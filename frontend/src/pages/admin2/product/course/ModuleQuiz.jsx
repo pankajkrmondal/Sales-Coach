@@ -1,17 +1,18 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { App } from 'antd';
 import api from '../../../../services/api.js';
 import { Band, Button, Pill, TextLink } from '../../../../tq/ui.jsx';
 import QuestionEditor, { AddQuestion } from './QuestionEditor.jsx';
-import { apiMessage, canApproveQuestions, QUESTION_ORDER, QUESTION_STATUS } from './shared.js';
+import Recheck from './Recheck.jsx';
+import { apiMessage, canApproveQuestions, plural, QUESTION_ORDER, QUESTION_STATUS, QUIZ_SIZE, quizClosed } from './shared.js';
 
 /**
  * F-19 step 3b: the quiz of one module in the Course view. The questions load only when it is opened.
  * Same query key as Review (['questions', moduleId]), so both stay in step.
+ * G-06: the counts show without opening it, with a warning while learners cannot take the quiz; a link from another
+ * screen (?view=course&quiz=<module id>) opens it.
  */
-
-const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 function summary(counts) {
   const total = QUESTION_ORDER.reduce((s, k) => s + (counts[k] || 0), 0);
@@ -27,7 +28,15 @@ export default function ModuleQuiz({ module, course, ctx }) {
   const { readOnly, editing, open, close, onSaved, setDirty, guard, stopEditing } = ctx;
   const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
-  const [shown, setShown] = useState(false);
+  const linked = ctx.openQuiz === module.id;
+  const [shown, setShown] = useState(linked);
+  const box = useRef(null);
+  useEffect(() => {
+    if (!linked) return;
+    setShown(true);
+    box.current?.scrollIntoView({ block: 'start' });
+    box.current?.focus({ preventScroll: true });
+  }, [linked]);
   const [showRetired, setShowRetired] = useState(false);
   const live = module.status === 'published';
   const canApprove = canApproveQuestions(module, course);
@@ -43,7 +52,11 @@ export default function ModuleQuiz({ module, course, ctx }) {
     queryFn: async () => (await api.get(`/admin/modules/${module.id}/questions`)).data,
     enabled: shown,
   });
-  const refresh = () => queryClient.invalidateQueries({ queryKey: key });
+  const refresh = () => {
+    // The screens that say how many questions wait read the course again when they open
+    queryClient.invalidateQueries({ queryKey: ['course'], refetchType: 'none' });
+    return queryClient.invalidateQueries({ queryKey: key });
+  };
   const fail = (fallback) => (err) => message.error(apiMessage(err, fallback));
 
   const setStatus = useMutation({
@@ -62,15 +75,7 @@ export default function ModuleQuiz({ module, course, ctx }) {
     },
     onError: fail('The questions were not approved.'),
   });
-  const recheck = useMutation({
-    mutationFn: async (lessonId) => (await api.post(`/admin/lessons/${lessonId}/questions/recheck`)).data,
-    onSuccess: (data) => {
-      message.success(`${data.checked} ready to approve, ${data.flagged} need${data.flagged === 1 ? 's' : ''} a look.`);
-      return refresh();
-    },
-    onError: fail('The questions were not re-checked.'),
-  });
-  const busy = setStatus.isPending || approveAll.isPending || recheck.isPending;
+  const busy = setStatus.isPending || approveAll.isPending;
 
   const editingHere = (editing?.type === 'question' && editing.module === module.id) || (editing?.type === 'addQuestion' && editing.id === module.id);
   const hide = () =>
@@ -80,16 +85,9 @@ export default function ModuleQuiz({ module, course, ctx }) {
     });
 
   const questions = q.data?.questions || [];
-  const counts = q.data?.counts || {};
+  const counts = q.data?.counts || module.question_counts || {};
   const active = questions.filter((x) => x.status !== 'retired');
   const retired = questions.filter((x) => x.status === 'retired');
-
-  // After a live lesson's new text was approved, its questions wait for a check against it
-  const waitingByLesson = live
-    ? lessons
-        .map((l) => ({ lesson: l, n: active.filter((x) => x.lesson_id === l.id && x.status === 'unverified').length }))
-        .filter((w) => w.n > 0 && w.lesson.status === 'approved')
-    : [];
 
   const confirmRetire = (question) =>
     guard(() =>
@@ -110,14 +108,6 @@ export default function ModuleQuiz({ module, course, ctx }) {
       cancelText: 'Not yet',
       onOk: () => approveAll.mutateAsync().catch(() => {}),
     });
-  const confirmRecheck = (lesson, n) =>
-    modal.confirm({
-      title: `Re-check ${plural(n, 'question')} of "${lesson.title}"?`,
-      content: 'The AI checks each one against the lesson’s new text. This uses a little AI credit (about $0.001).',
-      okText: 'Re-check',
-      cancelText: 'Not now',
-      onOk: () => recheck.mutateAsync(lesson.id).catch(() => {}),
-    });
 
   const row = (question, { retiredRow } = {}) => {
     const [tone, label] = QUESTION_STATUS[question.status] || ['mist', question.status];
@@ -126,12 +116,13 @@ export default function ModuleQuiz({ module, course, ctx }) {
     const detail = [conceptName(question.concept_id), from && `Lesson: ${from}`, question.difficulty].filter(Boolean).join(' · ');
     return (
       <li key={question.id} className="tq-li p12 soft" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-          <div className="tq-li-text" style={{ flex: 1 }}>
+        <div className="tq-qrow">
+          <div className="tq-li-text">
             <span className="tq-li-title">{question.stem}</span>
             <span className="tq-li-detail">{detail}</span>
             {question.status === 'flagged' && question.check_notes && <span className="tq-li-detail" style={{ color: 'var(--tq-bad)' }}>{question.check_notes}</span>}
           </div>
+          <span className="tq-qrow-side">
           <Pill tone={tone} sm>
             {label}
           </Pill>
@@ -150,6 +141,7 @@ export default function ModuleQuiz({ module, course, ctx }) {
               </TextLink>
             </span>
           )}
+          </span>
         </div>
         {editingThis && (
           <QuestionEditor question={question} module={module} lessonTitle={from} canApprove={canApprove} onSaved={onSaved} onCancel={close} onDirty={setDirty} />
@@ -159,19 +151,26 @@ export default function ModuleQuiz({ module, course, ctx }) {
   };
 
   return (
-    <section className="tq-box" aria-labelledby={titleId} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+    <section ref={box} tabIndex={-1} className="tq-box" aria-labelledby={titleId} style={{ display: 'flex', flexDirection: 'column', gap: 12, scrollMarginTop: 16, outline: 'none' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <h4 id={titleId} className="tq-h3">
             Quiz
           </h4>
-          {shown && q.data && <p className="tq-small">{summary(counts)}</p>}
+          {Object.keys(counts).length > 0 && <p className="tq-small">{summary(counts)}</p>}
         </div>
         <Button size="sm" onClick={() => (shown ? hide() : setShown(true))} aria-expanded={shown} aria-label={`${shown ? 'Hide' : 'Show'} the quiz of ${module.title}`}>
           {shown ? 'Hide the quiz' : 'Show the quiz'}
         </Button>
       </div>
 
+      {quizClosed(module, counts) && (
+        <Band tone="warn" icon="warn">
+          <p>
+            Learners cannot take this quiz now. It needs {QUIZ_SIZE} approved questions and has {counts.verified || 0}.
+          </p>
+        </Band>
+      )}
       {shown && q.isLoading && <p className="tq-small" role="status">Loading the quiz…</p>}
       {shown && q.isError && (
         <p className="tq-error" role="alert">
@@ -197,19 +196,7 @@ export default function ModuleQuiz({ module, course, ctx }) {
           )}
           {!canApprove && counts.checked > 0 && <p className="tq-small">Questions can be approved once the module is live.</p>}
 
-          {!readOnly &&
-            waitingByLesson.map(({ lesson, n }) => (
-              <Band key={lesson.id} tone="warn" icon="warn">
-                <span>
-                  {plural(n, 'question')} of "{lesson.title}" {n === 1 ? 'waits' : 'wait'} for a check, because the lesson’s text changed. They are out of the quiz until then.
-                </span>
-                <div>
-                  <Button size="sm" onClick={() => confirmRecheck(lesson, n)} disabled={busy}>
-                    {recheck.isPending && recheck.variables === lesson.id ? 'Re-checking…' : 'Re-check against the lesson'}
-                  </Button>
-                </div>
-              </Band>
-            ))}
+          {!readOnly && canApprove && <Recheck module={module} questions={active} onChecked={refresh} disabled={busy} />}
 
           {editing?.type === 'addQuestion' && editing.id === module.id && <AddQuestion module={module} onSaved={onSaved} onCancel={close} onDirty={setDirty} />}
 

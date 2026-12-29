@@ -176,7 +176,8 @@ test.describe('F-21 step 2: customers in Review', () => {
     await expect(row('SMBs')).toContainText('The AI has not written this profile yet');
     // Only the written drafts can be approved; the unwritten one has no profile to show
     await expect(page.getByRole('button', { name: /^Approve customer / })).toHaveCount(2);
-    await expect(row('SMBs').getByRole('button')).toHaveCount(0);
+    // G-06 (29 Dec 2026): package 6F, it can be written by hand or by the AI
+    await expect(row('SMBs').getByRole('button')).toHaveText(['Edit', 'Write with AI']);
 
     await page.getByRole('button', { name: 'Show the profile of Operations lead' }).click();
     await expect(row('Operations lead')).toContainText('Hours lost to admin');
@@ -197,6 +198,7 @@ test.describe('F-21 step 2: customers in Review', () => {
     await part2(page).click();
     await expect(page.getByText('Approves 1 objection and 2 customers.')).toBeVisible();
     await page.getByRole('button', { name: 'Approve customers and objections' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Approve', exact: true }).click();
     await expect(page.getByText('Customers and objections approved.')).toBeVisible();
     expect(calls.map((c) => c.key)).toEqual([REVIEW_OBJ, approveSeg('s4'), approveSeg('s1')]);
     expect(calls[0].body).toEqual({ ids: ['o1'], decision: 'approved' });
@@ -218,6 +220,7 @@ test.describe('F-21 step 2: customers in Review', () => {
     await part2(page).click();
     await expect(page.getByText('Approves 1 customer.')).toBeVisible();
     await page.getByRole('button', { name: 'Approve the customers' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Approve', exact: true }).click();
     await expect(page.getByText('This segment has no generated profile yet.')).toBeVisible();
     await expect(page.getByRole('list', { name: 'Customers' })).toContainText('Needs your review');
     expect(calls.map((c) => c.key)).toEqual([approveSeg('s1')]);
@@ -242,6 +245,7 @@ test.describe('F-21 step 2: customers in Review', () => {
     await expect(page.getByRole('heading', { name: /^Objections \(/ })).toHaveCount(0);
     await expect(page.getByText('Approves 1 objection.')).toBeVisible();
     await page.getByRole('button', { name: 'Approve customers and objections' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Approve', exact: true }).click();
     await expect(page.getByText('Customers and objections approved.')).toBeVisible();
     expect(calls).toEqual([{ key: REVIEW_OBJ, body: { ids: ['o1'], decision: 'approved' } }]);
     expect(consoleErrors).toEqual([]);
@@ -325,17 +329,18 @@ test.describe('F-21 step 3: Add a buyer (Beta until G-04)', () => {
     await form.getByLabel('Industry').selectOption('Retail');
     await form.getByLabel('Employees').fill('45');
     // G-04 (19 Dec 2026): RETIRED, "Note to the AI" is now "Short prompt": await form.getByLabel('Note to the AI').fill('Sceptical about privacy.');
-    await form.getByLabel('Short prompt').fill('Sceptical about privacy.');
+    // 23 Dec 2026: "Short prompt" is now "How the buyer feels and acts", and the mood is sent as a sentiment too
+    await form.getByLabel('How the buyer feels and acts').fill('Sceptical about privacy.');
     await form.getByRole('button', { name: 'Build the buyer' }).click();
     await expect(page.getByText('Nina Shah is built as a draft. It used $0.12 of AI credit. Check the buyer, then approve them.')).toBeVisible();
     await expect(form).toHaveCount(0);
     const editor = page.getByRole('form', { name: 'Edit AI buyer Nina Shah' });
     await expect(editor).toBeVisible();
     await editor.getByRole('button', { name: 'Approve buyer' }).click();
-    await expect(page.getByText('Buyer approved. Learners can meet them.')).toBeVisible();
+    await expect(page.getByText('Buyer approved. Learners can meet them when the course is live.')).toBeVisible();
     expect(calls).toEqual([
       // G-04 (19 Dec 2026): RETIRED, { key: BUILD, body: { role: 'Operations lead', industry: 'Retail', employees: 45, is_certification: false, note: 'Sceptical about privacy.' } },
-      { key: BUILD, body: { role: 'Operations lead', industry: 'Retail', employees: 45, is_certification: false, mood: 'realistic', prompt: 'Sceptical about privacy.' } },
+      { key: BUILD, body: { role: 'Operations lead', industry: 'Retail', employees: 45, is_certification: false, sentiment: 'busy', mood: 'realistic', prompt: 'Sceptical about privacy.' } },
       { key: 'POST /admin/personas/b9/status', body: { status: 'approved' } },
     ]);
     expect(consoleErrors).toEqual([]);
@@ -352,13 +357,13 @@ test.describe('F-21 step 3: Add a buyer (Beta until G-04)', () => {
     await form.getByLabel('Role').selectOption('Finance head');
     await form.getByRole('switch').click();
     // G-04 (19 Dec 2026): RETIRED, await form.getByLabel('Note to the AI').fill('Asks about payback.');
-    await form.getByLabel('Short prompt').fill('Asks about payback.');
+    await form.getByLabel('How the buyer feels and acts').fill('Asks about payback.');
     await form.getByRole('button', { name: 'Build the buyer' }).click();
     await expect(form.getByRole('alert')).toHaveText('The objection library needs at least 3 approved items first.');
     await expect(form.getByLabel('Role')).toHaveValue('Finance head');
     await expect(form.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
     // G-04 (19 Dec 2026): RETIRED, await expect(form.getByLabel('Note to the AI')).toHaveValue('Asks about payback.');
-    await expect(form.getByLabel('Short prompt')).toHaveValue('Asks about payback.');
+    await expect(form.getByLabel('How the buyer feels and acts')).toHaveValue('Asks about payback.');
     // G-04 (19 Dec 2026): RETIRED, expect(calls).toEqual([{ key: BUILD, body: { role: 'Finance head', is_certification: true, note: 'Asks about payback.' } }]);
     // A certification buyer is sent no mood (certification calls are always Realistic)
     expect(calls).toEqual([{ key: BUILD, body: { role: 'Finance head', is_certification: true, prompt: 'Asks about payback.' } }]);
@@ -380,13 +385,21 @@ test.describe('F-21 step 3: Add a buyer (Beta until G-04)', () => {
     await expect(page.getByRole('button', { name: 'Add a buyer' })).toBeVisible();
   });
 
-  test('no approved role yet: the form says where to approve one', async ({ page }) => {
-    await stubAdmin(page, buyersApi({ options: { role: [], industry: ['Retail'] } }));
+  // 23 Dec 2026: a role can be typed. RETIRED: with no approved role the form had no "Build the buyer"
+  test('no approved role yet: the form says so, and a role can be typed', async ({ page }) => {
+    const { calls } = await stubAdmin(page, buyersApi({ options: { role: [], industry: ['Retail'] } }));
     await showBuyers(page);
     await page.getByRole('button', { name: 'Add a buyer' }).click();
     const form = page.getByRole('form', { name: 'Add a buyer' });
-    await expect(form).toContainText('No role is approved yet. Approve a customer of the kind Role in Review');
-    await expect(form.getByRole('button', { name: 'Build the buyer' })).toHaveCount(0);
+    await expect(form).toContainText('No role is approved yet: choose Type your own role, or approve a customer of the kind Role in Review');
+    await form.getByLabel('Role', { exact: true }).selectOption({ label: 'Type your own role…' });
+    await form.getByRole('button', { name: 'Build the buyer' }).click();
+    await expect(form.getByText('Type a role, for example Head of Operations.')).toBeVisible();
+    expect(calls).toEqual([]);
+    await form.getByLabel('Your own role').fill(' Head of Operations ');
+    await form.getByRole('button', { name: 'Build the buyer' }).click();
+    await expect(page.getByText('Nina Shah is built as a draft.', { exact: false })).toBeVisible();
+    expect(calls[0].body.role).toBe('Head of Operations');
   });
 
   test('read only: no Add a buyer', async ({ page }) => {
@@ -436,6 +449,7 @@ test.describe('F-21 step 4: Practise and certificate switches on Go live', () =>
   test('before go live: the switches show the saved values, the preview follows, and they go with the go-live request', async ({ page, consoleErrors }) => {
     const { calls } = await stubAdmin(page, goLiveApi());
     await open(page, 'golive');
+    await page.getByRole('button', { name: 'Change the rules' }).click(); // 6H: the form opens on demand
     const preview = page.getByRole('region', { name: 'What learners and Company Admins see' });
     await expect(afterLearning(page)).toHaveAttribute('aria-checked', 'true');
     await expect(confirmed(page)).toHaveAttribute('aria-checked', 'false');
@@ -452,21 +466,23 @@ test.describe('F-21 step 4: Practise and certificate switches on Go live', () =>
     expect(calls).toHaveLength(1);
     expect(calls[0].key).toBe(`POST /admin/products/${PID}/go-live`);
     expect(calls[0].body.settings).toMatchObject({ practice_requires_course: false, scoring_confirmed: true, overall_pass_mark: 80 });
-    expect(calls[0].body.settings).not.toHaveProperty('pass_mark');
+    expect(calls[0].body.settings.pass_mark).toBe(80);
     expect(consoleErrors).toEqual([]);
   });
 
   test('live: Save rules sends the switches with the other rules', async ({ page }) => {
     const { calls } = await stubAdmin(page, goLiveApi({ live: true, settings: { ...RULES, scoring_confirmed: true } }));
     await open(page, 'golive');
+    await page.getByRole('button', { name: 'Change the rules' }).click();
     await expect(confirmed(page)).toHaveAttribute('aria-checked', 'true');
     await confirmed(page).click();
     await page.getByRole('button', { name: 'Save rules' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Change the rules' }).click(); // G-06 (28 Dec 2026): a live course asks first
     await expect(page.getByText('Rules saved.', { exact: false })).toBeVisible();
     expect(calls).toEqual([
       {
         key: `PATCH ${RULES_URL}`,
-        body: { overall_pass_mark: 80, strict_order: true, certificate_title: 'Certified Demo Sales Professional', min_practice_calls: null, cert_required_personas: 1, practice_requires_course: true, scoring_confirmed: false },
+        body: { pass_mark: 80, overall_pass_mark: 80, strict_order: true, certificate_title: 'Certified Demo Sales Professional', min_practice_calls: null, cert_required_personas: 1, practice_requires_course: true, scoring_confirmed: false },
       },
     ]);
   });

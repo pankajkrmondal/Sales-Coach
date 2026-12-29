@@ -13,6 +13,7 @@ import * as goLiveSvc from '../services/products/goLive.service.js';
 import * as productDelete from '../services/products/deleteProduct.service.js';
 import * as docs from '../services/products/documents.service.js';
 import { accessibleProductIds } from '../services/users/access.service.js';
+import { capture } from '../services/activity-log/activity-log.service.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: docs.MAX_UPLOAD_BYTES, files: 1 } });
 
@@ -30,10 +31,17 @@ export const listProducts = catchAsync(async (req, res) => {
   res.json({ success: true, products: await admin.listProducts(req.user, await accessibleProductIds(req.user)) });
 });
 
+/** G-06: one product, in the shape of an item of GET /admin/products (the product page). */
+export const getProduct = catchAsync(async (req, res) => {
+  const [product] = await admin.listProducts(req.user, await accessibleProductIds(req.user), { id: req.params.productId });
+  if (!product) throw new AppError('Product not found.', 404);
+  res.json({ success: true, product });
+});
+
 /** Super admin: the companies the product is assigned to (the owner always stays). */
 export const setCompanies = catchAsync(async (req, res) => {
-  const companies = await admin.setProductCompanies(req.user, req.params.productId, req.body.organizationIds);
-  res.json({ success: true, companies });
+  const { organizationIds, enrolOrganizationIds } = req.body;
+  res.json({ success: true, ...(await admin.setProductCompanies(req.user, req.params.productId, organizationIds, enrolOrganizationIds)) });
 });
 
 /** Pasted text or JSON as a knowledge source; indexed on the ingest queue like an upload. */
@@ -41,6 +49,7 @@ export const addTextSource = catchAsync(async (req, res) => {
   const product = await prisma.products.findUniqueOrThrow({ where: { id: req.params.productId } });
   const { title, format, content, deferIndex } = req.body;
   const document = await docs.saveTextSource({ product, title, format, content });
+  await capture(product.organization_id, req.user.id, 'CREATE', 'DOCUMENT', document.id, document.title, null, { event: 'text added', product: product.name });
   // deferIndex: the "Read website and documents" step follows and indexes every source
   // (the add-product form), so indexing it here too would only race with it
   const jobId = deferIndex ? null : await enqueue(QUEUES.INGEST, 'index-document', { sourceId: document.id }, { attempts: 2 });
@@ -72,7 +81,7 @@ export const updateProduct = catchAsync(async (req, res) => {
 });
 
 export const saveSettings = catchAsync(async (req, res) => {
-  await admin.saveSettings(req.params.productId, req.body);
+  await admin.saveSettings(req.params.productId, req.body, req.user);
   res.json({ success: true, ...(await admin.productSetup(req.params.productId)) });
 });
 
@@ -95,6 +104,10 @@ export const uploadDocument = catchAsync(async (req, res) => {
     title: typeof req.body?.title === 'string' ? req.body.title.slice(0, 200) : null,
     replaceId: req.body?.replaceId || null,
   });
+  const replaced = Boolean(req.body?.replaceId);
+  if (!unchanged) {
+    await capture(product.organization_id, req.user.id, replaced ? 'UPDATE' : 'CREATE', 'DOCUMENT', document.id, document.title, null, { event: replaced ? 'document replaced' : 'document uploaded', product: product.name });
+  }
   let jobId = null;
   // deferIndex=1: the add-product form runs "Read website and documents" next, which indexes it
   // A replaced document goes to review as a proposed change; chunks and lessons change only on approval (F-16)
@@ -104,7 +117,11 @@ export const uploadDocument = catchAsync(async (req, res) => {
 });
 
 export const removeDocument = catchAsync(async (req, res) => {
-  res.json({ success: true, ...(await docs.removeDocument(req.params.sourceId)) });
+  const out = await docs.removeDocument(req.params.sourceId);
+  const source = await prisma.kb_sources.findUnique({ where: { id: out.removed }, select: { title: true, product_id: true } });
+  const product = await prisma.products.findUnique({ where: { id: source.product_id }, select: { name: true, organization_id: true } });
+  await capture(product.organization_id, req.user.id, 'DELETE', 'DOCUMENT', out.removed, source.title, { product: product.name }, null);
+  res.json({ success: true, ...out });
 });
 
 /** F-15: certification rules. Super Admin, or a Company Admin of an assigned company (read only). */

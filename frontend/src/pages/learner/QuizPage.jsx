@@ -1,13 +1,21 @@
 import { useState } from 'react';
-import { App, Button, Card, Empty, Progress, Radio, Result, Space, Spin, Tag, Typography } from 'antd';
-import { ArrowRightOutlined, CheckOutlined, CloseOutlined } from '@ant-design/icons';
+import { App, Card, Progress, Radio, Space, Tag } from 'antd';
+import { CheckOutlined, CloseOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import dayjs from 'dayjs';
 import api, { errorMessage } from '../../services/api.js';
+import LoadFailed from '../../components/LoadFailed.jsx';
+import { Button, Loading } from '../../components/scoped.jsx';
+import usePageTitle from '../../tq/usePageTitle.js';
 import { useRememberProgram } from '../../context/ProgramContext.jsx';
 import { coursePath } from './courseNav.js';
 import CourseTree from './CourseTree.jsx';
+
+const useCourse = (programId) => useQuery({
+  queryKey: ['learn-program', programId],
+  queryFn: () => api.get(`/learn/programs/${programId}`).then((r) => r.data),
+});
 
 function Crumb({ data }) {
   return (
@@ -63,8 +71,9 @@ function Overview({ data, onStart, starting }) {
         <span className="mw-learn-foot-note">Unanswered questions count as wrong.</span>
         <Space>
           {!data.canStart && data.relearn[0] && <Button onClick={() => navigate(`/learn/lessons/${data.relearn[0].id}`)}>Read the lessons</Button>}
-          <Button type="primary" size="large" disabled={!data.canStart} loading={starting} onClick={onStart}>
-            {data.attempts.length ? 'Start a new try' : 'Start the quiz'} <ArrowRightOutlined />
+          {!data.canStart && !data.relearn[0] && <Button onClick={() => navigate(coursePath(data.program.id))}>Back to the course</Button>}
+          <Button arrow kind="primary" size="lg" disabled={!data.canStart} loading={starting} onClick={onStart}>
+            {data.attempts.length ? 'Start a new try' : 'Start the quiz'}
           </Button>
         </Space>
       </div>
@@ -86,7 +95,7 @@ function Attempt({ data, attempt, onSubmit, submitting }) {
       <Crumb data={data} />
       <div className="mw-learn-meta"><span>Module {data.module.sort_order} quiz · question {step + 1} of {total}</span></div>
       <Progress percent={Math.round((step / total) * 100)} showInfo={false} strokeColor="var(--mw-primary)" />
-      <h2 className="mw-quiz-q">{q.stem}</h2>
+      <h1 className="mw-quiz-q">{q.stem}</h1>
       <Radio.Group value={chosen} onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))} style={{ width: '100%' }}>
         <div className="mw-quiz-options">
           {q.options.map((o, k) => (
@@ -99,17 +108,17 @@ function Attempt({ data, attempt, onSubmit, submitting }) {
         <Space>
           {step > 0 && <Button onClick={() => setStep(step - 1)}>Back</Button>}
           {last ? (
-            <Button
-              type="primary"
-              size="large"
+            <Button arrow
+              kind="primary"
+              size="lg"
               disabled={!picked}
               loading={submitting}
               onClick={() => onSubmit(Object.fromEntries(attempt.questions.map((x) => [x.id, answers[x.id] ?? null])))}
             >
-              Finish and see my score <ArrowRightOutlined />
+              Finish and see my score
             </Button>
           ) : (
-            <Button type="primary" size="large" disabled={!picked} onClick={() => setStep(step + 1)}>Next question <ArrowRightOutlined /></Button>
+            <Button arrow kind="primary" size="lg" disabled={!picked} onClick={() => setStep(step + 1)}>Next question</Button>
           )}
         </Space>
       </div>
@@ -120,6 +129,9 @@ function Attempt({ data, attempt, onSubmit, submitting }) {
 /** The result: passed or not yet, what to read again, and every answer reviewed. */
 function ResultView({ data, result, onBack }) {
   const navigate = useNavigate();
+  const { data: view } = useCourse(data.program.id);
+  // The last module opens no other one
+  const allDone = view?.modules.every((m) => m.id === data.module.id || m.complete);
   const n = data.module.sort_order;
   return (
     <>
@@ -131,7 +143,7 @@ function ResultView({ data, result, onBack }) {
         <span>{result.correct} of {result.total} right · pass mark {result.passMark}%</span>
       </div>
       <p className="mw-learn-lead">
-        {result.passed ? `Module ${n} is done. The next module is open.` : `You need ${result.passMark}%. Read the module's lessons again, then take the quiz again.`}
+        {result.passed ? `Module ${n} is done${allDone ? ', and so is Product learning.' : '. The next module is open.'}` : `You need ${result.passMark}%. Read the module's lessons again, then take the quiz again.`}
       </p>
       {!result.passed && result.relearnLessons.length > 0 && (
         <div className="mw-quiz-box">
@@ -160,10 +172,10 @@ function ResultView({ data, result, onBack }) {
         <Space>
           <Button onClick={onBack}>Quiz page</Button>
           {result.passed ? (
-            <Button type="primary" size="large" onClick={() => navigate(coursePath(data.program.id))}>Continue <ArrowRightOutlined /></Button>
+            <Button arrow kind="primary" size="lg" onClick={() => navigate(coursePath(data.program.id))}>Continue</Button>
           ) : (
-            <Button type="primary" size="large" onClick={() => navigate(result.relearnLessons[0] ? `/learn/lessons/${result.relearnLessons[0].id}` : coursePath(data.program.id))}>
-              Read module {n} again <ArrowRightOutlined />
+            <Button arrow kind="primary" size="lg" onClick={() => navigate(result.relearnLessons[0] ? `/learn/lessons/${result.relearnLessons[0].id}` : coursePath(data.program.id))}>
+              Read module {n} again
             </Button>
           )}
         </Space>
@@ -173,10 +185,7 @@ function ResultView({ data, result, onBack }) {
 }
 
 function TreeFor({ programId, moduleId }) {
-  const { data: view } = useQuery({
-    queryKey: ['learn-program', programId],
-    queryFn: () => api.get(`/learn/programs/${programId}`).then((r) => r.data),
-  });
+  const { data: view } = useCourse(programId);
   if (!view) return <Card loading className="mw-tree" />;
   return <CourseTree view={view} focusId={moduleId} quizActive />;
 }
@@ -188,12 +197,13 @@ export default function QuizPage() {
   const queryClient = useQueryClient();
   const [attempt, setAttempt] = useState(null);
   const [result, setResult] = useState(null);
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['quiz', moduleId],
     queryFn: () => api.get(`/learn/modules/${moduleId}/quiz`).then((r) => r.data),
     retry: false,
   });
   useRememberProgram(data?.program?.id);
+  usePageTitle(data ? `Module ${data.module.sort_order} quiz` : null);
   const start = useMutation({
     mutationFn: () => api.post(`/learn/modules/${moduleId}/quiz/attempts`).then((r) => r.data),
     onSuccess: (a) => { setResult(null); setAttempt(a); window.scrollTo(0, 0); },
@@ -209,12 +219,19 @@ export default function QuizPage() {
       queryClient.invalidateQueries({ queryKey: ['learn-program'] });
       queryClient.invalidateQueries({ queryKey: ['readiness'] });
     },
-    onError: (err) => message.error(errorMessage(err)),
+    onError: (err) => {
+      // This try can no longer be handed in (a question was removed, or it was handed in already): back to the quiz page
+      if ([404, 409].includes(err.response?.status)) {
+        setAttempt(null);
+        window.scrollTo(0, 0);
+        queryClient.invalidateQueries({ queryKey: ['quiz', moduleId] });
+        message.warning(errorMessage(err), 8);
+      } else message.error(errorMessage(err));
+    },
   });
 
-  if (isLoading) return <Spin />;
-  if (error) return <Result status="warning" title={errorMessage(error)} extra={<Link to="/learn">Back to Home</Link>} />;
-  if (!data) return <Empty />;
+  if (isLoading) return <Loading />;
+  if (!data) return <LoadFailed title="This quiz could not be loaded" error={error} onRetry={refetch} retrying={isFetching} home />;
 
   return (
     <div className="mw-learn">
@@ -227,9 +244,7 @@ export default function QuizPage() {
         ) : (
           <Overview data={data} onStart={() => start.mutate()} starting={start.isPending} />
         )}
-        {!result && !attempt && !data.canStart && !data.blockedReason && (
-          <Typography.Text type="secondary">Read every lesson of this module to open the quiz.</Typography.Text>
-        )}
+        {/* 7F (29 Dec 2026): RETIRED, the server always gives the reason (blockedReason). "Read every lesson of this module to open the quiz." */}
       </Card>
     </div>
   );

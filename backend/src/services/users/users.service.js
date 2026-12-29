@@ -16,6 +16,7 @@ import {
 } from './policy.js';
 import { sendEmail } from '../email/email.service.js';
 import { inviteTemplate, resendInviteTemplate } from '../email/templates.js';
+import { capture } from '../activity-log/activity-log.service.js';
 
 const BCRYPT_ROUNDS = 12;
 
@@ -35,6 +36,8 @@ function userView(u) {
     role: u.role,
     status: u.status,
     source: u.source,
+    // Signed up, but never typed the code from the email: cannot be approved yet (admin.controller.js approveUser)
+    email_unverified: u.source === 'self_signup' && !u.email_verified_at,
     must_change_password: u.must_change_password,
     last_login_at: u.last_login_at,
     created_at: u.created_at,
@@ -50,6 +53,14 @@ const USER_INCLUDE = {
   product_assignments: { select: { product: { select: { id: true, name: true } } } },
   team_members: { select: { role: true, team: { select: { id: true, name: true } } } },
 };
+
+const names = (list) => list.map((x) => x.name).sort();
+
+/** A person as the activity log keeps them: what an admin can change, never a password. */
+function personLog(u) {
+  const { name, email, role, status, programs, products, teams } = userView(u);
+  return { name, email, role, status, courses: names(programs), products: names(products), teams: names(teams) };
+}
 
 /**
  * G-01: one course as the user forms list it. `live` = its product is published (learners
@@ -87,6 +98,14 @@ export async function accessOptions(actor, orgId) {
   };
 }
 
+/** G-06: the People status filter. "invited" and "signed_in" split the active accounts by whether they ever signed in. */
+function userStatusWhere(status) {
+  if (!status) return {};
+  if (status === 'invited') return { status: USER_STATUS.ACTIVE, last_login_at: null };
+  if (status === 'signed_in') return { status: USER_STATUS.ACTIVE, last_login_at: { not: null } };
+  return { status };
+}
+
 export async function listUsers(actor, { orgId, q, role, status } = {}) {
   // Super Admin can request 'all' to get users from all organizations
   const allOrgs = actor.role === ROLES.SUPER_ADMIN && orgId === 'all';
@@ -95,7 +114,7 @@ export async function listUsers(actor, { orgId, q, role, status } = {}) {
   const where = {
     ...(allOrgs ? {} : { organization_id: org.id }),
     ...(role ? { role } : {}),
-    ...(status === 'invited' ? { last_login_at: null } : status ? { status } : {}),
+    ...userStatusWhere(status),
     ...(q ? { OR: [{ name: { contains: q, mode: 'insensitive' } }, { email: { contains: q, mode: 'insensitive' } }] } : {}),
   };
 
@@ -161,9 +180,11 @@ async function setLinks(tx, user, { programIds, productIds, teamIds }, actorId) 
   }
 }
 
-async function validateLinks(orgId, { programIds, productIds, teamIds }) {
+/** `userId`: the person who is edited. Courses they already have stay valid when their company has lost them (plan item 11). */
+async function validateLinks(orgId, { programIds, productIds, teamIds }, userId = null) {
   if (programIds?.length) {
-    const count = await prisma.programs.count({ where: { AND: [{ id: { in: programIds } }, programsAvailableTo(orgId)] } });
+    const allowed = [programsAvailableTo(orgId), ...(userId ? [{ enrollments: { some: { user_id: userId } } }] : [])];
+    const count = await prisma.programs.count({ where: { AND: [{ id: { in: programIds } }, { OR: allowed }] } });
     if (count !== new Set(programIds).size) throw new AppError('One of the courses was not found.', 400);
   }
   await assertInOrg('products', productIds, orgId, 'products');
@@ -225,11 +246,12 @@ export async function createUser(actor, input) {
     }
   }
 
+  await capture(org.id, actor.id, 'CREATE', 'USER', user.id, full.name, null, { ...personLog(full), inviteSent });
   return { user: userView(full), temporaryPassword: password, inviteSent };
 }
 
 async function managedUser(actor, userId) {
-  const target = await prisma.users.findUnique({ where: { id: userId } });
+  const target = await prisma.users.findUnique({ where: { id: userId }, include: USER_INCLUDE });
   if (!target || (target.organization_id !== actor.organization_id && actor.role !== ROLES.SUPER_ADMIN)) {
     throw new AppError('User not found.', 404);
   }
@@ -250,7 +272,8 @@ export async function updateUser(actor, userId, input) {
     const problem = userChangeProblem({ actor, target, next: input, activeSuperAdmins: await activeSuperAdmins() });
     if (problem) throw new AppError(problem, 403);
   }
-  await validateLinks(target.organization_id, input);
+  await validateLinks(target.organization_id, input, target.id);
+  const before = personLog(target);
 
   await prisma.$transaction(async (tx) => {
     const data = {};
@@ -266,6 +289,7 @@ export async function updateUser(actor, userId, input) {
     }, actor.id);
   });
   const full = await prisma.users.findUnique({ where: { id: target.id }, include: USER_INCLUDE });
+  await capture(target.organization_id, actor.id, 'UPDATE', 'USER', target.id, full.name, before, personLog(full));
   return { user: userView(full) };
 }
 
@@ -277,8 +301,9 @@ export async function resetPassword(actor, userId) {
   const password = generatePassword();
   await prisma.users.update({
     where: { id: target.id },
-    data: { password_hash: await bcrypt.hash(password, BCRYPT_ROUNDS), must_change_password: true },
+    data: { password_hash: await bcrypt.hash(password, BCRYPT_ROUNDS), must_change_password: true, password_changed_at: new Date() },
   });
+  await capture(target.organization_id, actor.id, 'UPDATE', 'USER', target.id, target.name, null, { event: 'password reset' });
   return { temporaryPassword: password };
 }
 
@@ -292,7 +317,7 @@ export async function resendInvite(actor, userId) {
   const password = generatePassword();
   await prisma.users.update({
     where: { id: target.id },
-    data: { password_hash: await bcrypt.hash(password, BCRYPT_ROUNDS), must_change_password: true },
+    data: { password_hash: await bcrypt.hash(password, BCRYPT_ROUNDS), must_change_password: true, password_changed_at: new Date() },
   });
 
   let inviteSent = false;
@@ -311,6 +336,7 @@ export async function resendInvite(actor, userId) {
     inviteSent = false;
   }
 
+  await capture(target.organization_id, actor.id, 'UPDATE', 'USER', target.id, target.name, null, { event: 'invitation sent again', inviteSent });
   return { temporaryPassword: password, inviteSent };
 }
 
@@ -350,6 +376,12 @@ const TEAM_INCLUDE = {
   product: { select: { id: true, name: true } },
   members: { include: { user: { select: { id: true, name: true, email: true, role: true, status: true } } } },
 };
+
+/** A team as the activity log keeps it. */
+function teamLog(t) {
+  const { name, description, course_name, managers, members } = teamView(t);
+  return { name, description: description || null, course: course_name || null, managers: names(managers), members: names(members) };
+}
 
 export async function listTeams(actor, { orgId } = {}) {
   // Super Admin can request 'all' to get teams from all organizations
@@ -396,17 +428,23 @@ async function teamNameFree(orgId, name, exceptId) {
   if (clash) throw new AppError('A team with this name already exists.', 409);
 }
 
+/** G-06: a team's course may be a product the company owns or was given, as in programsAvailableTo(). */
+async function assertTeamCourse(orgId, productId) {
+  if (!productId) return;
+  const product = await prisma.products.findFirst({
+    where: { id: productId, OR: [{ organization_id: orgId }, { companies: { some: { organization_id: orgId } } }] },
+    select: { id: true },
+  });
+  if (!product) throw new AppError('This company does not have that course.', 404);
+}
+
 export async function createTeam(actor, input) {
   const org = await targetOrganization(actor, input.organizationId);
   const name = input.name.trim();
   await teamNameFree(org.id, name);
   await validateTeamPeople(org.id, input);
 
-  // Validate product if provided
-  if (input.productId) {
-    const product = await prisma.products.findFirst({ where: { id: input.productId, organization_id: org.id } });
-    if (!product) throw new AppError('Product not found in this organization.', 404);
-  }
+  await assertTeamCourse(org.id, input.productId);
 
   const team = await prisma.$transaction(async (tx) => {
     const created = await tx.teams.create({
@@ -421,18 +459,23 @@ export async function createTeam(actor, input) {
     await setTeamPeople(tx, created.id, input);
     return created;
   });
-  return { team: teamView(await prisma.teams.findUnique({ where: { id: team.id }, include: TEAM_INCLUDE })) };
+  const full = await prisma.teams.findUnique({ where: { id: team.id }, include: TEAM_INCLUDE });
+  await capture(org.id, actor.id, 'CREATE', 'TEAM', team.id, full.name, null, teamLog(full));
+  return { team: teamView(full) };
 }
 
 async function teamInScope(actor, teamId) {
-  const team = await prisma.teams.findUnique({ where: { id: teamId } });
+  const team = await prisma.teams.findUnique({ where: { id: teamId }, include: TEAM_INCLUDE });
   if (!team || (team.organization_id !== actor.organization_id && actor.role !== ROLES.SUPER_ADMIN)) throw new AppError('Team not found.', 404);
   return team;
 }
 
 export async function updateTeam(actor, teamId, input) {
   const team = await teamInScope(actor, teamId);
+  const before = teamLog(team);
   if (input.name !== undefined) await teamNameFree(team.organization_id, input.name.trim(), team.id);
+  // The course it already has stays valid when the company has lost it
+  if (input.productId !== team.product_id) await assertTeamCourse(team.organization_id, input.productId);
   // Validate the team as it will be after the change
   const current = await prisma.team_members.findMany({ where: { team_id: team.id } });
   await validateTeamPeople(team.organization_id, {
@@ -443,16 +486,20 @@ export async function updateTeam(actor, teamId, input) {
     const data = {};
     if (input.name !== undefined) data.name = input.name.trim();
     if (input.description !== undefined) data.description = input.description || null;
+    if (input.productId !== undefined) data.product_id = input.productId;
     if (Object.keys(data).length) await tx.teams.update({ where: { id: team.id }, data });
     await setTeamPeople(tx, team.id, input);
   });
-  return { team: teamView(await prisma.teams.findUnique({ where: { id: team.id }, include: TEAM_INCLUDE })) };
+  const full = await prisma.teams.findUnique({ where: { id: team.id }, include: TEAM_INCLUDE });
+  await capture(team.organization_id, actor.id, 'UPDATE', 'TEAM', team.id, full.name, before, teamLog(full));
+  return { team: teamView(full) };
 }
 
 /** Deleting a team removes its memberships only; the people and their work stay. */
 export async function deleteTeam(actor, teamId) {
   const team = await teamInScope(actor, teamId);
   await prisma.teams.delete({ where: { id: team.id } });
+  await capture(team.organization_id, actor.id, 'DELETE', 'TEAM', team.id, team.name, teamLog(team), null);
 }
 
 // ── Companies (Super Admin) ────────────────────────────────────────────
@@ -466,6 +513,18 @@ export async function listCompanies() {
     where: { role: ROLES.COMPANY_ADMIN },
     select: { id: true, name: true, email: true, status: true, organization_id: true },
   });
+  // G-06: who is affected when a course is taken away: { [companyId]: { [productId]: learners } }
+  const learners = {};
+  const onCourse = await prisma.enrollments.findMany({
+    where: { user: { role: ROLES.LEARNER } },
+    select: { user: { select: { organization_id: true } }, program: { select: { product_id: true } } },
+  });
+  for (const { user, program } of onCourse) {
+    const own = (learners[user.organization_id] ||= {});
+    own[program.product_id] = (own[program.product_id] || 0) + 1;
+  }
+  // P5: how many are enrolled when the company gets a live course
+  const active = await prisma.users.groupBy({ by: ['organization_id'], where: { role: ROLES.LEARNER, status: 'active' }, _count: { _all: true } });
   return orgs.map((o) => ({
     id: o.id,
     name: o.name,
@@ -476,6 +535,8 @@ export async function listCompanies() {
     products: o._count.products,
     teams: o._count.teams,
     admins: admins.filter((a) => a.organization_id === o.id),
+    learners: learners[o.id] || {},
+    active_learners: active.find((a) => a.organization_id === o.id)?._count._all || 0,
   }));
 }
 
@@ -508,6 +569,7 @@ export async function createCompany(actor, { name, admin }) {
     });
     return created;
   });
+  await capture(org.id, actor.id, 'CREATE', 'COMPANY', org.id, org.name, null, { name: org.name, admin: email });
   return { company: { id: org.id, name: org.name, slug: org.slug, status: org.status }, adminEmail: email, temporaryPassword: password };
 }
 
@@ -519,5 +581,6 @@ export async function updateCompany(actor, orgId, { name, status }) {
     where: { id: org.id },
     data: { ...(name !== undefined ? { name: name.trim() } : {}), ...(status !== undefined ? { status } : {}) },
   });
+  await capture(org.id, actor.id, 'UPDATE', 'COMPANY', org.id, updated.name, { name: org.name, status: org.status }, { name: updated.name, status: updated.status });
   return { company: { id: updated.id, name: updated.name, slug: updated.slug, status: updated.status } };
 }

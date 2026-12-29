@@ -7,9 +7,11 @@ import { REVIEW_ROLES } from '../config/roles.js';
 import AppError from '../utils/AppError.js';
 import catchAsync from '../utils/catchAsync.js';
 import { certificatePdf, issueCertificateIfEligible, learnerReadiness, validCertificate } from '../services/scoring/certificate.service.js';
+import { certificationAccess } from '../services/roleplay/roleplay.service.js';
 import { learnerDetail, managerPrograms, teamReadiness } from '../services/scoring/team.service.js';
 import { assertCanReviewLearner } from '../services/users/access.service.js';
 import { productOrgWhere } from '../services/users/policy.js';
+import { capture } from '../services/activity-log/activity-log.service.js';
 
 const certView = (c) => (c ? { id: c.id, code: c.code, title: c.title, issued_at: c.issued_at, is_pilot: c.is_pilot, overall: Number(c.overall), status: c.status } : null);
 
@@ -19,6 +21,7 @@ export const myReadiness = catchAsync(async (req, res) => {
   const { view, readiness } = await learnerReadiness(req.user, programId);
   // Covers a certificate missed earlier (e.g. the course was completed after the certification call)
   const certificate = readiness.eligible ? await issueCertificateIfEligible(req.user.id, programId) : await validCertificate(req.user.id, programId);
+  const access = await certificationAccess(req.user, programId, { view, readiness });
   const recent = await prisma.evaluations.findMany({
     where: { status: 'done', session: { user_id: req.user.id, persona: { program_id: programId } } },
     include: { session: { select: { id: true, mode: true, is_preview: true, ended_at: true, persona: { select: { name: true } } } } },
@@ -30,6 +33,15 @@ export const myReadiness = catchAsync(async (req, res) => {
     program: { id: view.program.id, name: view.program.name, product: view.program.product },
     totals: view.totals,
     readiness,
+    // P11: Home and the menu follow the server's own answer
+    certification: {
+      open: access.certificationOpen || !!certificate,
+      started: access.certificationStarted || !!certificate,
+      practiceComplete: access.practiceComplete,
+      noPracticeBuyer: access.noPracticeBuyer,
+      minPracticeCalls: access.minPracticeCalls,
+      missing: certificate ? [] : access.certificationMissing,
+    },
     certificate: certView(certificate),
     scorecards: recent.map((e) => ({
       sessionId: e.session.id,
@@ -48,10 +60,12 @@ export const certificateFile = catchAsync(async (req, res) => {
     where: { id: req.params.certificateId },
     include: { user: { select: { name: true, organization_id: true } }, program: { include: { product: true } } },
   });
-  if (!cert || cert.user.organization_id !== req.user.organization_id) throw new AppError('Certificate not found.', 404);
+  if (!cert) throw new AppError('Certificate not found.', 404);
   if (cert.user_id !== req.user.id) {
     if (!REVIEW_ROLES.includes(req.user.role)) throw new AppError('Certificate not found.', 404);
-    await assertCanReviewLearner(req.user, { learnerId: cert.user_id, learnerOrgId: cert.user.organization_id, productId: cert.program.product_id });
+    // Same company, except for a Super Admin
+    await assertCanReviewLearner(req.user, { learnerId: cert.user_id, learnerOrgId: cert.user.organization_id, productId: cert.program.product_id })
+      .catch(() => { throw new AppError('Certificate not found.', 404); });
   }
   if (cert.status !== 'valid') throw new AppError('This certificate has been revoked.', 410);
   const pdf = await certificatePdf(cert, { learnerName: cert.user.name, programName: cert.program.name, productName: cert.program.product.name });
@@ -100,5 +114,7 @@ export const revokeCertificate = catchAsync(async (req, res) => {
     where: { id: cert.id },
     data: { status: 'revoked', revoked_by: req.user.id, revoked_at: new Date() },
   });
+  const program = await prisma.programs.findUnique({ where: { id: cert.program_id }, select: { organization_id: true } });
+  await capture(program?.organization_id, req.user.id, 'UPDATE', 'CERTIFICATE', cert.id, `${cert.code} · ${cert.title}`, { status: cert.status }, { status: 'revoked' });
   res.json({ success: true, certificate: certView(updated) });
 });

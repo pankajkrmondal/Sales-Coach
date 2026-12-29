@@ -2,10 +2,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { App } from 'antd';
-import api from '../../../services/api.js';
-import { Band, Button, Card, CardHead, IconTile, LinkButton, Pill, Switch, TextLink } from '../../../tq/ui.jsx';
+import { useAuth } from '../../../context/AuthContext.jsx';
+import { ROLES } from '../../../constants/roles.js';
+import api, { errorMessage } from '../../../services/api.js';
+import { Band, Button, Card, CardHead, Failed, IconTile, LinkButton, Loading, Pill, RemoveTag, Switch, TextLink } from '../../../tq/ui.jsx';
+import { Confirm } from '../../../tq/Dialog.jsx';
 import Icon from '../../../tq/icons.jsx';
 import RulesPreview from './RulesPreview.jsx';
+import { buyerShortfall, buyersQuery } from './course/queries.js';
 
 const WHOLE = /^\d+$/;
 const whole = (v, lo, hi) => WHOLE.test(String(v).trim()) && Number(v) >= lo && Number(v) <= hi;
@@ -26,9 +30,10 @@ function toForm(s) {
   };
 }
 
-/** The rules in the API's words. The pass mark is left out: it opens up after the learner screens read it (F-15, item 7). */
+/** The rules in the API's words. P12 (29 Dec 2026): with the quiz pass mark, which the learner screens now read from the course. */
 function toRules(f) {
   return {
+    pass_mark: Number(f.passMark),
     overall_pass_mark: Number(f.readiness),
     strict_order: f.inOrder,
     certificate_title: f.certTitle.trim(),
@@ -43,9 +48,9 @@ function toRules(f) {
 function SwitchRule({ id, label, help, checked, onChange }) {
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16 }}>
-      <span style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-        <span id={id} style={{ fontSize: 14, fontWeight: 600, color: '#120E35' }}>{label}</span>
-        <span style={{ fontSize: 13, lineHeight: 1.5, color: '#5B5773' }}>{help}</span>
+      <span className="tq-named">
+        <span id={id}>{label}</span>
+        <span>{help}</span>
       </span>
       <Switch checked={checked} onChange={onChange} labelledBy={id} />
     </div>
@@ -79,16 +84,16 @@ function Stage({ icon, tone, label, children }) {
 function RuleField({ id, label, optional, unit, help, error, children }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      <label htmlFor={id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 600, color: '#120E35' }}>
+      <label htmlFor={id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--tq-t-text)', fontWeight: 600, color: 'var(--tq-plum)' }}>
         {label}
         {optional && <span className="tq-pill locked">Optional</span>}
       </label>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
         {children}
-        {unit && <span style={{ fontSize: 14, color: '#5B5773' }}>{unit}</span>}
+        {unit && <span style={{ fontSize: 'var(--tq-t-text)', color: 'var(--tq-muted)' }}>{unit}</span>}
       </div>
       {help && (
-        <p id={`${id}-help`} style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: '#5B5773' }}>
+        <p id={`${id}-help`} className="tq-help">
           {help}
         </p>
       )}
@@ -101,13 +106,27 @@ function RuleField({ id, label, optional, unit, help, error, children }) {
   );
 }
 
-const helpText = { margin: 0, fontSize: 13, lineHeight: 1.5, color: '#5B5773' };
+/** G-06 (28 Dec 2026): the course can go live without enough buyers, but nobody should find that out afterwards. */
+function BuyerWarning({ problems, onOpen }) {
+  if (!problems.length) return null;
+  return (
+    <Band tone="warn" icon="warn">
+      <p><strong>Learners cannot finish this course yet</strong></p>
+      {problems.map((p) => <p key={p}>{p}</p>)}
+      <span><Button size="sm" onClick={onOpen}>Open AI buyers</Button></span>
+    </Band>
+  );
+}
 
 export default function GoLiveView({ product, goTo }) {
-  const { message, modal } = App.useApp();
+  const { message } = App.useApp();
+  const { user } = useAuth();
+  const isSuper = user?.role === ROLES.SUPER_ADMIN;
   const navigate = useNavigate();
   const qc = useQueryClient();
   const productId = product.id;
+
+  const [asking, setAsking] = useState(null); // 'rules', 'live' or 'draft': the question that is open
 
   const rules = useQuery({
     queryKey: ['program-settings', productId],
@@ -117,21 +136,26 @@ export default function GoLiveView({ product, goTo }) {
     queryKey: ['product-setup', productId],
     queryFn: async () => (await api.get(`/admin/products/${productId}/setup`)).data,
   });
+  const buyers = useQuery(buyersQuery(productId));
+  // Only a Super Admin chooses companies and teams here
   const companiesQ = useQuery({
+    enabled: isSuper,
     queryKey: ['companies-all'],
     queryFn: async () => (await api.get('/admin/companies')).data.companies || [],
   });
   const teamsQ = useQuery({
+    enabled: isSuper,
     queryKey: ['teams-all'],
     queryFn: async () => (await api.get('/admin/teams', { params: { orgId: 'all' } })).data.teams || [],
   });
 
   const [form, setForm] = useState(null);
   const [errors, setErrors] = useState({});
+  const [kept, setKept] = useState(null); // the rules as they were when the form opened; null while it is closed
+  const changing = !!kept;
   const [chosen, setChosen] = useState([]);
   const [adding, setAdding] = useState(false);
   const [inviteTeam, setInviteTeam] = useState('');
-  const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
 
   useEffect(() => {
@@ -141,9 +165,12 @@ export default function GoLiveView({ product, goTo }) {
     if (setup.data) setChosen(setup.data.companies.filter((c) => !c.owner).map((c) => c.id));
   }, [setup.data]);
 
+  // P8: learners never see the Sales modules, so these do not have to be approved
   const counts = setup.data?.counts?.modules || {};
-  const totalModules = Object.values(counts).reduce((a, b) => a + b, 0);
-  const allPublished = totalModules > 0 && (counts.published || 0) === totalModules;
+  const sales = setup.data?.counts?.byKind?.skills?.modules || {};
+  const needed = (status) => (counts[status] || 0) - (sales[status] || 0);
+  const totalModules = Object.keys(counts).reduce((n, status) => n + needed(status), 0);
+  const allPublished = totalModules > 0 && needed('published') === totalModules;
   const isLive = !!rules.data?.live;
   const owner = setup.data?.companies.find((c) => c.owner);
   const companies = companiesQ.data || [];
@@ -154,17 +181,42 @@ export default function GoLiveView({ product, goTo }) {
 
   const previewSettings = useMemo(() => form && ({ ...form }), [form]);
 
-  if (rules.isLoading || setup.isLoading || !form) return <div className="tq-spinner">Loading...</div>;
-  if (rules.isError) return <p className="tq-error" role="alert">{apiMessage(rules.error, 'Could not load the rules.')}</p>;
+  // G-06 (28 Dec 2026): errors first; without rules there is never a form, so "Loading" stayed for ever
+  const failed = [rules, setup].find((q) => q.isError && !q.data);
+  if (failed) {
+    return (
+      <Failed title={failed === rules ? 'Could not load the rules' : 'Could not load the course'} onRetry={() => failed.refetch()} retrying={failed.isFetching}>
+        {errorMessage(failed.error)}
+      </Failed>
+    );
+  }
+  if (!rules.data || !setup.data || !form) return <Loading />;
+
+  // Buyers that could not be read give no warning, never a false one
+  const problems = buyers.isSuccess ? buyerShortfall(buyers.data, Number(form.certBuyers) || 1) : [];
+  const buyerWarning = <BuyerWarning problems={problems} onOpen={() => goTo('buyers')} />;
 
   if (!isLive && !allPublished) {
     return (
       <Band>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-          <p>Going live opens when all 4 parts of the review are approved.</p>
+          <p>Going live opens when every module is approved.</p>
           <Button size="sm" w6 onClick={() => goTo('review')}>Go to the review</Button>
         </div>
       </Band>
+    );
+  }
+
+  // The server lets only a Super Admin change the rules or go live
+  if (!isSuper) {
+    return (
+      <>
+        {!isLive && <Band><p>Every module is approved. A Super Admin takes the course live.</p></Band>}
+        {buyerWarning}
+        <Card title="Certification rules" extra={<Pill>Read only</Pill>}>
+          <RulesPreview settings={form} />
+        </Card>
+      </>
     );
   }
 
@@ -172,11 +224,10 @@ export default function GoLiveView({ product, goTo }) {
     return (
       <Card title={`${product.name} is live`} aria-labelledby="live-h">
         <p className="tq-p" data-testid="live-card">
-          {done.invitationsFailed
-            ? `Live. ${done.invitationsFailed} invitation${done.invitationsFailed === 1 ? '' : 's'} could not be sent: send again from People.`
-            : done.invited
-              ? `${done.invited} invitation${done.invited === 1 ? ' is' : 's are'} on the way. Learners see the course when they sign in.`
-              : 'Learners see the course when they sign in. You can invite people from People.'}
+          {/* P5 (28 Dec 2026): RETIRED, the emails go out in the background, so failures are not known here: done.invitationsFailed */}
+          {done.invited
+            ? `${done.invited} invitation${done.invited === 1 ? ' is' : 's are'} on the way. Learners see the course when they sign in.`
+            : 'Learners see the course when they sign in. You can invite people from People.'}
           {' '}{done.enrolled} learner{done.enrolled === 1 ? '' : 's'} enrolled.
         </p>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
@@ -196,60 +247,78 @@ export default function GoLiveView({ product, goTo }) {
   const check = () => {
     const next = validate(form);
     setErrors(next);
+    if (Object.keys(next).length && !changing) setKept(form); // a wrong rule must be seen
     return Object.keys(next).length === 0;
   };
 
-  const save = async (e) => {
+  const sendRules = () => api.patch(`/admin/products/${productId}/program-settings`, toRules(form));
+
+  // D8: a live course has learners, so its rules change only after a question
+  const saveLive = async () => {
+    await sendRules();
+    setAsking(null);
+    setKept(null);
+    message.success('Rules saved. Every learner on this course gets them from now on.');
+    refresh();
+  };
+
+  const save = (e) => {
     e?.preventDefault();
     if (!check()) return;
-    setBusy(true);
-    try {
-      await api.patch(`/admin/products/${productId}/program-settings`, toRules(form));
-      message.success('Rules saved. They apply from now on; a learner who has already finished a stage keeps it.');
-      refresh();
-    } catch (err) {
-      message.error(apiMessage(err, 'Could not save the rules.'));
-    } finally {
-      setBusy(false);
+    if (isLive) {
+      setAsking('rules');
+      return;
     }
+    // Before go live the rules go with the go-live request, as the line under the form says
+    setKept(null);
   };
 
   const reset = () => {
-    setForm(toForm(rules.data.settings));
+    setForm(kept);
     setErrors({});
+    setKept(null);
   };
 
   const goLive = () => {
-    if (!check()) return;
-    const team = teams.find((t) => t.id === inviteTeam);
-    modal.confirm({
-      title: `Go live with ${product.name}?`,
-      content: team
-        ? `The course opens to ${[owner?.name, ...chosen.map(nameOf)].join(' and ')}, and the ${team.name} (${team.members.length} people) gets its invitations now.`
-        : 'The course opens to the companies you chose. You can invite people later, from People.',
-      okText: 'Go live',
-      cancelText: 'Not yet',
-      onOk: async () => {
-        try {
-          const res = await api.post(`/admin/products/${productId}/go-live`, {
-            organizationIds: chosen,
-            inviteTeamIds: inviteTeam ? [inviteTeam] : [],
-            settings: toRules(form),
-          });
-          setDone(res.data);
-          refresh();
-        } catch (err) {
-          message.error(`${apiMessage(err, 'Could not go live.')} Nothing was changed.`);
-        }
-      },
+    if (check()) setAsking('live');
+  };
+
+  const team = teams.find((t) => t.id === inviteTeam);
+  // The dialog shows the server's error and stays open; nothing was changed then
+  const sendGoLive = async () => {
+    const res = await api.post(`/admin/products/${productId}/go-live`, {
+      organizationIds: chosen,
+      inviteTeamIds: inviteTeam ? [inviteTeam] : [],
+      settings: toRules(form),
     });
+    setAsking(null);
+    setDone(res.data);
+    refresh();
+  };
+
+  // 8A: for a course that went live by mistake. The server changes the status only
+  const setBack = async () => {
+    await api.patch(`/admin/products/${productId}/status`, { status: 'draft' });
+    setAsking(null);
+    message.success(`${product.name} is a draft again.`);
+    qc.invalidateQueries({ queryKey: ['admin-products'] });
+    refresh();
   };
 
   const certTitle = form.certTitle.trim() || `${product.name} Sales Certification`;
 
   return (
     <>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 28, alignItems: 'flex-start' }}>
+      {isLive && buyerWarning}
+      {!changing && (
+        <Card title="Certification rules" extra={<Button onClick={() => setKept(form)}>Change the rules</Button>}>
+          <RulesPreview settings={form} />
+          <p className="tq-help">
+            {isLive ? 'Every learner on this course follows these rules.' : 'These rules are saved when you go live. You can change them any time after that.'}
+          </p>
+        </Card>
+      )}
+      {changing && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 28, alignItems: 'flex-start' }}>
         <form className="tq-card" style={{ flex: '3 1 560px', padding: '28px 32px', gap: 22 }} aria-labelledby="rules-h" onSubmit={save} noValidate>
           <CardHead
             icon="award"
@@ -261,23 +330,21 @@ export default function GoLiveView({ product, goTo }) {
           />
 
           <Stage icon="learn" tone="learn" label="Stage 1 · Learning">
-            <RuleField id="f-pass" label="Quiz pass mark" unit="%" help="Fixed for now: it can be changed once the learner screens read it from the course.">
-              <input id="f-pass" className="tq-input w120" value={form.passMark} disabled readOnly aria-describedby="f-pass-help" />
+            <RuleField id="f-pass" label="Quiz pass mark" help="Every module quiz has 5 questions, so these are the marks that make a difference.">
+              <select id="f-pass" className="tq-select w120" value={form.passMark} onChange={(e) => set('passMark')(e.target.value)} aria-describedby="f-pass-help">
+                <option value="60">60%</option>
+                <option value="80">80%</option>
+                <option value="100">100%</option>
+              </select>
             </RuleField>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16 }}>
-              <span style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span id="f-order" style={{ fontSize: 14, fontWeight: 600, color: '#120E35' }}>Modules open in order</span>
-                <span style={{ fontSize: 13, color: '#5B5773' }}>Each module opens when the one before it is finished.</span>
-              </span>
-              <Switch checked={form.inOrder} onChange={set('inOrder')} labelledBy="f-order" />
-            </div>
+            <SwitchRule id="f-order" label="Modules open in order" help="Each module opens when the one before it is finished." checked={form.inOrder} onChange={set('inOrder')} />
           </Stage>
 
           <Stage icon="practise" tone="practise" label="Stage 2 · Practise">
             <RuleField id="f-ready" label="Readiness needed" unit="%" help="Practise is finished when readiness from practice calls reaches this." error={errors.readiness}>
               <input id="f-ready" className="tq-input w120" inputMode="numeric" value={form.readiness} onChange={(e) => set('readiness')(e.target.value)} aria-invalid={!!errors.readiness} aria-describedby="f-ready-help" />
             </RuleField>
-            <RuleField id="f-calls" label="Minimum practice calls" optional unit="scored calls" help="Leave blank for no minimum. If you set one, it is shown here; it is not checked yet." error={errors.minCalls}>
+            <RuleField id="f-calls" label="Minimum practice calls" optional unit="scored calls" help="Certification opens only after this many. Leave blank for no minimum." error={errors.minCalls}>
               <input id="f-calls" className="tq-input w120" inputMode="numeric" placeholder="None" value={form.minCalls} onChange={(e) => set('minCalls')(e.target.value)} aria-invalid={!!errors.minCalls} aria-describedby="f-calls-help" />
             </RuleField>
             <SwitchRule
@@ -294,7 +361,7 @@ export default function GoLiveView({ product, goTo }) {
               <input id="f-buyers" className="tq-input w120" inputMode="numeric" value={form.certBuyers} onChange={(e) => set('certBuyers')(e.target.value)} aria-invalid={!!errors.certBuyers} aria-describedby="f-buyers-help" />
             </RuleField>
             <RuleField id="f-title" label="Certificate title" help="Shown on the certificate and on the page customers check." error={errors.certTitle}>
-              <input id="f-title" className="tq-input" style={{ width: '100%', fontSize: 15 }} value={form.certTitle} onChange={(e) => set('certTitle')(e.target.value)} aria-invalid={!!errors.certTitle} aria-describedby="f-title-help" />
+              <input id="f-title" className="tq-input" style={{ width: '100%', fontSize: 'var(--tq-t-small)' }} value={form.certTitle} onChange={(e) => set('certTitle')(e.target.value)} aria-invalid={!!errors.certTitle} aria-describedby="f-title-help" />
             </RuleField>
             <SwitchRule
               id="f-confirmed"
@@ -305,17 +372,13 @@ export default function GoLiveView({ product, goTo }) {
             />
           </Stage>
 
-          {isLive ? (
-            <>
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingTop: 20, borderTop: '1px solid #ECE8FA' }}>
-                <Button kind="primary" size="lg" type="submit" disabled={busy}>Save rules</Button>
-                <Button size="lg" className="strong" onClick={reset}>Cancel</Button>
-              </div>
-              <p style={helpText}>Changes apply from now on. A learner who has already finished a stage keeps it.</p>
-            </>
-          ) : (
-            <p style={helpText}>These rules are saved when you go live. You can change them any time after that.</p>
-          )}
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingTop: 20, borderTop: '1px solid var(--tq-track)' }}>
+            <Button kind="primary" size="lg" type="submit">{isLive ? 'Save rules' : 'Use these rules'}</Button>
+            <Button size="lg" className="strong" onClick={reset}>Cancel</Button>
+          </div>
+          <p className="tq-help">
+            {isLive ? 'Changes apply from now on. A quiz already passed stays passed, and a learner who already started certification keeps it open.' : 'These rules are saved when you go live. You can change them any time after that.'}
+          </p>
         </form>
 
         <section className="tq-card mist" aria-labelledby="see-h" style={{ flex: '2 1 380px', padding: 28, gap: 6 }}>
@@ -336,12 +399,12 @@ export default function GoLiveView({ product, goTo }) {
             }}
             showHint
           />
-          <div style={{ marginTop: 12, background: '#FFFFFF', border: '1px solid #E5E1F3', borderRadius: 14, padding: '14px 16px', display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-            <Icon name="info" size={18} stroke="#3D22A3" style={{ flex: 'none', marginTop: 1 }} />
-            <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: '#3D22A3' }}>Company Admins see these rules in Settings, read-only. Only a Super Admin can change them.</p>
+          <div style={{ marginTop: 12, background: 'var(--tq-surface)', border: '1px solid var(--tq-border)', borderRadius: 14, padding: '14px 16px', display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+            <Icon name="info" size={18} stroke="var(--tq-violet-dark)" style={{ flex: 'none', marginTop: 1 }} />
+            <p style={{ margin: 0, fontSize: 'var(--tq-t-help)', lineHeight: 1.5, color: 'var(--tq-violet-dark)' }}>Company Admins see these rules in Settings, read-only. Only a Super Admin can change them.</p>
           </div>
         </section>
-      </div>
+      </div>}
 
       <section className="tq-card" style={{ gap: 18 }} aria-labelledby="who-h">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -349,13 +412,13 @@ export default function GoLiveView({ product, goTo }) {
           <p className="tq-sub">{isLive ? 'Companies that have the course.' : 'Companies that can use the course, and the people to invite now.'}</p>
         </div>
         <div className="tq-field">
-          <span style={{ fontSize: 14 }}>Companies</span>
+          <span style={{ fontSize: 'var(--tq-t-text)' }}>Companies</span>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <span className="tq-tag">{owner?.name} (owner)</span>
             {chosen.map((id) => (
               <span key={id} className="tq-tag">
                 {nameOf(id)}
-                {!isLive && <button type="button" aria-label={`Remove ${nameOf(id)}`} onClick={() => setChosen((l) => l.filter((x) => x !== id))}>×</button>}
+                {!isLive && <RemoveTag label={`Remove ${nameOf(id)}`} onClick={() => setChosen((l) => l.filter((x) => x !== id))} />}
               </span>
             ))}
             {isLive ? (
@@ -377,28 +440,73 @@ export default function GoLiveView({ product, goTo }) {
         </div>
         {!isLive && (
           <div className="tq-field">
-            <label htmlFor="w1" style={{ fontSize: 14 }}>Invite now</label>
+            <label htmlFor="w1" style={{ fontSize: 'var(--tq-t-text)' }}>Invite now</label>
             <select id="w1" className="tq-select" value={inviteTeam} onChange={(e) => setInviteTeam(e.target.value)}>
               <option value="">No one yet: I will invite people later</option>
               {teams.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.members.length} people · {nameOf(t.organization_id)})</option>)}
             </select>
           </div>
         )}
-        <div className="tq-box" style={{ display: 'flex', flexDirection: 'column', gap: 6, background: '#F9F7FE', padding: 16 }}>
+        <div className="tq-box" style={{ display: 'flex', flexDirection: 'column', gap: 6, background: 'var(--tq-tile)', padding: 16 }}>
           <span className="tq-eyebrow">Invitation email</span>
-          <span style={{ fontSize: 14, fontWeight: 600 }}>{product.name} is now live at {owner?.name}</span>
+          <span style={{ fontSize: 'var(--tq-t-text)', fontWeight: 600 }}>{product.name} is now live at {owner?.name}</span>
           <span className="tq-p">Learn the product, practise with AI buyers and earn the {certTitle}. Start with your first lesson today.</span>
         </div>
       </section>
 
+      {!isLive && buyerWarning}
       {!isLive && (
         <div className="tq-card" style={{ padding: '20px 28px', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 20, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 400px' }}>
-            <span style={{ fontSize: 16, fontWeight: 700 }}>Ready to go live: all modules approved</span>
-            <span className="tq-p" style={{ color: '#5B5773' }}>After go live, edits and website changes come back as proposed changes. Learners keep the live version until you approve.</span>
+            <span style={{ fontSize: 'var(--tq-t-card)', fontWeight: 700 }}>Ready to go live: all modules approved</span>
+            <span className="tq-p" style={{ color: 'var(--tq-muted)' }}>After go live, edits and website changes come back as proposed changes. Learners keep the live version until you approve.</span>
           </div>
           <Button kind="primary" onClick={goLive}>Go live and send invitations</Button>
         </div>
+      )}
+      {isLive && (
+        <Card title="Set back to draft" extra={<Button onClick={() => setAsking('draft')}>Set back to draft</Button>}>
+          <p className="tq-p">For a course that went live too early. You can go live again at any time.</p>
+        </Card>
+      )}
+      {asking === 'draft' && (
+        <Confirm
+          title={`Set ${product.name} back to draft?`}
+          action="Set back to draft"
+          onClose={() => setAsking(null)}
+          onAction={setBack}
+          affected="The course is no longer live. A company that gets it now cannot enrol its learners until you go live again."
+          kept="Learners who already have the course keep it and can go on learning. Lessons, buyers and results stay as they are."
+        />
+      )}
+      {asking === 'live' && (
+        <Confirm
+          title={`Go live with ${product.name}?`}
+          action="Go live"
+          cancel="Not yet"
+          onClose={() => setAsking(null)}
+          onAction={sendGoLive}
+          affected={team
+            ? `The course opens to ${[owner?.name, ...chosen.map(nameOf)].join(' and ')}, and the ${team.name} (${team.members.length} people) gets its invitations now.`
+            : 'The course opens to the companies you chose. You can invite people later, from People.'}
+        >
+          {problems.length > 0 && (
+            <Band tone="warn" icon="warn">
+              <p><strong>Learners cannot finish this course yet</strong></p>
+              {problems.map((p) => <p key={p}>{p}</p>)}
+            </Band>
+          )}
+        </Confirm>
+      )}
+      {asking === 'rules' && (
+        <Confirm
+          title={`Change the certification rules of ${product.name}?`}
+          action="Change the rules"
+          onClose={() => setAsking(null)}
+          onAction={saveLive}
+          affected="The new rules apply from now on to every learner on this course, at every company that has it."
+          kept="A learner who has already finished a stage keeps it. Certificates already given stay valid."
+        />
       )}
     </>
   );

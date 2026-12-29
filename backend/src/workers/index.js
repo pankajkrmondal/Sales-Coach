@@ -13,13 +13,15 @@ import { syncWebsiteSources } from '../services/sync/websiteSync.service.js';
 import prisma from '../config/database.js';
 import { queuePageChange } from '../services/sync/syncChanges.service.js';
 import { indexSource } from '../services/ingestion/indexSource.service.js';
+import { rewriteSegment } from '../services/segments/segmentProfile.service.js';
 import { generateCourseOutline } from '../services/course/outline.service.js';
-import { writeLesson, writeModuleLessons } from '../services/course/lesson.service.js';
+import { rewriteLessons, writeLesson, writeModuleLessons } from '../services/course/lesson.service.js';
 import { mapModuleChunks } from '../services/course/courseState.service.js';
 import { rewriteRevisionWithAI } from '../services/course/lessonRevision.service.js';
 import { buildModulePool } from '../services/quiz/questionPool.service.js';
 import { runAcademyJob } from '../services/course/academy.service.js';
 import { runOnboardingJob } from '../services/products/onboarding.service.js';
+import { sendLiveEmails } from '../services/products/goLive.service.js';
 import { extractInput } from '../services/salesInputs/salesInputs.service.js';
 
 /** A replaced document: propose the change for review (diff, classification, flagged lessons). */
@@ -45,6 +47,14 @@ async function runGenerateJob(job) {
       await mapModuleChunks(job.data.moduleId);
       return result;
     }
+    case 'module-changes': {
+      const { moduleId, lessonIds, note } = job.data;
+      const result = await rewriteLessons({ moduleId, lessonIds, note, userId });
+      await mapModuleChunks(moduleId);
+      return result;
+    }
+    case 'segment-profile':
+      return rewriteSegment({ segmentId: job.data.segmentId, userId });
     case 'question-pool':
       return buildModulePool({ moduleId: job.data.moduleId, userId, force: Boolean(job.data.force) });
     case 'lesson':
@@ -85,6 +95,12 @@ const workers = [
     runOnboardingJob,
     // G2: one product step at a time; a first website read can take many minutes
     { connection: createRedisConnection('worker:onboarding'), prefix: config.redis.prefix, concurrency: 1, lockDuration: 10 * 60_000 },
+  ),
+  new Worker(
+    QUEUES.EMAIL,
+    async (job) => sendLiveEmails(job.data),
+    // One at a time: a second job then sees who the first one told
+    { connection: createRedisConnection('worker:email'), prefix: config.redis.prefix, concurrency: 1 },
   ),
 ];
 

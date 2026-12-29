@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { App, Modal } from 'antd';
+import { App } from 'antd';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import api, { errorMessage } from '../../../services/api.js';
 import { Bar, Button, Dot, Pill } from '../../../tq/ui.jsx';
+import Dialog, { Confirm } from '../../../tq/Dialog.jsx';
 import Icon from '../../../tq/icons.jsx';
 import { isWritten, sourceCounts, total } from './sources.js';
 
@@ -15,8 +16,8 @@ function Row({ state, title, detail, children }) {
     <li className={cls}>
       <Dot state={state} />
       <div className="tq-build-text" style={cls ? { gap: 8 } : undefined}>
-        {typeof title === 'string' ? <span className="tq-build-title" style={state === 'todo' ? { color: '#222222' } : undefined}>{title}</span> : title}
-        {detail && <span className="tq-build-detail" style={state === 'action' ? { color: '#222222' } : undefined}>{detail}</span>}
+        {typeof title === 'string' ? <span className="tq-build-title" style={state === 'todo' ? { color: 'var(--tq-body)' } : undefined}>{title}</span> : title}
+        {detail && <span className="tq-build-detail" style={state === 'action' ? { color: 'var(--tq-body)' } : undefined}>{detail}</span>}
         {children}
       </div>
     </li>
@@ -48,6 +49,7 @@ export default function BuildView({ product, setup, modules, goTo }) {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const [planOpen, setPlanOpen] = useState(false);
+  const [stopOpen, setStopOpen] = useState(false); // 6B
   const [notStarted, setNotStarted] = useState('');
 
   const { stage, canEdit } = product;
@@ -59,13 +61,20 @@ export default function BuildView({ product, setup, modules, goTo }) {
   const writing = stage === 'writing';
   const done = !starting && product.step !== 'build';
 
+  // 6B: the last run of the writing (academy.service.js). A stop waits for the lesson or quiz in progress.
+  const run = setup.onboarding?.academy;
+  const stopping = writing && !problem && !!run?.stop_requested;
+  const youStopped = run?.state === 'stopped' && !!run.stop_requested;
+  // Every lesson was written, but the run stopped before the last quiz
+  const quizzesLeft = product.step === 'review' && run?.state === 'stopped';
+
   const n = modules.length;
   const tracks = [
     { id: 'product', name: 'Product knowledge', modules: modules.filter((m) => m.kind !== 'skills') },
     { id: 'sales', name: 'Sales', modules: modules.filter((m) => m.kind === 'skills') },
   ];
   const { pages, docs } = sourceCounts(setup);
-  const objections = total(setup.counts.objections, ['retired']);
+  const objections = total(setup.counts.objections, ['rejected']);
   const buyers = total(setup.counts.personas, ['retired', 'auto']);
   const lessons = total(setup.counts.lessons, ['planned']);
   const written = modules.filter(isWritten).length;
@@ -121,6 +130,13 @@ export default function BuildView({ product, setup, modules, goTo }) {
     </ActionRow>
   );
 
+  const stop = async () => {
+    await api.post(`/admin/programs/${product.program_id}/academy/stop`);
+    setStopOpen(false);
+    goTo('build'); // stay here: a stop near the end moves the product on to the review
+    await refresh();
+  };
+
   const readText = [
     product.website_url ? `${plural(pages, 'web page')} read` : 'No website',
     docs ? `${plural(docs, 'document')} read` : 'No documents added',
@@ -155,7 +171,7 @@ export default function BuildView({ product, setup, modules, goTo }) {
             <ActionRow
               title="Course plan ready for you"
               pill="Needs your review"
-              detail={`${plural(n, 'module')}: ${tracks.map((t) => `${t.modules.length} in ${t.name}`).join(', ')}. Approve it, then the AI writes the lessons and quizzes on its own.`}
+              detail={`${plural(n, 'module')}: ${tracks.filter((t) => t.modules.length).map((t) => `${t.modules.length} in ${t.name}`).join(', ')}. Approve it, then the AI writes the lessons and quizzes on its own.`}
             >
               <Button kind="primary" onClick={() => setPlanOpen(true)} style={{ padding: '0 18px' }}>
                 Review the course plan
@@ -177,7 +193,13 @@ export default function BuildView({ product, setup, modules, goTo }) {
             />
           )}
           {writing && problem ? (
-            stopped('Writing the lessons and quizzes')
+            youStopped ? (
+              <ActionRow title="Writing the lessons and quizzes" pill="Stopped" detail={`You stopped it. ${written} of ${n} modules have their lessons, and they are kept.`}>
+                {startButton('Continue writing')}
+              </ActionRow>
+            ) : (
+              stopped('Writing the lessons and quizzes')
+            )
           ) : writing ? (
             <Row
               state="working"
@@ -187,7 +209,28 @@ export default function BuildView({ product, setup, modules, goTo }) {
               <span className="tq-build-detail">
                 {written} of {n} modules have their lessons. Each quiz question is checked against the product information. You can leave this page.
               </span>
+              {stopping ? (
+                <p className="tq-build-detail" role="status">
+                  Stopping after the lesson or quiz in progress…
+                </p>
+              ) : (
+                canEdit && (
+                  <div>
+                    <Button size="sm" onClick={() => setStopOpen(true)}>
+                      Stop writing
+                    </Button>
+                  </div>
+                )
+              )}
             </Row>
+          ) : quizzesLeft ? (
+            <ActionRow
+              title="The lessons are written, some quizzes may not be"
+              pill="Stopped"
+              detail={youStopped ? 'You stopped the writing. What is written is kept.' : run.stop_reason}
+            >
+              {startButton('Continue writing')}
+            </ActionRow>
           ) : (
             <Row
               state={done ? 'done' : 'todo'}
@@ -204,7 +247,7 @@ export default function BuildView({ product, setup, modules, goTo }) {
         </ul>
         {done && (
           <div style={{ marginTop: 12 }}>
-            <Button kind="primary" arrow onClick={() => goTo('review')}>
+            <Button kind={quizzesLeft && canEdit ? 'outline' : 'primary'} arrow onClick={() => goTo('review')}>
               Go to the review
             </Button>
           </div>
@@ -213,41 +256,49 @@ export default function BuildView({ product, setup, modules, goTo }) {
 
       <aside style={{ flex: '1 1 280px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
         <div className="tq-card" style={{ padding: '20px 24px', flexDirection: 'row', gap: 12, alignItems: 'flex-start' }}>
-          <Icon name="mail" size={20} stroke="#5B5773" style={{ marginTop: 2, flex: 'none' }} />
+          <Icon name="mail" size={20} stroke="var(--tq-muted)" style={{ marginTop: 2, flex: 'none' }} />
           <p className="tq-p">We email you when the course plan is ready, and again when the review is ready. You can leave this page.</p>
         </div>
       </aside>
 
-      <Modal
+      {stopOpen && (
+        <Confirm
+          title="Stop writing?"
+          action="Stop writing"
+          cancel="Keep writing"
+          onClose={() => setStopOpen(false)}
+          onAction={stop}
+          affected="The AI finishes the lesson or quiz it is working on, then stops. It uses no more AI credit until you continue."
+          kept="What is already written is kept."
+        />
+      )}
+
+      <Dialog
         open={planOpen}
         title={`Course plan: ${plural(n, 'module')}`}
-        onCancel={() => setPlanOpen(false)}
+        onClose={() => setPlanOpen(false)}
         width={720}
-        footer={
-          <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-            <Button onClick={() => setPlanOpen(false)}>{canEdit ? 'Not yet' : 'Close'}</Button>
-            {/* F-19 step 3d: change the plan first, in Edit course; its "Approve plan" approves it there */}
-            {canEdit && (
-              <Button
-                icon="pencil"
-                onClick={() => {
-                  setPlanOpen(false);
-                  goTo('course');
-                }}
-                disabled={approve.isPending}
-              >
-                Edit the plan
-              </Button>
-            )}
-            {canEdit && (
-              <Button kind="primary" onClick={() => approve.mutate()} disabled={approve.isPending}>
-                {approve.isPending ? 'Approving…' : 'Approve course plan'}
-              </Button>
-            )}
-          </div>
+        cancel={canEdit ? 'Not yet' : 'Close'}
+        // F-19 step 3d: change the plan first, in Edit course; its "Approve plan" approves it there
+        extra={
+          canEdit && (
+            <Button
+              icon="pencil"
+              onClick={() => {
+                setPlanOpen(false);
+                goTo('course');
+              }}
+              disabled={approve.isPending}
+            >
+              Edit the plan
+            </Button>
+          )
         }
+        action={canEdit ? 'Approve course plan' : undefined}
+        onAction={() => approve.mutate()}
+        busy={approve.isPending}
       >
-        <div className="tq-panel" style={{ gap: 16, maxHeight: '60vh', overflowY: 'auto' }}>
+        <div className="tq-panel" style={{ maxHeight: '60vh', overflowY: 'auto' }}>
           <p className="tq-p">Then the AI writes every lesson and quiz by itself and checks each question. We email you when the review is ready.</p>
           {approve.isError && (
             <p className="tq-error" role="alert">
@@ -263,7 +314,7 @@ export default function BuildView({ product, setup, modules, goTo }) {
                   {track.modules.map((m) => (
                     <li key={m.id} className="tq-li p12" style={{ alignItems: 'flex-start' }}>
                       <span className="tq-li-text">
-                        <span style={{ fontSize: 14, fontWeight: 600 }}>
+                        <span style={{ fontSize: 'var(--tq-t-text)', fontWeight: 600 }}>
                           {modules.indexOf(m) + 1}. {m.title}
                         </span>
                         <span className="tq-li-detail">{[...m.lessons.map((l) => l.title), 'quiz'].join(' · ')}</span>
@@ -274,7 +325,7 @@ export default function BuildView({ product, setup, modules, goTo }) {
               </div>
             ))}
         </div>
-      </Modal>
+      </Dialog>
     </div>
   );
 }

@@ -4,7 +4,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App } from 'antd';
 import dayjs from 'dayjs';
 import { Button, Card, LinkButton, PageHead, Pill } from '../../tq/ui.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { NO_PRODUCT_YET, ORG_ADMIN_ROLES, ROLES } from '../../constants/roles.js';
 import api, { errorMessage } from '../../services/api.js';
+import { productLink } from './product/steps.js';
 import DeleteProductDialog, { forgetProduct } from './DeleteProductDialog.jsx';
 
 /** "Today", "Yesterday", "5 days ago", else "12 Dec 2026". */
@@ -31,6 +34,8 @@ const nowrap = { whiteSpace: 'nowrap' };
 
 /** Products list, laid out as in the prototype. */
 export default function Products() {
+  const { user } = useAuth();
+  const isManager = user?.role === ROLES.PRODUCT_MANAGER;
   const [q, setQ] = useState('');
   const [deleting, setDeleting] = useState(null); // F-24: the product whose Delete dialog is open
   const { message } = App.useApp();
@@ -50,11 +55,17 @@ export default function Products() {
     <>
       <PageHead
         title="Products"
-        sub="Each product becomes a course: add it, the AI builds it, you review it and go live, then keep it up to date."
+        sub={
+          isManager
+            ? 'The products assigned to you. Review what the AI writes, and keep each course up to date.'
+            : 'Each product becomes a course: add it, the AI builds it, you review it and go live, then keep it up to date.'
+        }
         extra={
-          <LinkButton to="/admin/products/new" kind="primary">
-            Add a product
-          </LinkButton>
+          ORG_ADMIN_ROLES.includes(user?.role) && (
+            <LinkButton to="/admin/products/new" kind="primary">
+              Add a product
+            </LinkButton>
+          )
         }
       />
       <Card>
@@ -97,7 +108,7 @@ export default function Products() {
               {rows.length === 0 && !error && (
                 <tr>
                   <td colSpan={6} className="tq-empty">
-                    {isLoading ? 'Loading…' : products.length ? 'No product matches' : 'No products yet'}
+                    {isLoading ? 'Loading…' : products.length ? 'No product matches' : isManager ? NO_PRODUCT_YET : 'No products yet'}
                   </td>
                 </tr>
               )}
@@ -105,7 +116,7 @@ export default function Products() {
                 <tr key={p.id}>
                   <th scope="row">
                     <span style={{ display: 'flex', flexDirection: 'column', gap: 2, maxWidth: 280 }}>
-                      <Link to={`/admin/products/${p.id}`} style={{ color: '#120E35' }}>
+                      <Link to={`/admin/products/${p.id}`} style={{ color: 'var(--tq-plum)' }}>
                         {p.name}
                       </Link>
                       <span
@@ -125,11 +136,12 @@ export default function Products() {
                       <span>{p.step.detail}</span>
                     </span>
                   </td>
-                  <td>{p.step.waiting}</td>
+                  {/* Only a Super Admin can go live (P3) */}
+                  <td>{p.step.key === 'ready' && user?.role !== ROLES.SUPER_ADMIN ? 'A Super Admin: go live' : p.step.waitingAt && p.canEdit ? <Link to={productLink(p.id, p.step.waitingAt)}>{p.step.waiting}</Link> : p.step.waiting}</td>
                   <td>
                     <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                       {p.companies.map((c) => (
-                        <span key={c.id} className="tq-tag" style={{ minHeight: 26, padding: '2px 12px', fontSize: 12, ...nowrap }}>
+                        <span key={c.id} className="tq-tag" style={{ minHeight: 26, padding: '2px 12px', fontSize: 'var(--tq-t-label)', ...nowrap }}>
                           {c.name}
                           {c.owner && ' (owner)'}
                         </span>

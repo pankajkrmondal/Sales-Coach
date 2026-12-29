@@ -1,6 +1,17 @@
 import prisma from '../../config/database.js';
 import logger from '../../config/logger.js';
 import { AccessDenied } from '../../utils/errors.js';
+import { istPeriodStart } from '../../utils/time.js';
+
+const DAY = 86_400_000;
+const NAME_MAX = 255; // activity_log.resource_name
+
+/** G-06: "from" and "to" are days in India, both included, wherever the server runs. Default: the last 7 days. */
+export function istDayRange(from, to, now = new Date()) {
+  const toDate = to ? new Date(istPeriodStart('day', new Date(to)).getTime() + DAY - 1) : now;
+  const fromDate = from ? istPeriodStart('day', new Date(from)) : new Date(toDate.getTime() - 7 * DAY);
+  return { fromDate, toDate };
+}
 
 export async function list(user, filters) {
   const { from, to, resourceType, action, userId, organizationId, limit = 50, offset = 0 } = filters;
@@ -14,8 +25,7 @@ export async function list(user, filters) {
     : { organization_id: user.organization_id };
 
   // Date range filter (default: last 7 days). "to" is a day, so it includes the whole of that day.
-  const toDate = to ? new Date(`${to}T23:59:59.999`) : new Date();
-  const fromDate = from ? new Date(`${from}T00:00:00`) : new Date(toDate.getTime() - 7 * 24 * 60 * 60 * 1000);
+  const { fromDate, toDate } = istDayRange(from, to);
 
   where.created_at = { gte: fromDate, lte: toDate };
 
@@ -56,10 +66,12 @@ export async function getDetail(user, id) {
 /**
  * Writes one entry. The action it records has already happened, so a failed write is logged
  * on the server and never fails that action (returns null).
+ * Call it after the change, with the company that the thing belongs to. Never pass a password.
+ * Without a before state, `afterState.event` says in words what happened.
  */
 export async function capture(organizationId, userId, action, resourceType, resourceId, resourceName, beforeState, afterState, db = prisma) {
   try {
-    const changesSummary = beforeState && afterState ? summarizeChanges(beforeState, afterState) : null;
+    const changesSummary = beforeState && afterState ? summarizeChanges(beforeState, afterState) : afterState?.event || null;
     return await db.activity_log.create({
       data: {
         organization_id: organizationId,
@@ -67,7 +79,7 @@ export async function capture(organizationId, userId, action, resourceType, reso
         action,
         resource_type: resourceType,
         resource_id: resourceId,
-        resource_name: resourceName,
+        resource_name: String(resourceName ?? '').slice(0, NAME_MAX),
         before_state: beforeState,
         after_state: afterState,
         changes_summary: changesSummary,

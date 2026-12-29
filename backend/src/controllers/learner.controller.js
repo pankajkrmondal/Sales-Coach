@@ -50,6 +50,7 @@ export const getLesson = catchAsync(async (req, res) => {
       lessonsDone: module.lessonsDone,
       lessonsTotal: module.lessonsTotal,
       hasQuiz: module.hasQuiz,
+      quizReady: module.quizReady,
       quizPassed: module.quizPassed,
     },
     program: view.program,
@@ -101,8 +102,9 @@ export const ask = async (req, res) => {
     send('done', { messageId: result.messageId, cached: result.cached });
   } catch (err) {
     if (!abort.signal.aborted) {
-      const known = err.isOperational || err.statusCode;
-      if (!known) logger.error('Assistant failed', { error: err.message, stack: err.stack });
+      // An answer the AI layer could not use: the text for this screen says more than the general one
+      const known = (err.isOperational || err.statusCode) && err.name !== 'InvalidOutputError';
+      if (!known) logger.error('Assistant failed', { error: err.detail || err.message, stack: err.stack });
       send('error', { message: known ? err.message : 'The assistant could not answer just now. Please try again.' });
     }
   } finally {

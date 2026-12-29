@@ -26,7 +26,7 @@ const OVERVIEW_ALL = {
   ],
   stages: { counts: counts({ not_started: 2, learning: 5, sales: 1, practise: 3, certification: 1, certified: 4 }), total: 16 },
   week: { active: 9, activeMonth: 8, invited: 16, lessons: 23, quizFirstPass: null, quizFirstTries: 0, practiceCallsPerLearner: 2.5, practiceCalls: 5 },
-  help: [{ id: 'h1', name: 'Asha Rao', email: 'a@x.com', company: 'AAPNA', stage: 'learning', reason: 'No lesson finished for 9 days · on module 3' }],
+  help: [{ id: 'h1', name: 'Asha Rao', email: 'a@x.com', company: 'AAPNA', stage: 'learning', reason: 'No lesson finished for 9 days · on module 3', sameCompany: true, programId: 'prog1' }],
   stageByUser: {},
   learnersByProduct: { [PID]: 7, [PID2]: 2 },
   ai: { monthUsd: 12, perActiveLearnerUsd: 1.5 },
@@ -100,7 +100,7 @@ test.describe('F-23: admin Home on /admin/overview', () => {
       ['Course plan ready', 'Approve plan', `/admin/products/${PID2}?view=build`, 'waiting 3 days'],
       ['Module 14 is ready for review', 'Review module', `/admin/products/${PID}?view=review`, 'waiting 1 day'],
       ['Ready to go live', 'Go live', `/admin/products/${PID2}?view=golive`, 'since today'],
-      ['Neha Shah is waiting for approval', 'Review', '/admin/people', 'waiting 2 days'],
+      ['Neha Shah is waiting for approval', 'Review', '/admin/people?status=pending', 'waiting 2 days'],
     ];
     for (const [i, [title, cta, href, waiting]] of expected.entries()) {
       const row = rows.nth(i);
@@ -112,13 +112,13 @@ test.describe('F-23: admin Home on /admin/overview', () => {
 
     // Six stages with their counts, and the split bar
     const stageCard = (k) => page.locator(`.tq-stagecard[data-stage="${k}"]`);
-    for (const [k, label, n] of [['not_started', 'Not started', 2], ['learning', 'Learning', 5], ['sales', 'Sales training', 1], ['practise', 'Practise', 3], ['certification', 'Certification', 1], ['certified', 'Certified', 4]]) {
+    for (const [k, label, n] of [['not_started', 'Not started', 2], ['learning', 'Learning', 5], ['sales', 'Sales learning', 1], ['practise', 'Practise', 3], ['certification', 'Certification', 1], ['certified', 'Certified', 4]]) {
       await expect(stageCard(k)).toContainText(label);
       await expect(stageCard(k).locator('.n')).toHaveText(String(n));
     }
     await expect(page.getByText('all companies · 16 learners')).toBeVisible();
     await expect(page.locator('.tq-split > span')).toHaveCount(6);
-    await expect(page.getByRole('img', { name: /Not started 2, Learning 5, Sales training 1, Practise 3, Certification 1, Certified 4/ })).toBeVisible();
+    await expect(page.getByRole('img', { name: /Not started 2, Learning 5, Sales learning 1, Practise 3, Certification 1, Certified 4/ })).toBeVisible();
 
     // This week's figures; no first tries gives "–"
     const stats = page.locator('.tq-stats');
@@ -134,12 +134,12 @@ test.describe('F-23: admin Home on /admin/overview', () => {
     await expect(help.first()).toContainText('Learning');
     await expect(help.first()).toContainText('AAPNA');
     await expect(help.first()).toContainText('No lesson finished for 9 days');
-    await expect(help.first().getByRole('link', { name: 'View progress' })).toHaveAttribute('href', '/admin/people?q=Asha%20Rao');
+    await expect(help.first().getByRole('link', { name: 'View progress' })).toHaveAttribute('href', '/manager?program=prog1&learner=h1');
 
     // AI cost: today, this month, per active learner and the link to the breakdown
     await expect(page.getByText('$1.20')).toBeVisible();
     await expect(page.getByTestId('ai-per-learner')).toContainText('$1.50');
-    await expect(page.getByRole('link', { name: 'See AI usage' })).toHaveAttribute('href', '/admin/classic/ai-cost');
+    await expect(page.getByRole('link', { name: 'See AI cost' })).toHaveAttribute('href', '/admin/ai-cost');
     await expect(page.getByText('the caps are shared')).toHaveCount(0);
 
     // Products: the step in a few words and the learners

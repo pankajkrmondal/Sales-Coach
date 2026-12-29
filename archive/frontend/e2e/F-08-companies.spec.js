@@ -1,3 +1,4 @@
+// G-06 (28 Dec 2026): in no Playwright project (signs in through the real API and writes data). Covered by e2e/G-06-companies.spec.js.
 import { test, expect } from '@playwright/test';
 
 test.describe('F-08 Companies and Give a course', () => {

@@ -5,16 +5,16 @@
  *  - draftRevisionsForUpdate: an AI revision of each affected lesson, started only by an admin action.
  *    The four presets are notes added to today's AI rewrite; nothing new is sent to the AI.
  *  - approveUpdateWithRevisions: approves the change and the chosen revisions together, then rechecks the
- *    questions of the revised lessons.
+ *    questions of the revised lessons. Drafts that were not chosen are rejected with it.
  *  - rejectUpdate: rejects the change and its draft revisions.
  *  - listProductUpdates: one list, newest first.
  *
  * Nothing reaches learners before approval: a revision is a draft copy until approved.
  */
 import prisma from '../../config/database.js';
-import logger from '../../config/logger.js';
 import AppError from '../../utils/AppError.js';
-import { approvalBlocker, approveRevision, recheckLessonQuestions, startRevision } from '../course/lessonRevision.service.js';
+import { approvalBlocker, approveRevision, rewriteRunning, startRevision } from '../course/lessonRevision.service.js';
+import { recheckAfterChange } from '../quiz/questionPool.service.js';
 import { reviewContentUpdate } from './syncChanges.service.js';
 
 /** Preset name → note for the AI rewrite. */
@@ -84,8 +84,17 @@ export async function draftRevisionsForUpdate({ id, organizationId, userId, pres
   return { revisions, skipped };
 }
 
+/** Rejects the drafts of a decided change. Left open, they stayed hidden and came back with the lesson's next change. */
+async function rejectDrafts(updateId, userId) {
+  const { count } = await prisma.lesson_revisions.updateMany({
+    where: { content_update_id: updateId, status: 'draft' },
+    data: { status: 'rejected', reviewed_by: userId, reviewed_at: new Date() },
+  });
+  return count;
+}
+
 /**
- * Approves the change and the revisions picked. All revisions are checked first, so a blocked one
+ * Approves the change and the revisions picked; its other drafts are rejected. All revisions are checked first, so a blocked one
  * stops the whole approval and nothing is half done. The questions of every revised lesson are
  * rechecked afterwards; if that fails, the approval stands and the lessons are named.
  */
@@ -100,6 +109,9 @@ export async function approveUpdateWithRevisions({ id, organizationId, userId, r
     const blocker = approvalBlocker(r, r.lesson);
     if (blocker) throw new AppError(`${r.lesson.title}: ${blocker}`, 409);
   }
+  const open = await prisma.lesson_revisions.findMany({ where: { content_update_id: update.id, status: 'draft' }, include: { lesson: true } });
+  const writing = open.find((r) => rewriteRunning(r));
+  if (writing) throw new AppError(`${writing.lesson.title}: The AI rewrite is still running. Wait for it to finish.`, 409);
 
   const lessonIds = [];
   let questionsToRecheck = 0;
@@ -109,31 +121,28 @@ export async function approveUpdateWithRevisions({ id, organizationId, userId, r
     lessonIds.push(r.lesson_id);
   }
   const decided = await reviewContentUpdate({ id: update.id, decision: 'approved', userId, organizationId });
+  const rejectedRevisions = await rejectDrafts(update.id, userId);
 
-  let rechecked = 0;
-  const recheckFailed = [];
-  for (const lessonId of lessonIds) {
-    try {
-      const out = await recheckLessonQuestions({ lessonId, userId });
-      rechecked += out.checked || 0;
-    } catch (err) {
-      if (err instanceof AppError && err.statusCode === 409) continue; // no questions waiting
-      logger.warn('Recheck after update failed', { lessonId, error: err.message });
-      recheckFailed.push(lessonId);
-    }
-  }
-  return { update: decided.update, result: decided.result, approvedRevisions: revisions.length, questionsToRecheck, rechecked, recheckFailed };
+  // All at the same time: each lesson is one AI call of some seconds, and the admin waits for the answer
+  const checks = await Promise.all(lessonIds.map((lessonId) => recheckAfterChange({ lessonId, userId })));
+  const sum = (key) => checks.reduce((n, c) => n + c[key], 0);
+  const recheckFailed = lessonIds.filter((_, i) => checks[i].failed);
+  return {
+    update: decided.update,
+    result: decided.result,
+    approvedRevisions: revisions.length,
+    rejectedRevisions,
+    questionsToRecheck,
+    recheck: { checked: sum('checked'), flagged: sum('flagged'), waiting: sum('waiting'), failed: recheckFailed.length > 0 },
+    recheckFailed,
+  };
 }
 
-/** Rejects the change and any draft revisions made for it. */
+/** Rejects the change and any draft revisions made for it, also one that the AI still writes. */
 export async function rejectUpdate({ id, organizationId, userId }) {
   const update = await loadPending(id, organizationId);
-  const drafts = await prisma.lesson_revisions.updateMany({
-    where: { content_update_id: update.id, status: 'draft', NOT: { ai_status: 'running' } },
-    data: { status: 'rejected', reviewed_by: userId, reviewed_at: new Date() },
-  });
   const decided = await reviewContentUpdate({ id: update.id, decision: 'rejected', userId, organizationId });
-  return { update: decided.update, rejectedRevisions: drafts.count };
+  return { update: decided.update, rejectedRevisions: await rejectDrafts(update.id, userId) };
 }
 
 /** How a change reads in the list: what changed, where, and what it touches. Pure. */

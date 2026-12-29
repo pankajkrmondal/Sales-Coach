@@ -48,17 +48,25 @@ export async function assertWithinBudget(route) {
     const spent = await spendSince(since);
     if (spent >= caps[period]) {
       logger.warn('AI budget reached', { period, spent, cap: caps[period], route });
-      throw new BudgetExceededError();
+      throw BudgetExceededError.reached(period);
     }
     if (routeCaps[period] !== undefined) {
       const routeSpent = await spendSince(since, route);
       if (routeSpent >= routeCaps[period]) {
         logger.warn('AI route budget reached', { period, route, spent: routeSpent, cap: routeCaps[period] });
-        throw new BudgetExceededError();
+        throw BudgetExceededError.reached(period);
       }
     }
   }
   cached = { at: Date.now(), key: cacheKey, result: 'ok' };
+}
+
+/** The limits at which the AI stops: from the settings file, or the ones saved in ai_budget when there are any. */
+export async function budgetCaps() {
+  const caps = { day: config.ai.caps.dailyUsd, month: config.ai.caps.monthlyUsd };
+  const rows = await prisma.ai_budget.findMany({ where: { scope: 'environment', scope_key: 'all' } });
+  for (const row of rows) caps[row.period] = Number(row.cap_usd);
+  return caps;
 }
 
 /**
@@ -67,9 +75,7 @@ export async function assertWithinBudget(route) {
  * @returns {Promise<{ day: { spent: number, cap: number, left: number }, month: { spent: number, cap: number, left: number } }>}
  */
 export async function budgetHeadroom() {
-  const caps = { day: config.ai.caps.dailyUsd, month: config.ai.caps.monthlyUsd };
-  const rows = await prisma.ai_budget.findMany({ where: { scope: 'environment', scope_key: 'all' } });
-  for (const row of rows) caps[row.period] = Number(row.cap_usd);
+  const caps = await budgetCaps();
   const out = {};
   for (const period of ['day', 'month']) {
     const spent = await spendSince(periodStart(period));
