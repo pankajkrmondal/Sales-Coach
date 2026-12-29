@@ -58,7 +58,7 @@ try {
     const r = await writeModuleLessons({
       moduleId: m.id,
       onLesson: ({ lesson, result, error }) => {
-        if (error) return console.log(`   ❌ ${lesson.title}: ${error.message}`);
+        if (error) return console.log(`   ❌ ${lesson.title}: ${error.detail || error.message}`);
         const note = result.skipped ? 'approved: skipped' : result.cached ? 'from cache' : `$${result.costUsd.toFixed(4)}`;
         console.log(`   ✅ ${lesson.title} (${note})${result.warnings.length ? ` ⚠ ${result.warnings.join(' ')}` : ''}`);
       },

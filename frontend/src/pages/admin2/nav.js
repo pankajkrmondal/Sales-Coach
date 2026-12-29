@@ -22,6 +22,7 @@ export function menuFor(role) {
       {
         label: 'System',
         items: [
+          { to: '/admin/ai-cost', icon: 'dollar', label: 'AI cost', match: (p) => p.startsWith('/admin/ai-cost') },
           { to: '/admin/settings', icon: 'settings', label: 'Settings', match: (p) => p.startsWith('/admin/settings') },
           { to: '/admin/activity-log', icon: 'activity', label: 'Activity log', match: (p) => p.startsWith('/admin/activity-log') },
         ],
@@ -47,6 +48,23 @@ export function menuFor(role) {
         items: [
           { to: '/admin/settings', icon: 'settings', label: 'Settings', match: (p) => p.startsWith('/admin/settings') },
           { to: '/admin/activity-log', icon: 'activity', label: 'Activity log', match: (p) => p.startsWith('/admin/activity-log') },
+        ],
+      },
+    ];
+  }
+
+  // P3: their own products only; the server limits the lists
+  if (role === 'product_manager') {
+    return [
+      {
+        label: 'Overview',
+        items: [{ to: '/admin', icon: 'home', label: 'Home', match: (p) => p === '/admin' }],
+      },
+      {
+        label: 'Manage',
+        items: [
+          { to: '/admin/products', icon: 'products', label: 'Products', match: (p) => p.startsWith('/admin/products') },
+          { to: '/learn', icon: 'preview', label: 'Course preview', match: (p) => p.startsWith('/learn') },
         ],
       },
     ];

@@ -8,6 +8,7 @@
  * (Linux servers: `npx playwright install --with-deps chromium`, needs sudo).
  */
 import logger from '../../config/logger.js';
+import { assertAllowed, startGuardProxy } from './addressCheck.js';
 
 // Generic client name; never send personal or project details to outside sites.
 const USER_AGENT = 'Mozilla/5.0 (compatible; SalesCoachBot/0.1; +content indexing)';
@@ -17,6 +18,7 @@ const BLOCKED = new Set(['image', 'font', 'media']);
 
 let browserPromise = null;
 let idleTimer = null;
+let proxy = null;
 
 async function getBrowser() {
   if (!browserPromise) {
@@ -27,9 +29,12 @@ async function getBrowser() {
       } catch {
         throw new Error('The browser reader is not installed. Run "npm install" and "npx playwright install chromium" in backend.');
       }
+      // Plan item 10: every request of the browser goes through the address check, also redirects and scripts
+      proxy = await startGuardProxy();
       try {
-        return await chromium.launch({ headless: true });
+        return await chromium.launch({ headless: true, proxy: { server: proxy.url, bypass: '<-loopback>' } });
       } catch (err) {
+        proxy.close();
         throw new Error(`Could not start the headless browser (run "npx playwright install chromium" in backend): ${err.message.split('\n')[0]}`);
       }
     })();
@@ -49,6 +54,7 @@ function scheduleIdleClose() {
  * rendered HTML and the final URL (after redirects).
  */
 export async function fetchRenderedHtml(url, { timeoutMs = 45_000, settleMs = 8_000 } = {}) {
+  assertAllowed(url);
   const browser = await getBrowser();
   clearTimeout(idleTimer);
   const context = await browser.newContext({ userAgent: USER_AGENT, javaScriptEnabled: true, serviceWorkers: 'block' });
@@ -69,6 +75,7 @@ export async function fetchRenderedHtml(url, { timeoutMs = 45_000, settleMs = 8_
 export async function closeBrowser() {
   clearTimeout(idleTimer);
   const pending = browserPromise;
+  const pendingProxy = proxy;
   browserPromise = null;
   if (!pending) return;
   try {
@@ -76,5 +83,7 @@ export async function closeBrowser() {
     await browser.close();
   } catch (err) {
     logger.debug?.('Browser close failed', { error: err.message });
+  } finally {
+    pendingProxy?.close();
   }
 }

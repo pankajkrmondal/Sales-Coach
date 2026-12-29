@@ -2,7 +2,8 @@ import prisma from '../config/database.js';
 import config from '../config/index.js';
 import { USER_STATUS } from '../config/roles.js';
 import { istPeriodStart } from '../utils/time.js';
-import { getQueue, QUEUES } from '../queues/index.js';
+import { budgetCaps } from '../ai/budget.js';
+import { QUEUES } from '../queues/index.js';
 import AppError from '../utils/AppError.js';
 import catchAsync from '../utils/catchAsync.js';
 import { reviewContentUpdate as reviewUpdate } from '../services/sync/syncChanges.service.js';
@@ -14,7 +15,7 @@ import { accessibleProductIds } from '../services/users/access.service.js';
 import { adminOverview } from '../services/scoring/overview.service.js';
 import { defaultProgramSettings } from '../config/programDefaults.js';
 import { QUIZ_PASS_MARK } from '../services/quiz/quiz.service.js';
-import { orgWhere, productOrgWhere } from '../services/users/policy.js';
+import { canManageUser, orgWhere, productOrgWhere } from '../services/users/policy.js';
 import * as productStatus from '../services/admin/productStatus.service.js';
 // Retired in F-23 (19 Dec 2026): the admin Home uses GET /admin/overview (services/scoring/overview.service.js),
 // which has every company, the six learner stages and real help reasons. Kept for reference;
@@ -24,13 +25,17 @@ import * as productStatus from '../services/admin/productStatus.service.js';
 /** AI cost page data: spend today and this month, by route, plus daily spend for the last 14 days (doc 09 step 6.4). */
 export const aiUsage = catchAsync(async (req, res) => {
   const result = {};
-  const daily = await prisma.$queryRaw`
+  const caps = await budgetCaps();
+  // Fourteen whole IST days, today included; a day without AI calls counts as 0
+  const days = Array.from({ length: 14 }, (_, i) => new Date(istPeriodStart('day').getTime() - (13 - i) * 86_400_000));
+  const rows = await prisma.$queryRaw`
     SELECT to_char(date_trunc('day', created_at AT TIME ZONE 'Asia/Kolkata'), 'YYYY-MM-DD') AS day,
            SUM(cost_usd)::float AS cost_usd, COUNT(*)::int AS calls
     FROM ai_usage_log
-    WHERE environment = ${config.env} AND created_at >= now() - interval '14 days'
+    WHERE environment = ${config.env} AND created_at >= ${days[0]}
     GROUP BY 1 ORDER BY 1`;
-  result.daily = daily;
+  const byDay = new Map(rows.map((r) => [r.day, r]));
+  result.daily = days.map(istDate).map((day) => byDay.get(day) || { day, cost_usd: 0, calls: 0 });
   for (const period of ['day', 'month']) {
     const since = istPeriodStart(period);
     const rows = await prisma.ai_usage_log.groupBy({
@@ -42,7 +47,7 @@ export const aiUsage = catchAsync(async (req, res) => {
     result[period] = {
       since,
       totalUsd: rows.reduce((n, r) => n + Number(r._sum.cost_usd || 0), 0),
-      capUsd: period === 'day' ? config.ai.caps.dailyUsd : config.ai.caps.monthlyUsd,
+      capUsd: caps[period],
       byRoute: rows.map((r) => ({
         route: r.route,
         model: r.model,
@@ -62,6 +67,7 @@ export const aiUsage = catchAsync(async (req, res) => {
 // Routes a learner's own use triggers; every other route is course building (doc 15, Phase 5)
 const LEARNER_ROUTES = new Set([
   'assistant_answer', 'roleplay_practice', 'roleplay_certification', 'score_practice', 'score_certification', 'practice_persona',
+  'drill_customer', 'drill_feedback',
 ]);
 const IST = '+05:30';
 const istDate = (d) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
@@ -147,12 +153,18 @@ export const runSyncNow = catchAsync(async (req, res) => {
   if (!product) throw new AppError('Product not found.', 404);
   // Kept on the product until a check finishes, so a retry at night still pairs the pages
   if (req.body?.moved_from) await setPendingMove(product.id, req.body.moved_from);
-  const job = await getQueue(QUEUES.WEBSITE_SYNC).add(
+  const jobId = await enqueue(
+    QUEUES.WEBSITE_SYNC,
     'website-sync',
     { productId: product.id, initial: false, requestedBy: req.user.id },
-    { jobId: `sync-${product.id}-${Date.now()}` },
+    {
+      jobId: `sync-${product.id}-${Date.now()}`,
+      // A second click joins the check that waits or runs. After a move, a running check may have started with the
+      // old address, so one more follows it.
+      deduplication: { id: `sync-${product.id}`, ...(req.body?.moved_from ? { keepLastIfActive: true } : {}) },
+    },
   );
-  res.status(202).json({ success: true, jobId: job.id });
+  res.status(202).json({ success: true, jobId });
 });
 
 /** Self-registered users waiting for approval. */
@@ -170,6 +182,7 @@ export const approveUser = catchAsync(async (req, res) => {
     where: { id: req.params.userId, ...orgWhere(req.user) },
   });
   if (!user) throw new AppError('User not found.', 404);
+  if (!canManageUser(req.user, user)) throw new AppError('You cannot approve this user.', 403);
   if (user.status !== USER_STATUS.PENDING) throw new AppError('This user is not waiting for approval.', 409);
   if (user.source === 'self_signup' && !user.email_verified_at) {
     throw new AppError('This person has not verified their email yet.', 409);
@@ -178,6 +191,7 @@ export const approveUser = catchAsync(async (req, res) => {
     where: { id: user.id },
     data: { status: USER_STATUS.ACTIVE, approved_by: req.user.id, approved_at: new Date() },
   });
+  await capture(user.organization_id, req.user.id, 'APPROVE', 'USER', user.id, user.name, { status: user.status }, { status: USER_STATUS.ACTIVE });
   res.json({ success: true });
 });
 
@@ -193,19 +207,24 @@ export const signupSettings = catchAsync(async (req, res) => {
 });
 
 export const updateSignupSetting = catchAsync(async (req, res) => {
+  const old = await prisma.app_settings.findUnique({ where: { key: 'signup_enabled' } });
   await prisma.app_settings.upsert({
     where: { key: 'signup_enabled' },
     create: { key: 'signup_enabled', value: req.body.enabled, updated_by: req.user.id },
     update: { value: req.body.enabled, updated_by: req.user.id },
   });
+  // It is a setting of the whole app, so it is kept under the admin's own company
+  const org = req.user.organization_id;
+  await capture(org, req.user.id, 'UPDATE', 'SETTINGS', org, 'Public sign-up', { enabled: old ? old.value === true : config.signup.enabledDefault }, { enabled: req.body.enabled });
   res.json({ success: true, enabled: req.body.enabled });
 });
 
-/** Publishes or unpublishes a product: published products appear in the sign-up list. */
+/** Sets a live product back to draft (8A: the route takes nothing else). Learners who have the course keep it. */
 export const updateProductStatus = catchAsync(async (req, res) => {
   const product = await prisma.products.findFirst({ where: { id: req.params.productId, ...orgWhere(req.user) } });
   if (!product) throw new AppError('Product not found.', 404);
   const updated = await prisma.products.update({ where: { id: product.id }, data: { status: req.body.status } });
+  await capture(product.organization_id, req.user.id, 'UPDATE', 'PRODUCT', product.id, product.name, { status: product.status }, { status: updated.status });
   res.json({ success: true, product: { id: updated.id, name: updated.name, status: updated.status } });
 });
 
@@ -234,6 +253,13 @@ export const contentUpdates = catchAsync(async (req, res) => {
   });
 });
 
+/** G-06: the decision on an update is logged under the company of its product, not the admin's own. */
+async function logDecision(user, update, decision, counts = {}) {
+  const product = await prisma.products.findUnique({ where: { id: update.product_id }, select: { organization_id: true } });
+  await capture(product?.organization_id, user.id, decision === 'approved' ? 'APPROVE' : 'REJECT', 'CONTENT_UPDATE', update.id,
+    update.summary || update.url, { status: 'pending' }, { status: decision, ...counts });
+}
+
 /** Approve or reject one daily-sync item (doc 09 step 6.5). */
 export const reviewContentUpdate = catchAsync(async (req, res) => {
   const result = await reviewUpdate({
@@ -242,6 +268,7 @@ export const reviewContentUpdate = catchAsync(async (req, res) => {
     userId: req.user.id,
     organizationId: req.user.organization_id,
   });
+  await logDecision(req.user, result.update, req.body.decision);
   res.json({ success: true, ...result });
 });
 
@@ -297,13 +324,14 @@ export const approveUpdate = catchAsync(async (req, res) => {
   const out = await keepUpToDate.approveUpdateWithRevisions({
     id: req.params.id, organizationId: updateOrg(req.user), userId: req.user.id, revisionIds: req.body.revisionIds,
   });
-  await capture(req.user.organization_id, req.user.id, 'APPROVE', 'CONTENT_UPDATE', out.update.id, out.update.summary || out.update.url, { status: 'pending' }, { status: 'approved', revisions: out.approvedRevisions }).catch(() => {});
+  await logDecision(req.user, out.update, 'approved', { approvedRevisions: out.approvedRevisions, rejectedRevisions: out.rejectedRevisions });
   res.json({ success: true, ...out });
 });
 
 /** Rejects a change and its draft revisions (F-16). */
 export const rejectUpdate = catchAsync(async (req, res) => {
   const out = await keepUpToDate.rejectUpdate({ id: req.params.id, organizationId: updateOrg(req.user), userId: req.user.id });
+  await logDecision(req.user, out.update, 'rejected', { rejectedRevisions: out.rejectedRevisions });
   res.json({ success: true, ...out });
 });
 
@@ -332,7 +360,7 @@ export const rejectUpdate = catchAsync(async (req, res) => {
 /** Product overview: step and review parts (F-12). */
 export const getProductOverview = catchAsync(async (req, res) => {
   const loaded = await prisma.products.findUnique({
-    where: { id: req.params.id },
+    where: { id: req.params.productId },
     select: { id: true, organization_id: true, name: true, slug: true, status: true, created_at: true, ...productStatus.STATUS_SELECT },
   });
 

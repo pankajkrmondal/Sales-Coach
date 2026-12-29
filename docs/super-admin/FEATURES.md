@@ -23,7 +23,7 @@ One feature per chat, in this order. Pick the first **Open** feature whose depen
 | F-09 | Settings and Home v1 | F-02 | Done (16 Dec) | [WORK_LOG](../WORK_LOG.md) |
 | F-10 | Activity log | F-02 | **Done** (16 Dec) | [features/F-10-activity-log.md](features/F-10-activity-log.md) |
 | F-11 | Invitations by email | F-07 | Parked: testing pending | [features/F-11-invitations-email.md](features/F-11-invitations-email.md) |
-| F-12 | Dashboard service and Home v2 | F-09, F-10 | **Done** (16 Dec) | [features/F-12-dashboard-service-and-home-v2.md](features/F-12-dashboard-service-and-home-v2.md) |
+| F-12 | Dashboard service and Home v2 | F-09, F-10 | Replaced by F-23 (19 Dec); service archived 29 Dec | [features/F-12-dashboard-service-and-home-v2.md](features/F-12-dashboard-service-and-home-v2.md) |
 | F-13 | Build flow: one pause, emails, quiz before live | F-05 | Parked: testing pending (AI question build and email delivery) | [features/F-13-build-flow.md](features/F-13-build-flow.md) |
 | F-14 | Approve a module in one click | F-06, F-13 | **Done** (16 Dec; live API run pending) | [features/F-14-approve-module.md](features/F-14-approve-module.md) |
 | F-15 | Go live and certification rules | F-12, F-11 | Parked: built and unit-tested (16 Dec); real-API run, full Playwright suite and email check pending | [features/F-15-go-live-and-certification-rules.md](features/F-15-go-live-and-certification-rules.md) |
@@ -41,10 +41,12 @@ One feature per chat, in this order. Pick the first **Open** feature whose depen
 | G-03 | Default customer roles, objection groups and AI buyers for every product (MeraWork's as the default), editable by the admin only; "Build buyers" in Review (buyers only from the admin: done in F-21 step 7) | F-21, F-24, F-25 (its AI buyers tab holds the editors) | **Done** (19 Dec; unit 224 of 224, stubbed g03 9 of 9 and all stubbed 182 of 182, both builds; live AI run in G-05; not committed) | [features/G-03-default-buyers.md](features/G-03-default-buyers.md) |
 | G-04 | Add a buyer out of Beta, with a mood and a short prompt set by the admin | G-03 | **Done** (20 Dec; unit 237 of 237, stubbed g04 11 of 11, all other stubbed 185 + 8 rerun alone 8 of 8, both builds, read-only look at MeraWork; live AI run in G-05; Rohit to be told; not committed) | [features/G-04-buyer-mood-prompt.md](features/G-04-buyer-mood-prompt.md) |
 | G-05 | Live run in Internal, end to end (invite, add, AI build, review, go live, learner to certificate) | G-01 to G-04, F-21 | Open: needs OpenRouter credit above the $10 floor and a new email secret | |
-| G-06 | Super Admin check fixes: 15 bugs and 9 gaps found on 21 Dec (Companies, People, Teams, Settings, Go live, Activity log, public sign-up off); P0 tasks due for the 23 Dec deploy | G-01 to G-04 | Open: handed over 21 Dec (plan only, no code yet) | [features/G-06-super-admin-check.md](features/G-06-super-admin-check.md) |
-| G-07 | One Learning stage (Product learning + Sales learning under one menu group, 3 stages) and sales basics as AI chat drills in Practise ("Practise the basics"); Try it leaves the sales topics. Changes Sachin's 17 Dec decision | Sachin's decision | **Prototype done; real app next** (approved by Sachin 21 Dec, all as proposed; built in the prototype 21 Dec, not committed; the real app follows in its own plan) | [G-07](features/G-07-learning-and-practise.md) · [Design canvas](https://claude.ai/artifact/CsWuGyr32ZhLcn8YtdQQJQ) · [Design images](../g07-design/README.md) · [WORK_LOG](../WORK_LOG.md) |
+| G-06 | Super Admin check fixes: 15 bugs and 9 gaps found on 21 Dec (Companies, People, Teams, Settings, Go live, Activity log, public sign-up off); P0 tasks due for the 23 Dec deploy | G-01 to G-04 | **In progress** (28 Dec): it is now steps 1 to 3 of the closing plan. Step 1 (items 1 to 11 and 41), step 2 (items 12 to 22, 24 and 25: Companies, People, Teams, Settings, sign-up, Go live), step 3 (items 23 and 26 to 32: activity log, Updates, Review, buyers) and the server fixes of step 4 (items 34 to 40 and 42 to 48) are done, and step 6 (packages 6A to 6H) on 29 Dec; not committed | [features/G-06-super-admin-check.md](features/G-06-super-admin-check.md) |
+| G-07 | One Learning stage (Product learning + Sales learning under one menu group, 3 stages) and sales basics as AI chat drills in Practise ("Practise the basics"); Try it leaves the sales topics. Changes Sachin's 17 Dec decision | Sachin's decision | **Done in the real app** (29 Dec, step 7 of the closing plan; not checked live, not committed). Before that: (approved by Sachin 21 Dec, all as proposed; built in the prototype 21 Dec, not committed; the real app follows in its own plan) | [G-07](features/G-07-learning-and-practise.md) · [Design canvas](https://claude.ai/artifact/CsWuGyr32ZhLcn8YtdQQJQ) · [Design images](../g07-design/README.md) · [WORK_LOG](../WORK_LOG.md) |
+| G-08 | "Forgot password?" by email: a 6-digit code and a new password | G-06 | **Built** (28 Dec, package 6D), waits for one database addition (`email_verifications.purpose`); not checked live; not committed | [features/G-08-password-reset.md](features/G-08-password-reset.md) |
+| G-09 | One look for every screen: shared design parts, sign-in screens, tab names, phone menu bar, automatic design check | G-06 | **Shared parts done** (28 Dec), step 5 of the closing plan; **admin screens done** (29 Dec, package 6H); **learner screens done** (29 Dec, package 7F); not committed | [WORK_LOG](../WORK_LOG.md) |
 | L-01 | TrainIQ name in backend strings and emails | Trademark check | Parked: waits for the trademark check | |
-| L-02 | Retire the old ("classic") admin screens | F-06 to F-17 | Parked: January | |
+| L-02 | Retire the old ("classic") admin screens | F-06 to F-17 | Done 29 Dec (package 8A), not checked live; files in `archive/` | |
 
 ---
 
@@ -333,7 +335,7 @@ Read these before designing the feature they affect.
   - pure `productStep` and `reviewParts`;
   - `GET /admin/products/:id/overview`;
   - `listProducts` gains `step`.
-- `services/admin/dashboard.service.js`:
+- `services/admin/dashboard.service.js` (in `archive/` since 29 Dec 2026):
   - pure `learnerStage`, `helpReasons`, `actionItems`;
   - set-based queries over enrolments, lesson progress, quiz attempts, roleplay sessions and certificates, with no per-learner loop;
   - 60 s cache.

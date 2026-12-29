@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { App } from 'antd';
+import { askToLeave } from '../../../../tq/Dialog.jsx';
 
 /**
  * F-19: which editor is open, and whether it has unsaved changes. Shared by the Course view and Review (step 3d).
@@ -26,15 +27,9 @@ export default function useEditing() {
 
   const guard = (then) => {
     if (!dirtyRef.current) return then();
-    modal.confirm({
-      title: 'Leave without saving?',
-      content: 'Your changes are not saved yet.',
-      okText: 'Leave without saving',
-      cancelText: 'Keep editing',
-      onOk: () => {
-        dirtyRef.current = false;
-        then();
-      },
+    askToLeave(modal, () => {
+      dirtyRef.current = false;
+      then();
     });
   };
   const open = (next) => guard(() => setEditing(next));

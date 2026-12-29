@@ -1,7 +1,10 @@
+import { forwardRef, useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Popover } from 'antd';
 import Icon, { LogoMark } from './icons.jsx';
 import { STAGE_LABEL } from './data.js';
 import { initials } from './format.js';
+import usePageTitle from './usePageTitle.js';
 
 /**
  * The building blocks of the approved boards, as small React parts. The look lives in
@@ -28,9 +31,11 @@ export function BetaTag({ sm = true }) {
 
 /**
  * Page title block: breadcrumb or a spaced label (kicker), h1 with an optional pill, one
- * line under it, and an optional field on the right.
+ * line under it, and an optional field on the right. Its title also names the browser tab;
+ * give tab when the title is not plain text.
  */
-export function PageHead({ crumbs, tags, kicker, title, pill, sub, lead, extra, tight }) {
+export function PageHead({ crumbs, tags, kicker, title, pill, sub, lead, extra, tight, tab }) {
+  usePageTitle(tab ?? title);
   return (
     <div className="tq-head">
       <div className={cx('tq-head-text', tight && 'tight')} style={{ flex: '1 1 480px' }}>
@@ -79,10 +84,11 @@ export function Card({ title, dim, size, extra, children, className, style, as: 
   );
 }
 
+/** A message in the page. tone: none (violet), warn, or bad (something failed: read out at once). */
 export function Band({ children, tone, icon = 'info' }) {
   return (
-    <div className={cx('tq-band', tone)} role="note">
-      <Icon name={icon} size={20} stroke={tone === 'warn' ? '#7A4E00' : '#3D22A3'} style={{ marginTop: 1 }} />
+    <div className={cx('tq-band', tone)} role={tone === 'bad' ? 'alert' : 'note'}>
+      <Icon name={icon} size={20} stroke={`var(--tq-${{ warn: 'warn', bad: 'bad' }[tone] ?? 'violet-dark'})`} style={{ marginTop: 1 }} />
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8, flex: 1, minWidth: 0 }}>{children}</div>
     </div>
   );
@@ -149,17 +155,17 @@ export function Dot({ state, n, icon }) {
   );
 }
 
-/** Add, Build, Review, Go live (and Keep up to date once live). */
-export function StepTracker({ steps, active, onPick }) {
+/** Add, Build, Review, Go live (and Keep up to date once live). oneLine: the finished steps show only their name. */
+export function StepTracker({ steps, active, onPick, oneLine }) {
   return (
-    <ol aria-label="Steps" className={cx('tq-steps', steps.length > 4 && 'five')}>
+    <ol aria-label="Steps" className={cx('tq-steps', steps.length > 4 && 'five', oneLine && 'oneline')}>
       {steps.map((s, idx) => {
         const body = (
           <>
             <Dot state={s.state} n={idx + 1} icon={s.icon} />
             <span className="tq-step-text">
               <span className="tq-step-label">{s.label}</span>
-              <span className={cx('tq-step-note', s.noteTone)}>{s.note}</span>
+              <span className={oneLine && s.state === 'done' ? 'tq-sr' : cx('tq-step-note', s.noteTone)}>{s.note}</span>
             </span>
           </>
         );
@@ -180,11 +186,22 @@ export function StepTracker({ steps, active, onPick }) {
   );
 }
 
-/** Buttons as on the boards: primary (violet gradient), outline (white), chip; sizes sm and lg. */
-export function Button({ kind = 'outline', size, arrow, icon, after, w6, children, className, type = 'button', ...rest }) {
+/**
+ * Buttons as on the boards: primary (violet) for the one main action, outline (white) for the rest,
+ * danger (red) for what cannot be undone, chip; sizes sm and lg; block for the full width.
+ * loading: the text stays, and a second click does nothing.
+ */
+export function Button({ kind = 'outline', size, arrow, icon, after, w6, block, loading = false, disabled, children, className, type = 'button', ...rest }) {
   return (
-    <button type={type} className={cx('tq-btn', kind, size, w6 && 'w6', className)} {...rest}>
-      {icon && <Icon name={icon} size={16} />}
+    <button
+      type={type}
+      className={cx('tq-btn', kind, size, w6 && 'w6', block && 'block', className)}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
+      {...rest}
+    >
+      {loading && <span className="tq-spin" aria-hidden="true" />}
+      {icon && !loading && <Icon name={icon} size={16} />}
       {children}
       {after && <Icon name={after} size={16} width={2} />}
       {arrow && <Icon name="arrow" size={16} width={2} />}
@@ -203,6 +220,52 @@ export function LinkButton({ to, kind = 'outline', size, arrow, after, w6, child
   );
 }
 
+/** A small square button with only a picture. label: what it does, for screen readers and as its tooltip. */
+export function IconButton({ icon, label, plain, size = 16, ...rest }) {
+  return (
+    <button type="button" className={plain ? 'tq-iconbtn plain' : 'tq-iconbtn'} aria-label={label} title={label} {...rest}>
+      <Icon name={icon} size={size} width={2} />
+    </button>
+  );
+}
+
+/** The × on a tag. */
+export function RemoveTag({ label, onClick }) {
+  return (
+    <button type="button" aria-label={label} onClick={onClick}>
+      ×
+    </button>
+  );
+}
+
+/** A wide line that opens and closes what is below it. controls: the id of that part. */
+export function Fold({ open, onToggle, controls, children }) {
+  return (
+    <button type="button" className="tq-disclosure" aria-expanded={open} aria-controls={open ? controls : undefined} onClick={onToggle}>
+      {children}
+      <Icon name="chevron" />
+    </button>
+  );
+}
+
+/** A whole block that can be pressed: a part of a checklist, the account card. className gives its look. */
+export const PressCard = forwardRef(function PressCard({ className, children, ...rest }, ref) {
+  return (
+    <button ref={ref} type="button" className={className} {...rest}>
+      {children}
+    </button>
+  );
+});
+
+/** D11: why the buttons beside an editor are locked. */
+export function SaveFirst({ show }) {
+  return show ? (
+    <p className="tq-help full" role="status">
+      Save your changes first. That opens the locked buttons.
+    </p>
+  ) : null;
+}
+
 export function TextLink({ onClick, children, w5, ...rest }) {
   return (
     <button type="button" className={cx('tq-linkbtn', w5 && 'w5')} onClick={onClick} {...rest}>
@@ -211,9 +274,24 @@ export function TextLink({ onClick, children, w5, ...rest }) {
   );
 }
 
+/** A label, a control, its help and its error. Both texts are linked to the control, for screen readers. */
 export function Field({ label, htmlFor, help, error, sm, optional, children, style }) {
+  const box = useRef(null);
+  const id = useId();
+  const texts = [help && `${id}help`, error && `${id}error`].filter(Boolean).join(' ');
+  const invalid = !!error;
+
+  // The control may sit deep inside the children, so it is found on the page. What it sets itself stays.
+  useEffect(() => {
+    const control = (htmlFor && box.current.querySelector(`[id="${htmlFor}"]`)) || box.current.querySelector('input, select, textarea');
+    if (!control) return undefined;
+    const added = Object.entries({ 'aria-describedby': texts, 'aria-invalid': invalid && 'true' }).filter(([k, v]) => v && !control.hasAttribute(k));
+    added.forEach(([k, v]) => control.setAttribute(k, v));
+    return () => added.forEach(([k]) => control.removeAttribute(k));
+  });
+
   return (
-    <div className="tq-field" style={style}>
+    <div className="tq-field" style={style} ref={box}>
       {label && (
         <label htmlFor={htmlFor} className={cx('tq-label', sm && 'sm')}>
           {label}
@@ -221,13 +299,113 @@ export function Field({ label, htmlFor, help, error, sm, optional, children, sty
         </label>
       )}
       {children}
-      {help && <p className="tq-help">{help}</p>}
+      {help && (
+        <p id={`${id}help`} className="tq-help">
+          {help}
+        </p>
+      )}
       {error && (
-        <p className="tq-error" role="alert">
+        <p id={`${id}error`} className="tq-error" role="alert">
           {error}
         </p>
       )}
     </div>
+  );
+}
+
+/** A password with Show / Hide. The button says "Show", not "Show password", so that the field keeps its own name. */
+export function PasswordInput(props) {
+  const [shown, setShown] = useState(false);
+  return (
+    <div className="tq-pass">
+      <input className="tq-input" {...props} type={shown ? 'text' : 'password'} />
+      <button type="button" className="tq-linkbtn" onClick={() => setShown((s) => !s)}>
+        {shown ? 'Hide' : 'Show'}
+      </button>
+    </div>
+  );
+}
+
+// ---- Loading, empty, failed: the same three on every screen (D5) --------------------------
+
+export function Loading({ children = 'Loading' }) {
+  return (
+    <div className="tq-state" role="status">
+      <span className="tq-spin" aria-hidden="true" />
+      <p>{children}</p>
+    </div>
+  );
+}
+
+/** Nothing here yet. title says that, children says what brings something, action is an optional button. */
+export function Empty({ title, children, action }) {
+  return (
+    <div className="tq-state">
+      <p className="title">{title}</p>
+      {children && <p>{children}</p>}
+      {action}
+    </div>
+  );
+}
+
+/** Something could not be loaded: what happened (errorMessage(error)) and one button. */
+export function Failed({ title = 'This could not be loaded', children, onRetry, retrying }) {
+  return (
+    <div className="tq-state" role="alert">
+      <p className="title">{title}</p>
+      {children && <p>{children}</p>}
+      {onRetry && (
+        <Button onClick={onRetry} loading={retrying}>
+          Try again
+        </Button>
+      )}
+    </div>
+  );
+}
+
+// The only three terms that plain words cannot replace (D13). Do not add more: use plain words.
+const TERMS = {
+  readiness: ['Readiness', 'How ready a learner is to sell, from 0 to 100%. It is the average of six sales skills, scored by the AI in role plays.'],
+  pilot: ['Pilot certificate', 'A certificate given while the AI scores were still being checked against the scores of a sales lead.'],
+  certificationBuyer: ['Certification buyer', 'The buyer in the final role play. The learner meets this buyer only there, and the score decides about the certificate.'],
+};
+
+/** The small "?" beside one of the three terms. */
+export function Explain({ term }) {
+  const [open, setOpen] = useState(false);
+  const [name, text] = TERMS[term];
+  return (
+    <Popover trigger="click" open={open} onOpenChange={setOpen} content={<div style={{ maxWidth: 280 }}>{text}</div>}>
+      <button
+        type="button"
+        className="tq-explain"
+        aria-label={`What is ${name}?`}
+        aria-expanded={open}
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setOpen(false);
+          else if (e.key === 'Enter') e.stopPropagation(); // in a table head that sorts
+        }}
+      >
+        ?
+      </button>
+    </Popover>
+  );
+}
+
+/** First thing the Tab key reaches in a layout; the page itself is <main id="main" tabIndex={-1}>. */
+export function SkipLink() {
+  return (
+    <a
+      className="skip-link"
+      href="#main"
+      onClick={(e) => {
+        e.preventDefault();
+        document.getElementById('main')?.focus();
+      }}
+    >
+      Skip to content
+    </a>
   );
 }
 

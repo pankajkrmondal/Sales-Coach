@@ -49,6 +49,7 @@ async function moduleMaterial(moduleId) {
  * @returns {Promise<{ threadId, messageId, sources, cached }>}
  */
 export async function askAssistant({ user, programId, moduleId = null, threadId = null, question, onMeta, onDelta, signal }) {
+  const askedAt = new Date();
   const view = await programView(user, programId); // checks enrolment
   if (moduleId) {
     const mod = view.modules.find((m) => m.id === moduleId);
@@ -63,7 +64,8 @@ export async function askAssistant({ user, programId, moduleId = null, threadId 
   const history = threadId
     ? (await prisma.assistant_messages.findMany({
         where: { thread_id: threadId, user_id: user.id },
-        orderBy: { created_at: 'desc' },
+        // Older rows have one time for question and answer: newest first, the answer ("assistant") comes before the question ("user")
+        orderBy: [{ created_at: 'desc' }, { role: 'asc' }],
         take: HISTORY_MESSAGES,
       })).reverse()
     : [];
@@ -113,9 +115,11 @@ export async function askAssistant({ user, programId, moduleId = null, threadId 
     signal,
   });
 
+  // In one transaction the database gives both rows the same time, so set them here
+  const answeredAt = new Date(Math.max(Date.now(), askedAt.getTime() + 1));
   const [, answer] = await prisma.$transaction([
     prisma.assistant_messages.create({
-      data: { user_id: user.id, program_id: programId, module_id: moduleId, thread_id: thread, role: 'user', content: question },
+      data: { user_id: user.id, program_id: programId, module_id: moduleId, thread_id: thread, role: 'user', content: question, created_at: askedAt },
     }),
     prisma.assistant_messages.create({
       data: {
@@ -129,6 +133,7 @@ export async function askAssistant({ user, programId, moduleId = null, threadId 
         model: result.model,
         cached: result.cached,
         cache_key: result.cacheKey,
+        created_at: answeredAt,
       },
     }),
   ]);

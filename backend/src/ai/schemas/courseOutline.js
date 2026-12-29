@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { OBJECTION_CATEGORIES } from './objectionLibrary.js';
 
-export const MODULE_KINDS = Object.freeze(['product', 'segment', 'skills']);
+// P8 (28 Dec 2026): RETIRED, learners take Sales learning, so the AI plans no Sales modules.
+// export const MODULE_KINDS = Object.freeze(['product', 'segment', 'skills']);
+export const MODULE_KINDS = Object.freeze(['product', 'segment']);
 
 /**
  * Output contract for the course_outline route (doc 09 step 2.1). Concept IDs are

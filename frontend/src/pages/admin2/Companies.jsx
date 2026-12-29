@@ -1,341 +1,328 @@
-import { useState, useEffect } from 'react';
-import { App, Modal } from 'antd';
-import dayjs from 'dayjs';
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { App } from 'antd';
 import { useAuth } from '../../context/AuthContext.jsx';
-import api from '../../services/api.js';
-import { Button, Field, PageHead, Pill, Switch } from '../../tq/ui.jsx';
+import api, { errorMessage } from '../../services/api.js';
+import Dialog, { Confirm } from '../../tq/Dialog.jsx';
+import { BRAND_NAME } from '../../tq/brand.js';
+import { Button, Empty, Failed, Field, Loading, PageHead, Pill, Switch, TBox } from '../../tq/ui.jsx';
 import PasswordPanel from './PasswordPanel.jsx';
 
-const APP_NAME = import.meta.env.VITE_APP_NAME || 'Sales Coach';
-
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const isOn = (c) => c.status !== 'disabled';
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const nameProblem = (name) => (name.trim().length < 2 ? 'Enter the company name, at least 2 letters.' : null);
+/** The companies to send for a course. The server always keeps the owner, so it is left out. */
+const others = (product) => (product.companies || []).filter((x) => !x.owner).map((x) => x.id);
 
-function NewCompanyModal({ onClose, onDone }) {
-  const { message } = App.useApp();
+/** P5: what happened after a course was given. The emails go out in the background. */
+const givenText = (company, product, { enrolled = 0, invited = 0 } = {}) =>
+  [
+    `${company.name} now has ${product.name}.`,
+    enrolled > 0 && `${plural(enrolled, 'learner')} enrolled.`,
+    invited > 0 && `${plural(invited, 'email')} on the way.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+function AddDialog({ onClose, onAdded }) {
   const [v, setV] = useState({ name: '', admin: '', email: '' });
   const [errors, setErrors] = useState({});
-  const [loading, setLoading] = useState(false);
   const set = (k) => (e) => setV((x) => ({ ...x, [k]: e.target.value }));
 
-  const submit = async () => {
+  const add = () => {
     const err = {};
-    const name = v.name.trim();
-    if (!name) err.name = 'Enter the company name.';
-    if (!v.admin.trim()) err.admin = 'Enter the name of their Company Admin.';
+    if (nameProblem(v.name)) err.name = nameProblem(v.name);
+    if (v.admin.trim().length < 2) err.admin = 'Enter the name of their Company Admin.';
     if (!EMAIL.test(v.email.trim())) err.email = 'Enter a work email, such as name@company.com.';
     setErrors(err);
-    if (Object.keys(err).length) return;
-
-    setLoading(true);
-    try {
-      const res = await api.post('/admin/companies', {
-        name,
-        admin: { name: v.admin.trim(), email: v.email.trim() },
-      });
-      onDone(res.data);
-      message.success(`${name} added`);
-    } catch (e) {
-      message.error(e.response?.data?.error || 'Failed to create company');
-      console.error('Error creating company:', e);
-    } finally {
-      setLoading(false);
-    }
+    if (Object.keys(err).length) return undefined;
+    return api.post('/admin/companies', { name: v.name.trim(), admin: { name: v.admin.trim(), email: v.email.trim() } }).then((res) => onAdded(res.data));
   };
 
   return (
-    <Modal
-      title="New company"
-      open
-      onCancel={onClose}
-      destroyOnHidden
-      footer={
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button kind="primary" loading={loading} onClick={submit}>
-            Add company
-          </Button>
-        </div>
-      }
-    >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <Field label="Company name" htmlFor="co-name" error={errors.name}>
-          <input id="co-name" className="tq-input" value={v.name} onChange={set('name')} aria-invalid={!!errors.name} autoFocus />
-        </Field>
-        <p className="tq-small">Their first Company Admin. They invite everyone else at the company.</p>
-        <Field label="Company Admin's name" htmlFor="co-admin" error={errors.admin}>
-          <input id="co-admin" className="tq-input" value={v.admin} onChange={set('admin')} aria-invalid={!!errors.admin} />
-        </Field>
-        <Field label="Company Admin's work email" htmlFor="co-email" error={errors.email}>
-          <input id="co-email" className="tq-input" type="email" value={v.email} onChange={set('email')} aria-invalid={!!errors.email} />
-        </Field>
-      </div>
-    </Modal>
+    <Dialog title="Add a company" action="Add company" onAction={add} onClose={onClose} dirty={!!(v.name || v.admin || v.email)}>
+      <Field label="Company name" htmlFor="co-name" error={errors.name}>
+        <input id="co-name" className="tq-input" value={v.name} onChange={set('name')} maxLength={200} autoFocus />
+      </Field>
+      <p className="tq-small">Their first Company Admin. They invite everyone else at the company.</p>
+      <Field label="Company Admin's name" htmlFor="co-admin" error={errors.admin}>
+        <input id="co-admin" className="tq-input" value={v.admin} onChange={set('admin')} maxLength={200} />
+      </Field>
+      <Field label="Company Admin's work email" htmlFor="co-email" error={errors.email}>
+        <input id="co-email" className="tq-input" type="email" value={v.email} onChange={set('email')} maxLength={255} />
+      </Field>
+    </Dialog>
   );
 }
 
-function GiveCourseModal({ company, products, onClose, onDone }) {
-  const { message } = App.useApp();
-  const [product, setProduct] = useState('');
-  const [loading, setLoading] = useState(false);
+function RenameDialog({ company, onClose, onSaved }) {
+  const [name, setName] = useState(company.name);
+  const [error, setError] = useState(null);
+  const changed = name.trim() !== company.name;
 
-  const available = products.filter((p) => !p.companies?.some((c) => c.id === company.id));
-
-  const submit = async () => {
-    if (!product) return;
-    setLoading(true);
-    try {
-      const prod = products.find((p) => p.id === product);
-      const existingCompanies = prod?.companies?.map((c) => c.id) || [];
-      const organizationIds = [...new Set([company.id, ...existingCompanies])]; // Add company and dedupe
-
-      await api.put(`/admin/products/${product}/companies`, {
-        organizationIds,
-      });
-      message.success(`${company.name} now has the course.`);
-      onDone();
-      onClose();
-    } catch (e) {
-      message.error(e.response?.data?.error || 'Failed to give course');
-      console.error('Error giving course:', e);
-    } finally {
-      setLoading(false);
-    }
+  const save = () => {
+    const problem = nameProblem(name);
+    setError(problem);
+    if (problem) return undefined;
+    return api.patch(`/admin/companies/${company.id}`, { name: name.trim() }).then(() => onSaved(name.trim()));
   };
 
   return (
-    <Modal
-      title={`Give ${company.name} a course`}
-      open
-      onCancel={onClose}
-      destroyOnHidden
-      footer={
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button kind="primary" disabled={!product} loading={loading} onClick={submit}>
-            Give access
-          </Button>
-        </div>
-      }
-    >
-      {available.length ? (
-        <Field label="Course" htmlFor="give-course" help="Their Company Admin then invites their people to it.">
-          <select id="give-course" className="tq-select" value={product} onChange={(e) => setProduct(e.target.value)}>
-            <option value="">Choose a course</option>
-            {available.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-                {p.course?.state === 'live' ? '' : ' (not live yet)'}
-              </option>
-            ))}
-          </select>
-        </Field>
+    <Dialog title={`Rename ${company.name}`} action="Save" onAction={save} onClose={onClose} disabled={!changed} dirty={changed}>
+      <Field label="Company name" htmlFor="co-rename" error={error}>
+        <input id="co-rename" className="tq-input" value={name} onChange={(e) => setName(e.target.value)} maxLength={200} autoFocus />
+      </Field>
+    </Dialog>
+  );
+}
+
+/** The company's courses, each with "Take away", and "Give a course" below. */
+function CoursesDialog({ company, courses, onClose, onGive, onTake }) {
+  return (
+    <Dialog title={`Courses of ${company.name}`} onClose={onClose} extra={<Button kind="primary" onClick={onGive}>Give a course</Button>}>
+      {courses.length ? (
+        <ul className="tq-list">
+          {courses.map((p) => {
+            const owns = p.owner?.id === company.id;
+            return (
+              <li key={p.id} className="tq-li">
+                <span className="tq-li-text">
+                  <span className="tq-li-title">{p.name}</span>
+                  <span className="tq-li-detail">
+                    {plural(company.learners?.[p.id] || 0, 'learner')}
+                    {p.status === 'published' ? '' : ' · not live yet'}
+                    {owns ? ' · belongs to this company, so it cannot be taken away' : ''}
+                  </span>
+                </span>
+                {!owns && (
+                  <Button size="sm" onClick={() => onTake(p)} aria-label={`Take ${p.name} away`}>
+                    Take away
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       ) : (
-        <p className="tq-p">This company already has every course.</p>
+        <p className="tq-p">This company has no course yet.</p>
       )}
-    </Modal>
+    </Dialog>
   );
 }
 
+function GiveDialog({ company, products, onClose, onGiven }) {
+  const [id, setId] = useState('');
+  const [enrol, setEnrol] = useState(false);
+  const available = products.filter((p) => !p.companies?.some((c) => c.id === company.id));
+  const title = `Give ${company.name} a course`;
+
+  if (!available.length) {
+    return (
+      <Dialog title={title} onClose={onClose}>
+        <p className="tq-p">{products.length ? 'This company already has every course.' : 'There is no course yet. Add a product first.'}</p>
+      </Dialog>
+    );
+  }
+  const chosen = available.find((p) => p.id === id);
+  const live = chosen?.status === 'published';
+  // P5: a live course can start for the company's learners at once. A company that is off gets no emails.
+  const canEnrol = live && isOn(company) && company.active_learners > 0;
+  const give = () =>
+    api
+      .put(`/admin/products/${id}/companies`, { organizationIds: [...others(chosen), company.id], ...(canEnrol && enrol ? { enrolOrganizationIds: [company.id] } : {}) })
+      .then((res) => onGiven(chosen, res.data));
+  return (
+    <Dialog title={title} action="Give access" onAction={give} onClose={onClose} disabled={!id}>
+      <Field label="Course" htmlFor="give-course" help={chosen && !live ? 'Their learners are enrolled when the course goes live.' : 'Their Company Admin then invites their people to it.'}>
+        <select id="give-course" className="tq-select" value={id} onChange={(e) => setId(e.target.value)}>
+          <option value="">Choose a course</option>
+          {available.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+              {p.status === 'published' ? '' : ' (not live yet)'}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {canEnrol && (
+        <div className="tq-checks">
+          <label>
+            <input type="checkbox" checked={enrol} onChange={(e) => setEnrol(e.target.checked)} />
+            Enrol their {plural(company.active_learners, 'learner')} now and tell them by email
+          </label>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+const COLS = [{ label: 'Company' }, { label: 'Courses' }, { label: 'People', num: true }, { label: 'Company Admins' }, { label: 'On or off' }, { label: 'Actions', hidden: true }];
+
+/**
+ * F-08, G-06 package 2A: the companies and their courses, for the Super Admin. Laid out as the approved sample.
+ * The two lists share their query keys with Home, the Activity log and Products, so those pages follow a change here.
+ */
 export default function Companies() {
   const { user } = useAuth();
-  const { message, modal } = App.useApp();
-  const [companies, setCompanies] = useState([]);
-  const [products, setProducts] = useState([]);
-  const [people, setPeople] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const [adding, setAdding] = useState(false);
-  const [giving, setGiving] = useState(null);
+  const { message } = App.useApp();
+  const queryClient = useQueryClient();
+  const [dialog, setDialog] = useState(null); // { type: add | rename | courses | give | take | off, id, product }
   const [issued, setIssued] = useState(null);
+  const [turningOn, setTurningOn] = useState(null);
 
-  // Load data
-  useEffect(() => {
-    const loadData = async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const [companiesRes, productsRes, peopleRes] = await Promise.all([
-          api.get('/admin/companies'),
-          api.get('/admin/products'),
-          api.get('/admin/users', { params: { orgId: 'all' } }),
-        ]);
-        setCompanies(companiesRes.data.companies || []);
-        setProducts(productsRes.data.products || []);
-        setPeople(peopleRes.data.users || []);
-      } catch (err) {
-        setError(err.message);
-        console.error('Error loading companies:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
+  const companiesQuery = useQuery({ queryKey: ['admin-companies'], queryFn: () => api.get('/admin/companies').then((r) => r.data.companies || []) });
+  const productsQuery = useQuery({ queryKey: ['admin-products'], queryFn: () => api.get('/admin/products').then((r) => r.data.products || []) });
+  const companies = companiesQuery.data || [];
+  const products = productsQuery.data || [];
+  const failed = [companiesQuery, productsQuery].filter((q) => q.isError && !q.data);
 
-    loadData();
-  }, []);
-
-  const getAdminsFor = (companyId) =>
-    people.filter((p) => p.organization_id === companyId && p.role === 'company_admin');
-
-  const getCoursesFor = (companyId) => products.filter((p) => p.companies?.includes(companyId));
-
-  const getPeopleCountFor = (companyId) => people.filter((p) => p.organization_id === companyId).length;
-
-  const toggleActive = (c) => {
-    if (c.active !== false) {
-      modal.confirm({
-        title: `Turn off ${c.name}?`,
-        content: `Nobody at ${c.name} can sign in until you turn it on again. Their progress is kept.`,
-        okText: 'Turn off',
-        cancelText: 'Cancel',
-        onOk: async () => {
-          try {
-            await api.patch(`/admin/companies/${c.id}`, { status: 'disabled' });
-            setCompanies((cs) => cs.map((co) => (co.id === c.id ? { ...co, active: false } : co)));
-            message.success(`${c.name} is off.`);
-          } catch (err) {
-            message.error('Failed to turn off company');
-          }
-        },
-      });
-    } else {
-      (async () => {
-        try {
-          await api.patch(`/admin/companies/${c.id}`, { status: 'active' });
-          setCompanies((cs) => cs.map((co) => (co.id === c.id ? { ...co, active: true } : co)));
-          message.success(`${c.name} is on.`);
-        } catch (err) {
-          message.error('Failed to turn on company');
-        }
-      })();
-    }
+  const coursesOf = (c) => products.filter((p) => p.companies?.some((x) => x.id === c.id));
+  const company = companies.find((c) => c.id === dialog?.id);
+  const close = () => setDialog(null);
+  const reload = () => Promise.all(['admin-companies', 'admin-products'].map((key) => queryClient.invalidateQueries({ queryKey: [key] })));
+  /** After a change: the dialog closes, the lists load again, and one line says what happened. */
+  const changed = (text) => {
+    close();
+    reload();
+    message.success(text);
   };
 
-  const handleNewCompanyDone = (data) => {
-    // Add new company to list and show password
-    setCompanies((cs) => [
-      ...cs,
-      {
-        id: data.organization?.id,
-        name: data.organization?.name,
-        active: true,
-        created_at: new Date().toISOString(),
-      },
-    ]);
+  const added = ({ company: made, adminEmail, temporaryPassword }) => {
+    close();
+    reload();
     setIssued({
-      title: `${data.organization?.name} added`,
-      text: `We emailed ${data.user?.name} at ${data.user?.email} an invitation as Company Admin. If the email does not arrive, give them this one-time password.`,
-      password: data.otp_code || '(generated)',
+      title: `${made.name} is added`,
+      text: `No email was sent. Give this one-time password to their Company Admin, who signs in as ${adminEmail}.`,
+      password: temporaryPassword,
     });
   };
 
-  if (error) {
-    return (
-      <div style={{ padding: '20px' }}>
-        <div style={{ color: 'red' }}>Error loading companies: {error}</div>
-      </div>
+  const turn = async (c) => {
+    if (isOn(c)) return setDialog({ type: 'off', id: c.id });
+    setTurningOn(c.id);
+    try {
+      await api.patch(`/admin/companies/${c.id}`, { status: 'active' });
+      await reload();
+      return message.success(`${c.name} is on. Its people can sign in again.`);
+    } catch (err) {
+      return message.error(errorMessage(err));
+    } finally {
+      setTurningOn(null);
+    }
+  };
+
+  let content;
+  if (failed.length) {
+    content = (
+      <Failed title="The companies could not be loaded" onRetry={() => failed.forEach((q) => q.refetch())} retrying={failed.some((q) => q.isFetching)}>
+        {errorMessage(failed[0].error)}
+      </Failed>
+    );
+  } else if (companiesQuery.isPending || productsQuery.isPending) content = <Loading>Loading the companies</Loading>;
+  else if (!companies.length) content = <Empty title="No companies yet">Add a company to give it people and courses.</Empty>;
+  else {
+    content = (
+      <TBox label="Companies" minWidth={760} cols={COLS}>
+        {companies.map((c) => {
+          const courses = coursesOf(c);
+          const own = c.id === user?.organization_id;
+          return (
+            <tr key={c.id}>
+              <th scope="row">{c.name}</th>
+              <td>
+                {courses.length ? (
+                  <span className="tq-chips">
+                    {courses.map((p) => (
+                      <Pill key={p.id} sm>
+                        {p.name}
+                      </Pill>
+                    ))}
+                  </span>
+                ) : (
+                  <span className="tq-muted">None yet</span>
+                )}
+              </td>
+              <td className="num">{c.users}</td>
+              <td>{c.admins?.length ? c.admins.map((a) => a.name).join(', ') : <span className="tq-muted">None yet</span>}</td>
+              <td>
+                <span className="tq-chips">
+                  <Switch checked={isOn(c)} disabled={own || turningOn === c.id} label={`${c.name} is on`} onChange={() => turn(c)} />
+                  {isOn(c) ? 'On' : 'Off'}
+                </span>
+                {own && <p className="tq-help">Your own company stays on</p>}
+              </td>
+              <td className="num">
+                <span className="tq-row-actions">
+                  <Button size="sm" onClick={() => setDialog({ type: 'rename', id: c.id })} aria-label={`Rename ${c.name}`}>
+                    Rename
+                  </Button>
+                  <Button size="sm" onClick={() => setDialog({ type: 'courses', id: c.id })} aria-label={`Courses of ${c.name}`}>
+                    Courses
+                  </Button>
+                </span>
+              </td>
+            </tr>
+          );
+        })}
+      </TBox>
     );
   }
-
-  const ownCompany = companies.find((c) => c.id === user?.organization_id);
 
   return (
     <>
       <PageHead
         title="Companies"
-        sub={`The companies that use ${APP_NAME}, and the courses each one has.`}
+        sub={`The companies that use ${BRAND_NAME}, and the courses each one has.`}
         extra={
-          <Button kind="primary" onClick={() => setAdding(true)} style={{ alignSelf: 'flex-end' }}>
-            New company
+          <Button kind="primary" onClick={() => setDialog({ type: 'add' })}>
+            Add a company
           </Button>
         }
       />
-
       <section className="tq-card" aria-label="Companies">
-        <p className="tq-small">A company gets its own people, teams and courses. Its Company Admin manages them and sees their own people only.</p>
-        {loading ? (
-          <div style={{ padding: '20px', textAlign: 'center' }}>Loading companies...</div>
-        ) : (
-          <div className="tq-table-wrap">
-            <table className="tq-table">
-              <thead>
-                <tr>
-                  <th scope="col">Company</th>
-                  <th scope="col">Company Admins</th>
-                  <th scope="col" className="num">
-                    People
-                  </th>
-                  <th scope="col">Courses</th>
-                  <th scope="col">Added</th>
-                  <th scope="col">Active</th>
-                  <th scope="col">
-                    <span className="tq-sr">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {companies.map((c) => {
-                  const courses = getCoursesFor(c.id);
-                  const admins = getAdminsFor(c.id);
-                  const peopleCount = getPeopleCountFor(c.id);
-                  const active = c.active !== false;
-                  const isOwn = c.id === ownCompany?.id;
-
-                  return (
-                    <tr key={c.id}>
-                      <th scope="row">
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                          {c.name}
-                          {isOwn && (
-                            <Pill tone="new" sm>
-                              yours
-                            </Pill>
-                          )}
-                        </span>
-                      </th>
-                      <td>{admins.length ? admins.map((a) => a.name).join(', ') : <span className="tq-muted">None yet</span>}</td>
-                      <td className="num">{peopleCount}</td>
-                      <td>
-                        {courses.length ? (
-                          <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                            {courses.map((p) => (
-                              <Pill key={p.id} tone={p.course?.state === 'live' ? 'good' : 'new'} sm>
-                                {p.name}
-                              </Pill>
-                            ))}
-                          </span>
-                        ) : (
-                          <span className="tq-muted">None yet</span>
-                        )}
-                      </td>
-                      <td>{c.created_at ? dayjs(c.created_at).format('D MMM YYYY') : ''}</td>
-                      <td>
-                        <span title={isOwn ? 'Your own company cannot be turned off' : 'Off: nobody at this company can sign in'}>
-                          <Switch checked={active} disabled={isOwn} label={`${c.name} active`} onChange={() => toggleActive(c)} />
-                        </span>
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        {!isOwn && (
-                          <Button size="sm" onClick={() => setGiving(c)}>
-                            Give a course
-                          </Button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
+        {content}
       </section>
 
-      {adding && (
-        <NewCompanyModal
-          onClose={() => setAdding(false)}
-          onDone={handleNewCompanyDone}
+      {dialog?.type === 'add' && <AddDialog onClose={close} onAdded={added} />}
+      {company && dialog.type === 'rename' && <RenameDialog company={company} onClose={close} onSaved={(name) => changed(`The company is now called ${name}.`)} />}
+      {company && dialog.type === 'courses' && (
+        <CoursesDialog
+          company={company}
+          courses={coursesOf(company)}
+          onClose={close}
+          onGive={() => setDialog({ type: 'give', id: company.id })}
+          onTake={(product) => setDialog({ type: 'take', id: company.id, product })}
         />
       )}
-      {giving && <GiveCourseModal company={giving} products={products} onClose={() => setGiving(null)} onDone={() => {}} />}
+      {company && dialog.type === 'give' && <GiveDialog company={company} products={products} onClose={close} onGiven={(p, done) => changed(givenText(company, p, done))} />}
+      {company && dialog.type === 'take' && (
+        <Confirm
+          title={`Take “${dialog.product.name}” away from ${company.name}?`}
+          action="Take it away"
+          danger
+          onClose={close}
+          onAction={async () => {
+            await api.put(`/admin/products/${dialog.product.id}/companies`, { organizationIds: others(dialog.product).filter((id) => id !== company.id) });
+            changed(`${company.name} no longer has ${dialog.product.name}.`);
+          }}
+          affected={`${plural(company.learners?.[dialog.product.id] || 0, 'learner')} will no longer see this course.`}
+          kept="Their progress is kept. It comes back if you give the course again."
+        />
+      )}
+      {company && dialog.type === 'off' && (
+        <Confirm
+          title={`Turn off ${company.name}?`}
+          action="Turn off"
+          onClose={close}
+          onAction={async () => {
+            await api.patch(`/admin/companies/${company.id}`, { status: 'disabled' });
+            changed(`${company.name} is off. Nobody there can sign in.`);
+          }}
+          affected={`Its ${plural(company.users, 'person', 'people')} cannot sign in until you turn it on again.`}
+          kept="Their progress is kept."
+        />
+      )}
       <PasswordPanel issued={issued} onDone={() => setIssued(null)} />
     </>
   );

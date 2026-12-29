@@ -53,12 +53,12 @@ Disallow:
 # comment
 Sitemap: https://www.acme.com/sitemap_index.xml
 `);
-  assert.deepEqual(robots.disallow, ['/admin/', '/cart']);
+  assert.deepEqual(robots.rules, [{ allow: false, path: '/admin/' }, { allow: false, path: '/cart*' }, { allow: true, path: '/admin/public/' }]);
   assert.deepEqual(robots.sitemaps, ['https://www.acme.com/sitemap_index.xml']);
-  assert.equal(isDisallowed('https://www.acme.com/admin/x', robots.disallow), true);
-  assert.equal(isDisallowed('https://www.acme.com/cart/1', robots.disallow), true);
-  assert.equal(isDisallowed('https://www.acme.com/only-google/', robots.disallow), false);
-  assert.deepEqual(parseRobots('').disallow, []);
+  assert.equal(isDisallowed('https://www.acme.com/admin/x', robots.rules), true);
+  assert.equal(isDisallowed('https://www.acme.com/cart/1', robots.rules), true);
+  assert.equal(isDisallowed('https://www.acme.com/only-google/', robots.rules), false);
+  assert.deepEqual(parseRobots('').rules, []);
 });
 
 test('website reading: unset means page source only (as before G2c), 300 pages', () => {

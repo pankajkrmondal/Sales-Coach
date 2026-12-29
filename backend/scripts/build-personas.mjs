@@ -55,7 +55,7 @@ try {
       const objections = persona.card.hidden_objections.map((o) => o.library?.category).join(', ');
       console.log(`✔ ${p.key}: ${persona.name}, ${persona.card.title} at ${persona.card.company.name} — objections: ${objections} ($${costUsd.toFixed(4)})`);
     } catch (err) {
-      console.log(`❌ ${p.key}: ${err.message}`);
+      console.log(`❌ ${p.key}: ${err.detail || err.message}`);
       process.exitCode = 1;
       if (/spending limit|paused for today/i.test(err.message)) break;
     }

@@ -10,6 +10,7 @@
     "build:staging": "vite build --mode staging",
     "build:prod": "vite build --mode production",
     "preview": "vite preview",
+    "check:design": "node scripts/check-design.mjs",
     "test:e2e": "playwright test",
     "test:e2e:report": "playwright show-report"
   },

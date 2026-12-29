@@ -3,11 +3,15 @@ import api, { errorMessage } from './api.js';
 /** The address the server gives a new product when no sitemap is typed. It has to follow the website when that changes. */
 export const defaultSitemap = (website) => (website ? `${new URL(website).origin}/sitemap.xml` : null);
 
-async function upload(productId, file, fields = {}) {
+/** What the server can read (documents.service.js). */
+export const FILE_TYPES = ['.pdf', '.docx', '.pptx', '.txt', '.md', '.json'];
+
+/** Also used by Keep it up to date. fields: { replaceId } for a new version of a document. */
+export async function upload(productId, file, fields = {}) {
   const form = new FormData();
   for (const [k, v] of Object.entries(fields)) form.append(k, v);
   form.append('file', file);
-  await api.post(`/admin/products/${productId}/documents`, form, { timeout: 180_000 });
+  return (await api.post(`/admin/products/${productId}/documents`, form, { timeout: 180_000 })).data;
 }
 
 /**

@@ -107,14 +107,20 @@ test('normaliseSpec and combinationHash: defaults by size, same combination → 
   assert.notEqual(a, combinationHash('p1', { role: 'CEO', industry: 'Insurance', size: 'SMBs' }));
 });
 
-test('roleplayGates: practice and certification open when every module is complete; admins always', () => {
+// P11 (29 Dec 2026): a learner who finished Practise
+const ready = { overall: 80, calls: 1, passMark: 80, hasBuyer: true, started: false };
+
+test('roleplayGates: practice opens when every module is complete, certification when practice is finished too; admins always', () => {
   const partial = { modules: 15, modulesComplete: 14 };
   const full = { modules: 15, modulesComplete: 15 };
-  assert.deepEqual(roleplayGates({ totals: partial }), { courseComplete: false, salesComplete: true, practiceOpen: false, certificationOpen: false, certRequired: 1 });
+  const closed = roleplayGates({ totals: partial });
+  assert.deepEqual([closed.courseComplete, closed.salesComplete, closed.practiceOpen, closed.certificationOpen, closed.certRequired], [false, true, false, false, 1]);
+  assert.equal(roleplayGates({ totals: partial, settings: null, practice: ready }).certificationOpen, false);
   assert.equal(roleplayGates({ totals: full }).practiceOpen, true);
   assert.equal(roleplayGates({ totals: partial, admin: true }).practiceOpen, true);
   assert.equal(roleplayGates({ totals: partial, settings: { practice_requires_course: false } }).practiceOpen, true);
-  assert.equal(roleplayGates({ totals: full }).certificationOpen, true);
+  assert.equal(roleplayGates({ totals: full }).certificationOpen, false); // practice not known
+  assert.equal(roleplayGates({ totals: full, practice: ready }).certificationOpen, true);
   assert.equal(roleplayGates({ totals: partial, admin: true }).certificationOpen, true);
   assert.equal(roleplayGates({ totals: { modules: 0, modulesComplete: 0 } }).courseComplete, false);
   assert.equal(roleplayGates({ totals: full, settings: { cert_required_personas: 2 } }).certRequired, 2);
@@ -141,10 +147,15 @@ test('roleplayGates: with Sales training, practice and certification also wait f
   const left = { topics: 5, passed: 4, complete: false };
   const done = { topics: 5, passed: 5, complete: true };
   assert.equal(roleplayGates({ totals: full, sales: left }).practiceOpen, false);
-  assert.equal(roleplayGates({ totals: full, sales: left }).certificationOpen, false);
+  assert.equal(roleplayGates({ totals: full, sales: left, practice: ready }).certificationOpen, false);
+  assert.equal(roleplayGates({ totals: full, sales: done, practice: ready }).certificationOpen, true);
   assert.equal(roleplayGates({ totals: full, sales: left }).salesComplete, false);
   assert.equal(roleplayGates({ totals: full, sales: done }).practiceOpen, true);
   assert.equal(roleplayGates({ totals: full, sales: left, admin: true }).practiceOpen, true);
   assert.equal(roleplayGates({ totals: full, sales: left, settings: { practice_requires_course: false } }).practiceOpen, true);
   assert.equal(roleplayGates({ totals: full, sales: null }).salesComplete, true);
+});
+
+test('7A: the answer to a learner does not say whether a buyer is a draft', () => {
+  assert.equal('status' in publicPersona({ id: 'x', role: 'CEO', status: 'draft', card }), false);
 });

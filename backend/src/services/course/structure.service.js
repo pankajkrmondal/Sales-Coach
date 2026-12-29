@@ -94,7 +94,7 @@ export async function addLesson({ moduleId, user, title, focus = '', content_md,
     });
     await capture(module.organization_id, user.id, 'CREATE', 'LESSON', lesson.id, lesson.title, null, { module: module.title, sort_order, status: lesson.status }, tx);
     return lesson;
-  });
+  }, { timeout: 60_000, maxWait: 10_000 }); // a large course against a remote database
 }
 
 /** Deletes a lesson of a module that is not live, and retires its quiz questions. */
@@ -108,7 +108,7 @@ export async function deleteLesson({ lessonId, user }) {
     await tx.lessons.delete({ where: { id: lesson.id } });
     await capture(lesson.module.organization_id, user.id, 'DELETE', 'LESSON', lesson.id, lesson.title, { module: lesson.module.title, sort_order: lesson.sort_order }, null, tx);
     return { lessonId: lesson.id, retiredQuestions: retired };
-  });
+  }, { timeout: 60_000, maxWait: 10_000 }); // a large course against a remote database
 }
 
 /** Swaps a lesson with its neighbour in the same module. */
@@ -123,7 +123,7 @@ export async function moveLesson({ lessonId, direction, user }) {
     await swapOrder(tx.lessons, lesson, other);
     await capture(lesson.module.organization_id, user.id, 'UPDATE', 'LESSON', lesson.id, lesson.title, { sort_order: lesson.sort_order }, { sort_order: other.sort_order, swappedWith: other.title }, tx);
     return { lessonId: lesson.id, sort_order: other.sort_order, swappedWith: { id: other.id, sort_order: lesson.sort_order } };
-  });
+  }, { timeout: 60_000, maxWait: 10_000 }); // a large course against a remote database
 }
 
 /** Deletes a module that is not live (its plan may be approved). Lessons and questions go with it. */
@@ -137,6 +137,6 @@ export async function deleteModule({ moduleId, user }) {
     await tx.modules.delete({ where: { id: module.id } });
     await capture(module.organization_id, user.id, 'DELETE', 'MODULE', module.id, module.title, { status: module.status, sort_order: module.sort_order }, null, tx);
     return { moduleId: module.id };
-  });
+  }, { timeout: 60_000, maxWait: 10_000 }); // a large course against a remote database
 }
 

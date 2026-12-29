@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Modal } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
-import { PageHead, Card, Pill, Button, CompanySelect } from '../../tq/ui.jsx';
+import { Button, Card, CompanySelect, IconButton, PageHead, Pill } from '../../tq/ui.jsx';
+import Dialog from '../../tq/Dialog.jsx';
 import Icon from '../../tq/icons.jsx';
 import api, { errorMessage } from '../../services/api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -11,16 +11,27 @@ import { useAuth } from '../../context/AuthContext.jsx';
 const RESOURCE_TYPES = [
   ['PRODUCT', 'Product'],
   ['MODULE', 'Module'],
+  ['LESSON', 'Lesson'],
+  ['DOCUMENT', 'Document'],
   ['CONTENT_UPDATE', 'Content update'],
+  ['OBJECTION', 'Objection'],
+  ['CUSTOMER', 'Customer profile'],
+  ['BUYER', 'Buyer'],
+  ['USER', 'Person'],
+  ['TEAM', 'Team'],
+  ['COMPANY', 'Company'],
+  ['CERTIFICATE', 'Certificate'],
   ['SETTINGS', 'Settings'],
   ['PROGRAM', 'Course'],
-  ['TEAM', 'Team'],
   ['ENROLLMENT', 'Enrolment'],
 ];
+/** Nothing writes these two any more: they keep their label, but are no filter. */
+const FILTER_TYPES = RESOURCE_TYPES.filter(([k]) => !['PROGRAM', 'ENROLLMENT'].includes(k));
 const ACTIONS = [
   ['CREATE', 'Added', 'good'],
   ['UPDATE', 'Changed', 'info'],
   ['APPROVE', 'Approved', 'good'],
+  ['REJECT', 'Rejected', 'bad'],
   ['DELETE', 'Removed', 'bad'],
 ];
 const typeLabel = (t) => RESOURCE_TYPES.find(([k]) => k === String(t).toUpperCase())?.[1] || String(t || '').replace(/_/g, ' ').toLowerCase();
@@ -62,6 +73,9 @@ export default function ActivityLog() {
   const activities = data?.activities || [];
   const total = data?.total || 0;
 
+  const [more, setMore] = useState(false); // D6: which kind and which action are under "More filters"
+  const hidden = [resourceType, action].filter(Boolean).length;
+
   const set = (fn) => (e) => { fn(e.target.value); setOffset(0); };
   const reset = () => { setFrom(weekAgo()); setTo(today()); setResourceType(''); setAction(''); setCompany('all'); setOffset(0); };
 
@@ -90,11 +104,18 @@ export default function ActivityLog() {
             <label htmlFor="log-to" className="tq-label sm">To</label>
             <input id="log-to" className="tq-input" type="date" value={to} min={from} onChange={set(setTo)} />
           </div>
+          <Button aria-expanded={more} onClick={() => setMore((v) => !v)}>
+            {more ? 'Fewer filters' : `More filters${hidden ? ` (${hidden} on)` : ''}`}
+          </Button>
+          <Button onClick={reset}>Reset</Button>
+        </div>
+        {more && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-end', marginBottom: 20 }}>
           <div className="tq-field g6">
             <label htmlFor="log-type" className="tq-label sm">What</label>
             <select id="log-type" className="tq-select" style={{ width: 180 }} value={resourceType} onChange={set(setResourceType)}>
               <option value="">Anything</option>
-              {RESOURCE_TYPES.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+              {FILTER_TYPES.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
             </select>
           </div>
           <div className="tq-field g6">
@@ -104,12 +125,12 @@ export default function ActivityLog() {
               {ACTIONS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
             </select>
           </div>
-          <Button onClick={reset}>Reset</Button>
-        </div>
+          </div>
+        )}
 
         {error && (
           <div className="tq-band" style={{ marginBottom: 20 }}>
-            <Icon name="error" size={20} stroke="#C92A2A" />
+            <Icon name="error" size={20} stroke="var(--tq-bad)" />
             <div>
               <strong>Could not load the activity log</strong>
               <p>{errorMessage(error)}</p>
@@ -144,20 +165,17 @@ export default function ActivityLog() {
                     <td className="tq-muted" style={{ whiteSpace: 'nowrap' }}>{dayjs(a.created_at).format('D MMM YYYY, HH:mm')}</td>
                     <td>
                       <strong>{a.user?.name || 'Unknown'}</strong>
-                      <div className="tq-muted" style={{ fontSize: 13 }}>{a.user?.email}</div>
+                      <div className="tq-muted" style={{ fontSize: 'var(--tq-t-help)' }}>{a.user?.email}</div>
                     </td>
                     {isSuper && <td>{a.organization?.name || '—'}</td>}
                     <td><Pill tone={tone} sm>{label}</Pill></td>
                     <td>
-                      <span className="tq-muted" style={{ fontSize: 13 }}>{typeLabel(a.resource_type)}</span>
+                      <span className="tq-muted" style={{ fontSize: 'var(--tq-t-help)' }}>{typeLabel(a.resource_type)}</span>
                       <div><strong>{a.resource_name}</strong></div>
                     </td>
                     <td className="tq-muted">{a.changes_summary ? a.changes_summary.replace(/_/g, ' ') : '—'}</td>
                     <td className="tq-table-action">
-                      <button type="button" className="tq-table-action-btn" onClick={() => setSelected(a)} title="See details">
-                        <Icon name="arrow" size={16} />
-                        <span className="tq-sr">See details</span>
-                      </button>
+                      <IconButton plain icon="arrow" label="See details" onClick={() => setSelected(a)} />
                     </td>
                   </tr>
                 );
@@ -177,10 +195,9 @@ export default function ActivityLog() {
         )}
       </Card>
 
-      <Modal
+      <Dialog
         open={!!selected}
-        onCancel={() => setSelected(null)}
-        footer={<Button onClick={() => setSelected(null)}>Close</Button>}
+        onClose={() => setSelected(null)}
         title={selected ? `${actionOf(selected.action)[1]}: ${selected.resource_name}` : ''}
         width={720}
       >
@@ -192,20 +209,20 @@ export default function ActivityLog() {
             {selected.before_state && (
               <div>
                 <strong>Before</strong>
-                <pre style={{ margin: '6px 0 0', padding: 12, background: '#f6f5fb', borderRadius: 8, fontSize: 12, maxHeight: 260, overflow: 'auto' }}>
+                <pre className="tq-code">
                   {JSON.stringify(selected.before_state, null, 2)}
                 </pre>
               </div>
             )}
-            <div>
+            {selected.after_state && <div>
               <strong>After</strong>
-              <pre style={{ margin: '6px 0 0', padding: 12, background: '#f6f5fb', borderRadius: 8, fontSize: 12, maxHeight: 260, overflow: 'auto' }}>
+              <pre className="tq-code">
                 {JSON.stringify(selected.after_state, null, 2)}
               </pre>
-            </div>
+            </div>}
           </div>
         )}
-      </Modal>
+      </Dialog>
     </>
   );
 }

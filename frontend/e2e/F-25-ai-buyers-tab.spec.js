@@ -88,12 +88,15 @@ test.describe('F-25: AI buyers tab', () => {
   test('"Add a CEO buyer" opens Add a buyer with CEO filled in; Cancel needs no question', async ({ page }) => {
     await stubAdmin(page, api());
     await open(page);
-    await roles(page).getByRole('button', { name: 'Add a CEO buyer' }).click();
+    // 23 Dec 2026: the button says "Add a new buyer" and the form opens on its own
+    await roles(page).getByRole('button', { name: 'Add a new CEO buyer' }).click();
     const form = page.getByRole('form', { name: 'Add a buyer' });
     await expect(form).toBeVisible();
     await expect(form.getByLabel('Role')).toHaveValue('CEO');
+    await expect(roles(page)).toHaveCount(0);
     await form.getByRole('button', { name: 'Cancel' }).click();
     await expect(form).toHaveCount(0);
+    await expect(roles(page)).toBeVisible();
     await expect(page.getByText('Leave without saving?')).toHaveCount(0);
   });
 

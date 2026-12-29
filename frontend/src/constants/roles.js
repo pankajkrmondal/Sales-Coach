@@ -31,11 +31,14 @@ export const ORG_ADMIN_ROLES = [ROLES.COMPANY_ADMIN, ROLES.SUPER_ADMIN];
 /** Manager view (team readiness). */
 export const REVIEW_ROLES = [ROLES.SALES_MANAGER, ROLES.PRODUCT_MANAGER, ROLES.COMPANY_ADMIN, ROLES.SUPER_ADMIN];
 
+/** Home and Products of a Product Manager without a product. */
+export const NO_PRODUCT_YET = 'No product is assigned to you yet. Your Company Admin can do that.';
+
 export const roleLabel = (role) => ROLE_LABELS[role] || String(role || '').replace(/_/g, ' ');
 
 /** Where each role lands after login. */
 export function homePathFor(role) {
-  if (role === ROLES.PRODUCT_MANAGER) return '/admin/classic';
+  // G-06 (28 Dec 2026): RETIRED, Product Managers start in the new admin too. if (role === ROLES.PRODUCT_MANAGER) return '/admin/classic';
   if (ADMIN_ROLES.includes(role)) return '/admin';
   if (role === ROLES.SALES_MANAGER) return '/manager';
   return '/learn';
@@ -49,6 +52,6 @@ export function homePathFor(role) {
 export function safeNext(next) {
   const path = typeof next === 'string' ? next : next?.pathname ? `${next.pathname}${next.search || ''}${next.hash || ''}` : null;
   if (!path || !path.startsWith('/') || path.startsWith('//') || path.includes('\\')) return null;
-  if (/^\/(login|signup|change-password)(\/|\?|#|$)/.test(path)) return null;
+  if (/^\/(login|signup|forgot-password|change-password)(\/|\?|#|$)/.test(path)) return null;
   return path;
 }

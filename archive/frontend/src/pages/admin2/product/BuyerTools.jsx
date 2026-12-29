@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Checkbox, Form, Modal, Segmented, Select } from 'antd';
 import api, { errorMessage } from '../../../services/api.js';
+import { Button } from '../../../tq/ui.jsx';
 
 const LEVELS = [
   { value: 'easy', label: 'Easy', help: 'Open and friendly; raises only the main concerns.' },
@@ -96,7 +97,7 @@ export default function BuyerTools({ productId, program, options = {}, buyers })
             : 'Every role has a practice buyer.'}
           {' '}Only admins add buyers; learners practise with the approved ones.
         </span>
-        <button type="button" className="tq-btn tq-btn-primary" onClick={() => setAdding(true)}>Add a buyer</button>
+        <Button kind="primary" onClick={() => setAdding(true)}>Add a buyer</Button>
       </div>
       <AddBuyerModal open={adding} onClose={() => setAdding(false)} productId={productId} options={options} takenRoles={practiceRoles} />
     </div>

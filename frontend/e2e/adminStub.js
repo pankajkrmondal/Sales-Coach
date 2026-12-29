@@ -107,6 +107,15 @@ export async function stubAdmin(page, { products = [product()], modules = course
       return send({ user: { id: 'u1', name: 'Test Admin', email: 't@e.com', role, organization_id: ORG.id, organization: ORG, must_change_password: false, status: 'active' } });
     }
     if (key === 'GET /admin/products') return send({ products: state.products });
+    // G-06: the product page loads its own product only. A test's own product list answers this too.
+    const one = req.method() === 'GET' && path.match(/^\/admin\/products\/([^/]+)$/);
+    if (one) {
+      const own = routes['GET /admin/products'];
+      const answer = (typeof own === 'function' ? await own(body, state) : own) || { products: state.products };
+      if (answer.status >= 400) return send(answer.json, answer.status);
+      const found = (answer.json || answer).products?.find((x) => x.id === one[1]);
+      return found ? send({ success: true, product: found }) : send({ success: false, message: 'Product not found.' }, 404);
+    }
     if (key === 'GET /admin/companies') return send({ companies: [{ ...ORG, slug: 'aapna', status: 'active', users: 3, products: 1, teams: 1, admins: [] }] });
     const m = path.match(/^\/admin\/products\/([^/]+)\/(setup|course|documents|segments|certificates)$/);
     const p = m && state.products.find((x) => x.id === m[1]);
@@ -118,6 +127,8 @@ export async function stubAdmin(page, { products = [product()], modules = course
       return send({ documents: state.documents });
     }
     if (key === `GET /learn/programs/${PROG}/sales`) return send(state.sales);
+    // P9: Practise asks for its drills; none by default
+    if (key === `GET /learn/programs/${PROG}/drills`) return send({ success: true, open: true, preview: false, messages: 6, usage: { used: 0, limit: 15 }, topics: [] });
     // F-25: the AI buyers tab in the track strip asks for both on every product page; none by default
     if (/^\/admin\/products\/[^/]+\/personas$/.test(path) && req.method() === 'GET') {
       return send({ success: true, program: { id: PROG, settings: {} }, options: {}, personas: [] });

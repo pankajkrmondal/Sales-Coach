@@ -5,6 +5,8 @@ import { stubAdmin, product, courseModules, PID, PROG } from './adminStub.js';
  * G-04 (19 Dec 2026): Add a buyer out of Beta, with a mood and a short prompt set by the Super Admin.
  * Stubbed API in the real shapes (GET/POST /admin/products/:id/personas, PATCH /admin/personas/:id): no backend,
  * no AI, no data written. Runs on the AI buyers tab (?view=buyers), where both lists are open.
+ * Updated 28 Dec 2026 for the screens of 23 Dec: moods from real calls (sentiment) instead of Easy, Realistic and
+ * Tough, "How the buyer feels and acts" instead of "Short prompt", and an editor that opens as a short card.
  */
 const BUILD = `POST /admin/products/${PID}/personas`;
 const hidden = (n) => ({ objection_id: `lib${n}`, raise_as: `Concern ${n}`, when: 'Early', satisfied_when: `Proof ${n}`, library: { id: `lib${n}`, category: 'price', objection: `Library ${n}`, response: 'Answer' } });
@@ -46,7 +48,7 @@ function api({ people, role } = {}) {
     [`GET /admin/products/${PID}/updates`]: { sources: { websitePages: 12, documents: [], lastRun: null }, updates: [] },
     [`GET /admin/products/${PID}/sales-inputs`]: { inputs: [] },
     [BUILD]: (b) => {
-      const extra = { ...(b.mood ? { mood: b.mood } : {}), ...(b.prompt ? { prompt: b.prompt } : {}) };
+      const extra = { ...(b.mood ? { mood: b.mood } : {}), ...(b.sentiment ? { sentiment: b.sentiment } : {}), ...(b.prompt ? { prompt: b.prompt } : {}) };
       const p = BUYER('b9', 'draft', 'Nina Shah', b.role, { is_certification: b.is_certification, card: extra });
       personas.push(p);
       routes['POST /admin/personas/b9/status'] = (s) => ((p.status = s.status), { success: true, persona: p });
@@ -63,9 +65,12 @@ function api({ people, role } = {}) {
 const open = (page) => page.goto(`/admin/products/${PID}?view=buyers`);
 const buyersCard = (page) => page.getByRole('region', { name: /^AI buyers/ });
 const addForm = (page) => page.getByRole('form', { name: 'Add a buyer' });
+const FEEL = 'How the buyer feels and acts';
+/** The editor opens as a short card; everything else is behind this link. */
+const showAll = (form) => form.getByRole('button', { name: /^Show all details/ }).click();
 
 test.describe('G-04: Add a buyer with a mood and a short prompt', () => {
-  test('no Beta; the mood starts on Realistic; Tough and a short prompt are sent and kept on the draft', async ({ page, consoleErrors }) => {
+  test('no Beta; the mood starts on Busy; its text follows the mood; the mood and the admin\'s own text are sent and kept on the draft', async ({ page, consoleErrors }) => {
     const { calls } = await stubAdmin(page, api());
     await open(page);
     const add = buyersCard(page).getByRole('button', { name: 'Add a buyer' });
@@ -74,20 +79,21 @@ test.describe('G-04: Add a buyer with a mood and a short prompt', () => {
     const form = addForm(page);
     await expect(form).not.toContainText('Beta');
     await expect(form.getByLabel('Note to the AI')).toHaveCount(0);
-    await expect(form.getByLabel('Mood')).toHaveValue('realistic');
-    await expect(form).toContainText('Like a real busy buyer.');
+    await expect(form.getByLabel('Mood')).toHaveValue('busy');
+    await expect(form.getByLabel(FEEL)).toHaveValue(/^Short on time/);
     await form.getByLabel('Role').selectOption('CFO');
-    await form.getByLabel('Mood').selectOption('tough');
-    await expect(form).toContainText('Rushed and sceptical; pushes back and asks for proof.');
-    await expect(form).toContainText('whatever the learner picks');
-    await form.getByLabel('Short prompt').fill('  Burnt by a failed rollout last year.  ');
+    await form.getByLabel('Mood').selectOption('sceptical');
+    await expect(form.getByLabel(FEEL)).toHaveValue(/^Doubts the claims/);
+    await expect(form).toContainText('Used in every practice call with this buyer.');
+    await form.getByLabel(FEEL).fill('  Burnt by a failed rollout last year.  ');
     await form.getByRole('button', { name: 'Build the buyer' }).click();
     await expect(page.getByText('Nina Shah is built as a draft.', { exact: false })).toBeVisible();
-    expect(calls).toEqual([{ key: BUILD, body: { role: 'CFO', is_certification: false, mood: 'tough', prompt: 'Burnt by a failed rollout last year.' } }]);
-    // The draft opens in the editor with the mood and the prompt
+    // The mood is sent with the level it plays at
+    expect(calls).toEqual([{ key: BUILD, body: { role: 'CFO', is_certification: false, sentiment: 'sceptical', mood: 'tough', prompt: 'Burnt by a failed rollout last year.' } }]);
+    // The draft opens in the editor with the mood and the text
     const editor = page.getByRole('form', { name: 'Edit AI buyer Nina Shah' });
-    await expect(editor.getByLabel('Mood')).toHaveValue('tough');
-    await expect(editor.getByLabel('Short prompt')).toHaveValue('Burnt by a failed rollout last year.');
+    await expect(editor.getByLabel('Mood')).toHaveValue('sceptical');
+    await expect(editor.getByLabel(FEEL)).toHaveValue('Burnt by a failed rollout last year.');
     expect(consoleErrors).toEqual([]);
   });
 
@@ -100,7 +106,7 @@ test.describe('G-04: Add a buyer with a mood and a short prompt', () => {
     await form.getByRole('switch').click();
     await expect(form.getByLabel('Mood')).toHaveCount(0);
     await expect(form).toContainText('Certification calls are always Realistic, so every learner meets the same test.');
-    await form.getByLabel('Short prompt').fill('Asks for references.');
+    await form.getByLabel(FEEL).fill('Asks for references.');
     await form.getByRole('button', { name: 'Build the buyer' }).click();
     await expect(page.getByText('Nina Shah is built as a draft.', { exact: false })).toBeVisible();
     expect(calls).toEqual([{ key: BUILD, body: { role: 'CEO', is_certification: true, prompt: 'Asks for references.' } }]);
@@ -110,7 +116,7 @@ test.describe('G-04: Add a buyer with a mood and a short prompt', () => {
     await stubAdmin(page, api());
     await open(page);
     await buyersCard(page).getByRole('button', { name: 'Add a buyer' }).click();
-    await addForm(page).getByLabel('Mood').selectOption('easy');
+    await addForm(page).getByLabel('Mood').selectOption('interested');
     await addForm(page).getByRole('button', { name: 'Cancel' }).click();
     await page.getByRole('button', { name: 'Leave without saving' }).click();
     await expect(addForm(page)).toHaveCount(0);
@@ -125,38 +131,42 @@ test.describe('G-04: Add a buyer with a mood and a short prompt', () => {
     await expect(card.getByRole('listitem').filter({ hasText: 'Kabir Shah' })).not.toContainText('mood');
   });
 
-  test('Edit buyer: a buyer with no mood shows "Not set"; setting the mood and the prompt saves them in the card', async ({ page }) => {
+  test('Edit buyer: a buyer with no mood shows "Not set"; setting the mood and the text saves them in the card', async ({ page }) => {
     const { calls } = await stubAdmin(page, api());
     await open(page);
     await buyersCard(page).getByRole('button', { name: 'Edit buyer Ravi Menon' }).click();
     const editor = page.getByRole('form', { name: 'Edit AI buyer Ravi Menon' });
-    await expect(editor.getByRole('group', { name: 'How the buyer plays' })).toBeVisible();
     await expect(editor.getByLabel('Mood')).toHaveValue('');
-    await expect(editor.getByLabel('Mood').locator('option:checked')).toHaveText('Not set: learners choose');
-    await expect(editor).toContainText('Learners pick Easy, Realistic or Tough before each practice call.');
-    await editor.getByLabel('Mood').selectOption('easy');
-    await editor.getByLabel('Short prompt').fill('Friendly, but short of time.');
+    await expect(editor.getByLabel('Mood').locator('option:checked')).toHaveText('Not set: realistic');
+    await showAll(editor);
+    await expect(editor.getByRole('group', { name: 'How the buyer plays' })).toBeVisible();
+    await expect(editor).toContainText('Without a mood, the buyer acts like a real busy buyer.');
+    await editor.getByLabel('Mood').selectOption('interested');
+    await editor.getByLabel(FEEL).fill('Friendly, but short of time.');
     await editor.getByRole('button', { name: 'Save buyer' }).click();
-    await expect(page.getByText('Saved. Approve the buyer so learners can meet them.')).toBeVisible();
+    await expect(page.getByText('Saved. Learners can practise with this buyer.')).toBeVisible();
     expect(calls).toHaveLength(1);
     expect(calls[0].key).toBe('PATCH /admin/personas/b1');
-    expect(calls[0].body.card).toMatchObject({ mood: 'easy', prompt: 'Friendly, but short of time.', name: 'Ravi Menon', personality: 'Direct' });
+    expect(calls[0].body.card).toMatchObject({ sentiment: 'interested', mood: 'easy', prompt: 'Friendly, but short of time.', name: 'Ravi Menon', personality: 'Direct' });
     expect(calls[0].body.card.hidden_objections).toHaveLength(3);
   });
 
-  test('Edit buyer: clearing the prompt removes it from the card, the mood stays', async ({ page }) => {
+  test('Edit buyer: clearing the text removes it from the card, the mood stays', async ({ page }) => {
     const { calls } = await stubAdmin(page, api());
     await open(page);
     await buyersCard(page).getByRole('button', { name: 'Edit buyer Tara Bose' }).click();
     const editor = page.getByRole('form', { name: 'Edit AI buyer Tara Bose' });
-    await expect(editor.getByLabel('Mood')).toHaveValue('tough');
+    // Built before the moods from real calls: the one closest to Tough is shown
+    await expect(editor.getByLabel('Mood')).toHaveValue('sceptical');
     // A buyer with a mood is not offered "Not set"
-    await expect(editor.getByLabel('Mood').locator('option')).toHaveText(['Easy', 'Realistic', 'Tough']);
-    await expect(editor.getByLabel('Short prompt')).toHaveValue('Busy; asks for proof twice.');
-    await editor.getByLabel('Short prompt').fill('');
+    await expect(editor.getByLabel('Mood').locator('option')).toHaveText([
+      'Interested', 'Busy', 'Needs approval', 'Already has a tool', 'Price-focused', 'Sceptical', 'Not interested', 'Annoyed',
+    ]);
+    await expect(editor.getByLabel(FEEL)).toHaveValue('Busy; asks for proof twice.');
+    await editor.getByLabel(FEEL).fill('');
     await editor.getByRole('button', { name: 'Save buyer' }).click();
-    await expect(page.getByText('Saved. Approve the buyer so learners can meet them.')).toBeVisible();
-    expect(calls[0].body.card.mood).toBe('tough');
+    await expect(page.getByText('Saved. Learners can practise with this buyer.')).toBeVisible();
+    expect(calls[0].body.card).toMatchObject({ sentiment: 'sceptical', mood: 'tough' });
     expect('prompt' in calls[0].body.card).toBe(false);
   });
 
@@ -166,8 +176,10 @@ test.describe('G-04: Add a buyer with a mood and a short prompt', () => {
     await buyersCard(page).getByRole('button', { name: 'Edit buyer Kabir Shah' }).click();
     const editor = page.getByRole('form', { name: 'Edit AI buyer Kabir Shah' });
     await expect(editor.getByLabel('Mood')).toHaveCount(0);
+    await expect(editor.getByLabel(FEEL)).toBeVisible();
+    await showAll(editor);
+    await expect(editor.getByLabel('Mood')).toHaveCount(0);
     await expect(editor).toContainText('Certification calls are always Realistic, so every learner meets the same test.');
-    await expect(editor.getByLabel('Short prompt')).toBeVisible();
   });
 
   test('Build a fresh version keeps the mood and the short prompt', async ({ page }) => {
@@ -187,15 +199,15 @@ test.describe('G-04: Add a buyer with a mood and a short prompt', () => {
     expect(calls[1]).toEqual({ key: BUILD, body: { role: 'CEO', is_certification: true, employees: 300, prompt: 'Asks for references.' } });
   });
 
-  test('read only (the AI is working): the mood and the prompt show, nothing can be changed', async ({ page }) => {
+  test('read only (the AI is working): the mood and the text show, nothing can be changed', async ({ page }) => {
     await stubAdmin(page, { ...api(), products: [product('writing')] });
     await open(page);
     await expect(page.getByRole('button', { name: /^Add a/ })).toHaveCount(0);
     await buyersCard(page).getByRole('button', { name: 'Read buyer Tara Bose' }).click();
     const editor = page.getByRole('form', { name: 'AI buyer Tara Bose' });
-    await expect(editor.getByLabel('Mood')).toHaveValue('tough');
+    await expect(editor.getByLabel('Mood')).toHaveValue('sceptical');
     await expect(editor.getByLabel('Mood')).toBeDisabled();
-    await expect(editor.getByLabel('Short prompt')).toBeDisabled();
+    await expect(editor.getByLabel(FEEL)).toBeDisabled();
   });
 
   test('a Company Admin does not add buyers', async ({ page }) => {

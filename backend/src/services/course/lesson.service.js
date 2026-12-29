@@ -12,9 +12,11 @@ import AppError from '../../utils/AppError.js';
 import { sha256 } from '../../utils/hash.js';
 import { mentionsDiscount, mentionsDiscountAmount } from '../../utils/contentGuards.js';
 import { loadProductData } from '../products/productData.js';
+import { recheckAfterChange, sendQuestionsBack } from '../quiz/questionPool.service.js';
 
 const PROMPT = { name: 'lesson_write', version: 1 };
 const MAX_OBJECTIONS = 25;
+const RECHECK_LIMIT_MS = 5 * 60_000; // this runs in the worker, where nobody waits for the answer
 
 const KIND_GUIDANCE = {
   product:
@@ -105,22 +107,31 @@ export async function writeLesson({ lessonId, note = '', regenerate = false, for
   if (dryRun) return written;
   const { data, model, promptVersion, sourceUrls, warnings, costUsd, cached } = written;
 
-  await prisma.lessons.update({
-    where: { id: lesson.id },
-    data: {
-      content_md: data.content_md.trim(),
-      key_points: data.key_points,
-      source_refs: sourceUrls.map((url) => ({ url })),
-      plan: { ...(lesson.plan || {}), warnings },
-      status: 'draft',
-      content_hash: sha256(data.content_md),
-      prompt_version: promptVersion,
-      model,
-      generated_at: new Date(),
-      approved_by: null,
-      approved_at: null,
-    },
-  });
+  // 6F: the AI needs minutes. A module approved meanwhile keeps the text that was approved
+  const now = await prisma.modules.findUnique({ where: { id: module.id }, select: { status: true } });
+  if (now?.status === 'published') throw new AppError('The module was approved while the AI was writing. The approved text stays.', 409);
+
+  const [, back] = await prisma.$transaction([
+    prisma.lessons.update({
+      where: { id: lesson.id },
+      data: {
+        content_md: data.content_md.trim(),
+        key_points: data.key_points,
+        source_refs: sourceUrls.map((url) => ({ url })),
+        plan: { ...(lesson.plan || {}), warnings },
+        status: 'draft',
+        content_hash: sha256(data.content_md),
+        prompt_version: promptVersion,
+        model,
+        generated_at: new Date(),
+        approved_by: null,
+        approved_at: null,
+      },
+    }),
+    // A rewrite: the questions were checked against the old text
+    sendQuestionsBack(lesson.id),
+  ]);
+  if (back.count) await recheckAfterChange({ lessonId: lesson.id, userId, limitMs: RECHECK_LIMIT_MS });
   return { skipped: false, costUsd, cached, warnings };
 }
 
@@ -214,6 +225,28 @@ export async function writeModuleLessons({ moduleId, userId = null, onLesson } =
       failures.push({ lessonId: l.id, title: l.title, error: err.message });
       onLesson?.({ lesson: l, error: err });
       if (err instanceof AppError || err.name === 'BudgetExceededError') break; // not worth retrying the rest
+    }
+  }
+  return { written: lessons.length - failures.length, failures, costUsd };
+}
+
+/**
+ * 6F, "Ask for changes" on a module in Review: the AI writes the chosen lessons again with the admin's note, one at
+ * a time, as drafts. A lesson that fails keeps its text and is named in `failures`; the others go on.
+ */
+export async function rewriteLessons({ moduleId, lessonIds, note, userId = null }) {
+  const lessons = await prisma.lessons.findMany({ where: { module_id: moduleId, id: { in: lessonIds } }, orderBy: { sort_order: 'asc' } });
+  let costUsd = 0;
+  let outOfCredit = null;
+  const failures = [];
+  for (const l of lessons) {
+    try {
+      if (outOfCredit) throw outOfCredit; // the next call would be refused too
+      const r = await writeLesson({ lessonId: l.id, note, regenerate: true, force: true, userId });
+      costUsd += r.costUsd;
+    } catch (err) {
+      if (err.name === 'BudgetExceededError') outOfCredit = err;
+      failures.push({ lessonId: l.id, title: l.title, error: err.message });
     }
   }
   return { written: lessons.length - failures.length, failures, costUsd };

@@ -17,7 +17,7 @@ import logger from '../../config/logger.js';
 import { getRemainingCreditUsd } from '../../ai/openrouter.js';
 import AppError from '../../utils/AppError.js';
 import { budgetHeadroom } from '../../ai/budget.js';
-import { BudgetExceededError } from '../../ai/errors.js';
+import { BudgetExceededError, errorDetail } from '../../ai/errors.js';
 import { assertBalanceAboveFloor } from '../../utils/bulkJob.js';
 import { enqueue } from '../../queues/enqueue.js';
 import { QUEUES } from '../../queues/index.js';
@@ -168,7 +168,7 @@ export async function academyStatus(program) {
       const floor = config.ai.atsBalanceFloorUsd;
       credit = { left: Math.round(left * 100) / 100, floor, enough: left >= plan.estimate.total + floor };
     } catch (err) {
-      logger.warn('OpenRouter credit unavailable', { error: err.message });
+      logger.warn('OpenRouter credit unavailable', { error: errorDetail(err) });
     }
   }
   return { plan, run, budget, credit };

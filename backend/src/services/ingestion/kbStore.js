@@ -45,6 +45,28 @@ export async function insertChunk({
 }
 
 /**
+ * Gives a superseded chunk to the source that has its text now, as a draft. An insert cannot
+ * do this: the same text is stored once per product. Without a new embedding the old one stays.
+ * Only a superseded chunk moves, so a chunk in use by another source stays there (returns null).
+ */
+export async function takeOverChunk({ id, sourceId, sourceType, metadata = {}, embedding = null, embeddingModel = null }) {
+  const rows = await prisma.$queryRawUnsafe(
+    `UPDATE kb_chunks
+        SET source_id = $2::uuid, source_type = $3, metadata = $4::jsonb, status = 'draft',
+            embedding = COALESCE($5::vector, embedding), embedding_model = COALESCE($6::varchar, embedding_model)
+      WHERE id = $1::uuid AND status = 'superseded'
+      RETURNING id`,
+    id,
+    sourceId,
+    sourceType,
+    JSON.stringify(metadata),
+    embedding ? toPgVector(embedding) : null,
+    embeddingModel,
+  );
+  return rows[0]?.id ?? null;
+}
+
+/**
  * Hybrid search over one product's chunks: top 25 by cosine distance and top 25
  * by keyword rank (OR-matched), fused with RRF (k = 60).
  * @param {object} p

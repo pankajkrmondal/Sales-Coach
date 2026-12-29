@@ -1,6 +1,9 @@
 import dayjs from 'dayjs';
 import { isWritten } from './sources.js';
 
+/** The place on a product's page: { view, quiz?, part? }, as the server says where something waits (waiting.service.js). */
+export const productLink = (id, at) => `/admin/products/${id}${at ? `?${new URLSearchParams(at)}` : ''}`;
+
 /** The pill next to a product's name, by step. */
 export const STEP_PILL = {
   add: ['mist', 'Not started'],

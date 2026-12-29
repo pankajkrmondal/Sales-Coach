@@ -8,8 +8,11 @@ import prisma from '../../config/database.js';
 import config from '../../config/index.js';
 import { ADMIN_ROLES, ROLES, USER_STATUS } from '../../config/roles.js';
 import { istPeriodStart } from '../../utils/time.js';
+import { signupEnabled } from '../auth/signup.service.js';
 import { accessibleProductIds } from '../users/access.service.js';
+import { openEnrollment, programOpenTo, PROGRAM_OPEN_SELECT } from '../users/policy.js';
 import { STATUS_SELECT, withStatusFields } from '../admin/productStatus.service.js';
+import { waitingFor } from '../admin/waiting.service.js';
 import { learnerReadiness, validCertificate } from './certificate.service.js';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -79,7 +82,14 @@ async function actionItems(user, { isSuper, orgIds, productIds }) {
       : { organization_id: user.organization_id };
   {
     const products = (await prisma.products.findMany({ where: productWhere, select: { id: true, name: true, ...STATUS_SELECT } })).map((p) => withStatusFields(p));
-    items.push(...goLiveItems(products));
+    // Only a Super Admin can go live, so it is not a Product Manager's action (P3)
+    if (user.role !== ROLES.PRODUCT_MANAGER) items.push(...goLiveItems(products));
+    // G-06: quiz questions, lesson drafts, objections and certification buyers, each with its place (at).
+    // Questions to fix have their own item below
+    for (const [pid, todo] of await waitingFor(products)) {
+      const product = products.find((p) => p.id === pid).name;
+      items.push(...todo.filter((t) => t.kind !== 'quiz_fix').map(({ kind, title, text, since, at }) => ({ kind, product, productId: pid, title, text, since, at })));
+    }
     const ids = products.map((p) => p.id);
     const name = (id) => products.find((p) => p.id === id)?.name || '';
     if (ids.length) {
@@ -144,7 +154,8 @@ async function actionItems(user, { isSuper, orgIds, productIds }) {
     }
   }
 
-  if (user.role !== ROLES.PRODUCT_MANAGER) {
+  // G-06 (28 Dec 2026): old sign-ups that still wait show only while sign-up is on
+  if (user.role !== ROLES.PRODUCT_MANAGER && (await signupEnabled())) {
     const orgWhere = orgIds ? { organization_id: { in: orgIds } } : {};
     const signups = await prisma.users.findMany({
       where: { ...orgWhere, status: USER_STATUS.PENDING, ...(isSuper && !orgIds ? { organization_id: user.organization_id } : {}) },
@@ -195,8 +206,10 @@ async function buildOverview(user, { orgId } = {}) {
       organization: { select: { name: true } },
       enrollments: {
         where: { program: { type: 'sales', ...(productIds ? { product_id: { in: productIds } } : {}) } },
-        select: { program_id: true, program: { select: { name: true, settings: true } } },
-        take: 1,
+        // Every course, oldest first: a learner stays enrolled when their company loses a course, so the
+        // first one may be closed to them (openEnrollment below)
+        select: { program_id: true, program: { select: { name: true, settings: true, product_id: true, ...PROGRAM_OPEN_SELECT } } },
+        orderBy: { created_at: 'asc' },
       },
     },
     orderBy: { name: 'asc' },
@@ -207,11 +220,11 @@ async function buildOverview(user, { orgId } = {}) {
     prisma.lesson_progress.count({ where: { user_id: { in: ids }, completed_at: { gte: weekAgo } } }),
     prisma.quiz_attempts.findMany({
       where: { user_id: { in: ids }, submitted_at: { not: null } },
-      select: { user_id: true, module_id: true, passed: true, submitted_at: true, module: { select: { sort_order: true } } },
+      select: { user_id: true, module_id: true, passed: true, submitted_at: true, module: { select: { sort_order: true, program_id: true } } },
       orderBy: { submitted_at: 'asc' },
     }),
     prisma.roleplay_sessions.groupBy({
-      by: ['user_id'], where: { user_id: { in: ids }, mode: 'practice', is_preview: false, started_at: { gte: weekAgo }, turns: { some: {} } }, _count: { _all: true },
+      by: ['user_id'], where: { user_id: { in: ids }, mode: 'practice', is_preview: false, started_at: { gte: weekAgo }, turns: { some: { speaker: 'learner' } } }, _count: { _all: true },
     }),
   ]) : [0, [], []];
 
@@ -225,7 +238,7 @@ async function buildOverview(user, { orgId } = {}) {
   const quizFirstPass = firstThisWeek.length ? Math.round((firstThisWeek.filter((a) => a.passed).length / firstThisWeek.length) * 100) : null;
 
   const rows = await Promise.all(learners.map(async (l) => {
-    const enrolment = l.enrollments[0];
+    const enrolment = openEnrollment(l);
     let stage = 'not_started';
     let current = null;
     let lastLesson = null;
@@ -251,14 +264,15 @@ async function buildOverview(user, { orgId } = {}) {
   const inPractise = rows.filter((r) => r.stage === 'practise').length;
   const practiceCalls = practiceWeek.reduce((n, p) => n + p._count._all, 0);
 
-  // Who may need help: no sign-in yet, stuck on a module, or a quiz failed twice
+  // Who may need help: no sign-in yet, no course, stuck on a module, or a quiz failed twice
   const help = [];
   for (const r of rows) {
     const { l } = r;
     if (r.stage === 'certified') continue;
     const failed = new Map();
+    const openCourses = new Set(l.enrollments.filter((e) => programOpenTo(e.program, l.organization_id)).map((e) => e.program_id));
     for (const a of attempts) {
-      if (a.user_id !== l.id) continue;
+      if (a.user_id !== l.id || !openCourses.has(a.module?.program_id)) continue;
       if (a.passed) failed.set(a.module_id, -1);
       else if (failed.get(a.module_id) !== -1) failed.set(a.module_id, (failed.get(a.module_id) || 0) + 1);
     }
@@ -266,7 +280,10 @@ async function buildOverview(user, { orgId } = {}) {
     let reason = null;
     let weight = 0;
     if (!l.last_login_at) { reason = 'Has not signed in yet'; weight = daysAgo(l.created_at, now) || 0; }
-    else if (worst) {
+    else if (!r.programId) {
+      // Never had one, or their company lost it
+      if (daysAgo(l.created_at, now) >= 3) { reason = 'Has no course'; weight = daysAgo(l.created_at, now); }
+    } else if (worst) {
       const mod = attempts.find((a) => a.module_id === worst[0])?.module;
       reason = `Module ${mod?.sort_order ?? ''} quiz not passed after ${worst[1]} tries`; weight = 30 + worst[1];
     } else if (r.stage === 'learning' && r.lastLesson && daysAgo(r.lastLesson, now) >= 7) {
@@ -285,20 +302,11 @@ async function buildOverview(user, { orgId } = {}) {
 
   const activeMonth = rows.filter((r) => r.l.last_login_at && new Date(r.l.last_login_at) >= monthStart).length;
 
-  // Learners per product, for the Home's products table (F-23): one query over the learners in scope
+  // Learners per product, for the Home's products table (F-23): those who can still open its course
   const learnersByProduct = {};
-  if (ids.length) {
-    const enrolled = await prisma.enrollments.findMany({
-      where: { user_id: { in: ids }, program: { type: 'sales' } },
-      select: { user_id: true, program: { select: { product_id: true } } },
-    });
-    const seen = new Set();
-    for (const e of enrolled) {
-      const k = `${e.program.product_id}:${e.user_id}`;
-      if (seen.has(k)) continue;
-      seen.add(k);
-      learnersByProduct[e.program.product_id] = (learnersByProduct[e.program.product_id] || 0) + 1;
-    }
+  for (const l of learners) {
+    const open = new Set(l.enrollments.filter((e) => programOpenTo(e.program, l.organization_id)).map((e) => e.program.product_id));
+    for (const productId of open) learnersByProduct[productId] = (learnersByProduct[productId] || 0) + 1;
   }
 
   // AI spend this IST month, for the Super Admin only; for the chosen company when there is one (F-23)

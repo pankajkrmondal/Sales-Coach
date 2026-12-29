@@ -11,8 +11,10 @@ import catchAsync from '../utils/catchAsync.js';
 // G-04 (19 Dec 2026): RETIRED, import { buildPersona, checkPersonaCard, PERSONA_DIMENSIONS, storedCardSchema } from '../services/roleplay/persona.service.js';
 import { buildPersona, checkPersonaCard, cleanAdminPrompt, PERSONA_DIMENSIONS, storedCardSchema } from '../services/roleplay/persona.service.js';
 import { orgWhere } from '../services/users/policy.js';
+import { capture } from '../services/activity-log/activity-log.service.js';
 import { loadPresetStates, newObjectionCount, replacedBuyers } from '../services/roleplay/presets.js';
 import { isStepBusy } from '../services/products/onboarding.service.js';
+import { updateProgramSettings } from '../services/products/goLive.service.js';
 
 async function salesProgram(productId, user) {
   const program = await prisma.programs.findFirst({
@@ -90,7 +92,7 @@ export const buildPersonaNow = catchAsync(async (req, res) => {
     res.json({ success: true, persona, costUsd });
   } catch (err) {
     if (err instanceof InvalidOutputError || err instanceof ProviderError) {
-      throw new AppError(`The persona could not be written: ${err.message}. Please try again.`, 502);
+      throw new AppError(`The buyer could not be written. ${err.message}`, err.statusCode);
     }
     throw err;
   }
@@ -134,25 +136,26 @@ export const setPersonaStatus = catchAsync(async (req, res) => {
     where: { id: persona.id },
     data: { status, approved_by: req.user.id, approved_at: new Date() },
   });
+  await capture(persona.organization_id, req.user.id, status === 'approved' ? 'APPROVE' : 'UPDATE', 'BUYER', persona.id, `${persona.name} (${persona.role})`, { status: persona.status }, { status });
   res.json({ success: true, persona: updated });
 });
 
 /** Roleplay rules stored in the program settings: required certification buyers, practice gate. */
 export const updateRoleplaySettings = catchAsync(async (req, res) => {
-  const program = await salesProgram(req.params.productId, req.user);
-  const settings = { ...(program.settings || {}), ...req.body };
-  const updated = await prisma.programs.update({ where: { id: program.id }, data: { settings }, select: { id: true, settings: true } });
-  res.json({ success: true, program: updated });
+  // The same writer as the Go live page: it changes only the rules and writes the activity log
+  const { settings } = await updateProgramSettings(req.user, req.params.productId, req.body);
+  res.json({ success: true, program: { settings } });
 });
 
 /** Recent roleplays of everyone in the program, for the realism review. */
 export const listSessions = catchAsync(async (req, res) => {
   const program = await salesProgram(req.params.productId, req.user);
   const sessions = await prisma.roleplay_sessions.findMany({
-    where: { persona: { program_id: program.id } },
+    // Only learners whose call the reader may open (assertCanReviewLearner): their own company's, unless Super Admin
+    where: { persona: { program_id: program.id }, user: orgWhere(req.user) },
     include: {
       persona: { select: { id: true, name: true, role: true, is_certification: true } },
-      user: { select: { name: true, email: true } },
+      user: { select: { name: true, email: true, organization: { select: { name: true } } } },
       _count: { select: { turns: true } },
       evaluation: { select: { status: true, overall: true } },
     },

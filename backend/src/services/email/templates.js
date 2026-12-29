@@ -95,3 +95,18 @@ Learners can start the course at: ${appUrl}
 ${appName}`,
   };
 }
+
+/** G-08: the code for "Forgot password?". The code is not in the subject: subjects show on locked phones. */
+export function passwordResetTemplate({ name, code, minutes, appName = 'Sales Coach' }) {
+  return {
+    subject: `Reset your ${appName} password`,
+    text: `Hi ${name},
+
+Your code to set a new password is ${code}. It works for ${minutes} minutes.
+
+If you did not ask for this, you can ignore this email. Your password stays the same. Never give this code to anyone.
+
+—
+${appName}`,
+  };
+}

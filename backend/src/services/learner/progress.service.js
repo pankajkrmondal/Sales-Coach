@@ -6,11 +6,16 @@
  * verified quiz questions (Sprint 5), its quiz is passed. With strict order, a
  * module opens only when the one before it is complete. Admins see every
  * published module unlocked, so they can preview the course.
+ *
+ * A module keeps its quiz while the questions wait for a new approval, for example
+ * after a lesson changed (G-06): it stays incomplete for whoever has not passed yet,
+ * and the quiz opens again with 5 approved questions (quizReady).
  */
 import prisma from '../../config/database.js';
 import { ROLES } from '../../config/roles.js';
 import AppError from '../../utils/AppError.js';
 import { canPreviewProgram, isOrgAdmin, programsAvailableTo, orgWhere } from '../users/policy.js';
+import { programPassMark, QUIZ_SIZE } from '../quiz/rules.js';
 import { salesContentFor } from './salesContent.js';
 
 /**
@@ -18,7 +23,7 @@ import { salesContentFor } from './salesContent.js';
  * @param {{ id: string, lessons: { id: string }[] }[]} modules  published, in order
  * @param {object} s
  * @param {Set<string>} s.completedLessonIds
- * @param {Set<string>} s.quizModuleIds    modules that have a quiz (verified questions)
+ * @param {Set<string>} s.quizModuleIds    modules that have a quiz (verified questions, or a quiz that waits for them)
  * @param {Set<string>} s.passedModuleIds  modules whose quiz the learner passed
  * @param {boolean} s.strictOrder
  * @param {boolean} s.bypassLocks
@@ -81,6 +86,48 @@ export async function assertProgramAccess(user, programId) {
   return program;
 }
 
+/**
+ * Of these modules, the ones whose quiz was in use before: somebody took it, or an approved change to one of
+ * their lessons sent its questions back for a check. A quiz that was never approved is not one of them: older
+ * products can be live before their quiz is approved, and their learners go on without it.
+ */
+async function quizzesUsedBefore(moduleIds) {
+  if (!moduleIds.length) return [];
+  const changed = { status: 'approved', lesson: { module_id: { in: moduleIds } } };
+  const [taken, changes, withoutQuiz] = await Promise.all([
+    prisma.quiz_attempts.groupBy({ by: ['module_id'], where: { module_id: { in: moduleIds }, submitted_at: { not: null } } }),
+    prisma.lesson_revisions.findMany({ where: changed, select: { id: true, lesson: { select: { module_id: true } } } }),
+    // Noted by approveRevision when the module had no approved quiz at that moment; older changes have no note
+    prisma.lesson_revisions.findMany({ where: { ...changed, previous: { path: ['had_quiz'], equals: false } }, select: { id: true } }),
+  ]);
+  const skip = new Set(withoutQuiz.map((r) => r.id));
+  return [...taken.map((a) => a.module_id), ...changes.filter((r) => !skip.has(r.id)).map((r) => r.lesson.module_id)];
+}
+
+/**
+ * The quiz of each module: how many approved questions it has, whether the module has a quiz to pass, and whether
+ * learners can take it now (hasQuiz without quizReady: it is being updated).
+ * @returns {Promise<Map<string, { approved: number, hasQuiz: boolean, quizReady: boolean }>>}
+ */
+export async function quizStates(moduleIds) {
+  const rows = await prisma.questions.groupBy({ by: ['module_id', 'status'], where: { module_id: { in: moduleIds }, status: { not: 'retired' } }, _count: { _all: true } });
+  const approved = new Map(rows.filter((q) => q.status === 'verified').map((q) => [q.module_id, q._count._all]));
+  const withoutApproved = [...new Set(rows.map((q) => q.module_id))].filter((id) => !approved.has(id));
+  const usedBefore = new Set(await quizzesUsedBefore(withoutApproved));
+  return new Map(moduleIds.map((id) => {
+    const n = approved.get(id) || 0;
+    return [id, { approved: n, hasQuiz: n > 0 || usedBefore.has(id), quizReady: n >= QUIZ_SIZE }];
+  }));
+}
+
+/**
+ * The modules that learners of a program can open. With Sales training (its own stage), the course's Sales
+ * modules leave Product learning. `program` needs its `id` and `product`.
+ */
+export const learnerModulesWhere = (program) => ({
+  program_id: program.id, status: 'published', ...(salesContentFor(program.product) ? { kind: { not: 'skills' } } : {}),
+});
+
 /** Published modules with lessons, progress and lock state for one learner. */
 export async function programView(user, programId) {
   const program = await assertProgramAccess(user, programId);
@@ -89,7 +136,7 @@ export async function programView(user, programId) {
   const salesContent = salesContentFor(program.product);
   const salesStage = !!salesContent;
   const modules = await prisma.modules.findMany({
-    where: { program_id: programId, status: 'published', ...(salesStage ? { kind: { not: 'skills' } } : {}) },
+    where: learnerModulesWhere(program),
     orderBy: { sort_order: 'asc' },
     select: {
       id: true, sort_order: true, title: true, kind: true, outline: true,
@@ -99,9 +146,9 @@ export async function programView(user, programId) {
   const lessonIds = modules.flatMap((m) => m.lessons.map((l) => l.id));
   const moduleIds = modules.map((m) => m.id);
   const salesTopicIds = salesStage ? salesContent.BASICS.topics.map((t) => t.id) : [];
-  const [done, quizRows, passedRows, quizStats, salesPassed] = await Promise.all([
+  const [done, quizzes, passedRows, quizStats, salesPassed] = await Promise.all([
     prisma.lesson_progress.findMany({ where: { user_id: user.id, lesson_id: { in: lessonIds } }, select: { lesson_id: true, completed_at: true } }),
-    prisma.questions.groupBy({ by: ['module_id'], where: { module_id: { in: moduleIds }, status: 'verified' } }),
+    quizStates(moduleIds),
     prisma.quiz_attempts.findMany({ where: { user_id: user.id, module_id: { in: moduleIds }, passed: true }, select: { module_id: true }, distinct: ['module_id'] }),
     // Best score, tries and latest try per module quiz (for the learner's Home)
     prisma.quiz_attempts.groupBy({
@@ -119,7 +166,7 @@ export async function programView(user, programId) {
   const completedLessonIds = new Set(done.map((d) => d.lesson_id));
   const states = computeModuleStates(modules, {
     completedLessonIds,
-    quizModuleIds: new Set(quizRows.map((q) => q.module_id)),
+    quizModuleIds: new Set(moduleIds.filter((id) => quizzes.get(id).hasQuiz)),
     passedModuleIds: new Set(passedRows.map((p) => p.module_id)),
     strictOrder: program.settings?.strict_order !== false,
     bypassLocks: isProgramAdmin(user, program),
@@ -129,6 +176,8 @@ export async function programView(user, programId) {
     program: { id: program.id, name: program.name, product: program.product, settings: program.settings, organization_id: program.organization_id, product_id: program.product_id },
     // Admin of this program's product: locks and approvals do not apply, roleplays are previews
     isAdmin: isProgramAdmin(user, program),
+    // P12 (29 Dec 2026): what a module quiz needs, for the learner's screens
+    quizPassMark: programPassMark(program.settings),
     modules: modules.map((m, i) => ({
       id: m.id,
       sort_order: m.sort_order,
@@ -137,6 +186,7 @@ export async function programView(user, programId) {
       summary: m.outline?.summary || '',
       objectives: m.outline?.objectives || [],
       ...states[i],
+      quizReady: quizzes.get(m.id).quizReady, // false with hasQuiz: the quiz is being updated
       lessons: m.lessons.map((l) => ({ ...l, completed: completedLessonIds.has(l.id) })),
       quiz: quizBy.has(m.id) ? {
         best: quizBy.get(m.id)._max.score === null ? null : Number(quizBy.get(m.id)._max.score),

@@ -4,6 +4,7 @@ import { App } from 'antd';
 import api from '../../../../services/api.js';
 import { Button, Card, Pill, TextLink } from '../../../../tq/ui.jsx';
 import ObjectionEditor from './ObjectionEditor.jsx';
+import { APPROVE_OBJECTIONS } from './queries.js';
 import { apiMessage, categoryName, OBJECTION_STATUS } from './shared.js';
 
 /** F-25: does the objection match the search (what the buyer says, the answer, the competitor) and the category? */
@@ -80,7 +81,7 @@ export default function ObjectionList({ product, ctx, defaultShown = false }) {
   const confirmApproveAll = () =>
     modal.confirm({
       title: `Approve ${plural(waiting.length, 'objection')}?`,
-      content: 'They are used in training. New AI buyers are built from approved objections.',
+      content: `${APPROVE_OBJECTIONS.affected} ${APPROVE_OBJECTIONS.kept}`, // D7: who will see it
       okText: 'Approve',
       cancelText: 'Not yet',
       onOk: () => review.mutateAsync({ ids: waiting.map((o) => o.id), decision: 'approved' }).catch(() => {}),

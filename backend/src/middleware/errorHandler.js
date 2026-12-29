@@ -8,7 +8,8 @@ export default function errorHandler(err, req, res, next) {
   const operational = err.isOperational || status < 500;
 
   if (status >= 500) {
-    logger.error(err.message, { path: req.originalUrl, stack: err.stack });
+    // detail: what an AI provider really said (ai/errors.js); the message is the friendly text
+    logger.error(err.message, { path: req.originalUrl, ...(err.detail ? { detail: err.detail } : {}), stack: err.stack });
   } else {
     logger.warn(err.message, { path: req.originalUrl, status });
   }

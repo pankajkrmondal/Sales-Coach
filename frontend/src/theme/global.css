@@ -12,15 +12,16 @@
   --mw-ink: #2b2b2b;
   --mw-text: #2b2b2b;
   --mw-muted: #5f6664;
-  --mw-faint: #8b938a;
+  --mw-faint: #687067; /* D14: 4.5 to 1 */
   --mw-border: #eaebe8;
   --mw-border-strong: #dde1df;
+  --mw-field-border: #8c938f; /* D14: 3 to 1, for fields and white buttons */
   --mw-canvas: #f7f6f3;
   --mw-surface: #ffffff;
   --mw-surface-2: #f7f6f3;
   --mw-chrome: #ffffff;
-  --mw-heading: 'Sora', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --mw-mono: 'DM Mono', 'Fira Code', 'Courier New', monospace;
+  --mw-heading: Poppins, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --mw-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
   --mw-shadow-sm: 0 1px 3px rgba(16, 24, 20, 0.06);
   --mw-shadow-md: 0 10px 28px rgba(16, 24, 20, 0.10);
   --mw-grad-primary: linear-gradient(135deg, #7a922e 0%, #92a63c 50%, #5f7424 100%);
@@ -63,26 +64,27 @@
 /* "Skyline" mode (the default): the mera.work website look. Deep violet primary, navy-violet ink,
    white canvas with lavender and pink glows, blue-to-cyan accent text. */
 [data-theme='skyline'] {
-  --mw-primary: #5a32d6;
-  --mw-primary-hover: #6d48e6;
-  --mw-primary-active: #4624b0;
+  --mw-primary: #4f2fb8;
+  --mw-primary-hover: #3d22a3;
+  --mw-primary-active: #3d22a3;
   --mw-primary-soft: #efeafd;
-  --mw-primary-subtle: rgba(90, 50, 214, 0.06);
+  --mw-primary-subtle: rgba(79, 47, 184, 0.06);
   --mw-accent-from: #3d5af1;
   --mw-accent-to: #19b3e6;
-  --mw-ink: #160f3d;
+  --mw-ink: #120e35;
   --mw-text: #2a2747;
-  --mw-muted: #5c5a78;
-  --mw-faint: #8a88a3;
-  --mw-border: #ece9f5;
-  --mw-border-strong: #e2def0;
+  --mw-muted: #5b5773;
+  --mw-faint: #6b6885; /* D14: 4.5 to 1 */
+  --mw-border: #e5e1f3;
+  --mw-border-strong: #d6cfec;
+  --mw-field-border: #8d85ad;
   --mw-canvas: #fbfaff;
   --mw-surface: #ffffff;
   --mw-surface-2: #f7f5fd;
   --mw-chrome: #ffffff;
   --mw-shadow-sm: 0 1px 3px rgba(32, 20, 90, 0.05), 0 4px 14px rgba(32, 20, 90, 0.04);
   --mw-shadow-md: 0 14px 36px rgba(32, 20, 90, 0.12);
-  --mw-grad-primary: linear-gradient(135deg, #6d48e6 0%, #5a32d6 55%, #4624b0 100%);
+  --mw-grad-primary: linear-gradient(135deg, #4f2fb8, #6b4de6);
   --mw-glow-1: rgba(124, 92, 240, 0.16);
   --mw-glow-2: rgba(236, 72, 153, 0.09);
   --mw-good-bg: #effaf3;  --mw-good-border: #bde8cc;
@@ -282,8 +284,8 @@ body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Robo
 /* Skyline mode: the orb becomes a violet-to-cyan disc, no rays. */
 .theme-toggle--brand .theme-toggle__orb {
   transform: scale(0.95);
-  background: linear-gradient(135deg, #6d48e6, #3d5af1 60%, #19b3e6);
-  box-shadow: 0 3px 10px rgba(90, 50, 214, 0.35);
+  background: linear-gradient(135deg, #6b4de6, #3d5af1 60%, #19b3e6);
+  box-shadow: 0 3px 10px rgba(79, 47, 184, 0.35);
 }
 .theme-toggle--brand .theme-toggle__rays { transform: scale(0) rotate(90deg); opacity: 0; }
 /* Theme picker menu entries */
@@ -293,19 +295,19 @@ body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Robo
 /* ---------- Skyline mode: mera.work site details ---------- */
 [data-theme='skyline'] .mw-sider .ant-menu-item-selected {
   font-weight: 600;
-  background: linear-gradient(100deg, #efeafd 0%, rgba(90, 50, 214, 0.03) 100%) !important;
+  background: linear-gradient(100deg, #efeafd 0%, rgba(79, 47, 184, 0.03) 100%) !important;
   box-shadow: none;
 }
-[data-theme='skyline'] .mw-sider .ant-menu-item-selected::before { box-shadow: 0 0 10px 1px rgba(90, 50, 214, 0.45); }
+[data-theme='skyline'] .mw-sider .ant-menu-item-selected::before { box-shadow: 0 0 10px 1px rgba(79, 47, 184, 0.45); }
 [data-theme='skyline'] .mw-topbar { box-shadow: 0 1px 0 rgba(32, 20, 90, 0.04), 0 4px 16px rgba(32, 20, 90, 0.05); }
 /* Pill buttons with a violet glow, as the site's "Start Free". */
 [data-theme='skyline'] .ant-btn { border-radius: 999px !important; }
-[data-theme='skyline'] .ant-btn-primary:not(:disabled):not(.ant-btn-dangerous) { box-shadow: 0 8px 20px -6px rgba(90, 50, 214, 0.55); }
+[data-theme='skyline'] .ant-btn-primary:not(:disabled):not(.ant-btn-dangerous) { box-shadow: 0 8px 20px -6px rgba(79, 47, 184, 0.55); }
 [data-theme='skyline'] .ant-btn-primary:not(:disabled):not(.ant-btn-dangerous):hover {
-  background: linear-gradient(135deg, #7d5cf0, #5a32d6);
+  background: linear-gradient(135deg, #3d22a3, #5b3fd6);
   transform: translateY(-1px);
 }
-[data-theme='skyline'] .ant-btn-default:not(:disabled) { border-color: var(--mw-border-strong); color: var(--mw-ink); }
+[data-theme='skyline'] .ant-btn-default:not(:disabled) { border-color: var(--mw-field-border); color: var(--mw-ink); }
 [data-theme='skyline'] .mw-top-btn.ant-btn { border-radius: 999px !important; }
 /* Roomier cards with 20px corners. */
 [data-theme='skyline'] .mw-stat,
@@ -319,10 +321,11 @@ body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Robo
 /* Page and hero titles: heavier and tighter. */
 [data-theme='skyline'] .mw-page-title,
 [data-theme='skyline'] .mw-hero h1,
-[data-theme='skyline'] .mw-auth-side h1 { font-weight: 800 !important; letter-spacing: -0.03em; }
+[data-theme='skyline'] .mw-auth-claim { font-weight: 600 !important; letter-spacing: -0.02em; }
+[data-theme='skyline'] .mw-page-title { font-size: 32px !important; line-height: 1.2 !important; }
 /* Icon tiles in the site's soft gradients. */
 [data-theme='skyline'] .mw-icon-tile { border-radius: 14px; }
-[data-theme='skyline'] .mw-tile-violet { background: linear-gradient(135deg, #7d5cf0, #5a32d6); }
+[data-theme='skyline'] .mw-tile-violet { background: linear-gradient(135deg, #6b4de6, #4f2fb8); }
 [data-theme='skyline'] .mw-tile-cyan   { background: linear-gradient(135deg, #4fd1e8, #1aa6d6); }
 [data-theme='skyline'] .mw-tile-green  { background: linear-gradient(135deg, #4cd08a, #22a45d); }
 [data-theme='skyline'] .mw-tile-amber  { background: linear-gradient(135deg, #fbc75a, #f59e0b); }
@@ -364,6 +367,7 @@ body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Robo
 .mw-content { width: 100%; max-width: 1280px; margin: 0 auto; padding: 32px 24px 64px; }
 
 /* ---------- Brand ---------- */
+.mw-brand-mark { display: inline-flex; align-items: center; justify-content: center; flex: none; background: linear-gradient(135deg, #4a17c8 0%, #5e3cf0 55%, #2f84ff 100%); }
 /* Laid out like the ATS sidebar brand: official logo, a divider, the product label. */
 .mw-brand { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; text-decoration: none; }
 .mw-brand-logo { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; height: 38px; }
@@ -627,17 +631,17 @@ a.mw-link-card:hover { border-color: var(--mw-primary); box-shadow: 0 2px 10px r
 @media (prefers-reduced-motion: reduce) { .mw-mic.on, .mw-mic-live i { animation: none; } }
 
 /* Chat typing indicator */
-.mw-typing { display: inline-flex; gap: 4px; padding: 6px 2px; }
-.mw-typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--mw-primary, #5b3fd9); opacity: .35; animation: mw-typing 1.2s infinite ease-in-out; }
-.mw-typing i:nth-child(2) { animation-delay: .15s; }
-.mw-typing i:nth-child(3) { animation-delay: .3s; }
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-typing { display: inline-flex; gap: 4px; padding: 6px 2px; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--mw-primary, #5b3fd9); opacity: .35; animation: mw-typing 1.2s infinite ease-in-out; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-typing i:nth-child(2) { animation-delay: .15s; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-typing i:nth-child(3) { animation-delay: .3s; } */
 @keyframes mw-typing { 0%, 60%, 100% { transform: translateY(0); opacity: .35; } 30% { transform: translateY(-4px); opacity: .9; } }
-@media (prefers-reduced-motion: reduce) { .mw-typing i { animation: none; opacity: .6; } }
+/* 7F: RETIRED, the role play page of 7E has its own styles. @media (prefers-reduced-motion: reduce) { .mw-typing i { animation: none; opacity: .6; } } */
 
-/* Roleplay: buyer difficulty, interest meter, concerns */
-.mw-rp-difficulty { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-.mw-rp-difficulty > span { font-size: 12px; font-weight: 600; color: var(--mw-text-secondary, #6b6785); text-transform: uppercase; letter-spacing: .06em; }
-.mw-rp-difficulty small { font-size: 12px; color: var(--mw-text-secondary, #6b6785); max-width: 260px; text-align: right; }
+/* Roleplay: interest meter, concerns */
+/* 7A: RETIRED, the difficulty picker. .mw-rp-difficulty { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; } */
+/* 7A: RETIRED, the difficulty picker. .mw-rp-difficulty > span { font-size: 12px; font-weight: 600; color: var(--mw-text-secondary, #6b6785); text-transform: uppercase; letter-spacing: .06em; } */
+/* 7A: RETIRED, the difficulty picker. .mw-rp-difficulty small { font-size: 12px; color: var(--mw-text-secondary, #6b6785); max-width: 260px; text-align: right; } */
 .mw-rp-meter { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: 1px solid var(--mw-border); background: var(--mw-surface-2, #faf9ff); font-size: 13px; flex-wrap: wrap; }
 .mw-rp-meter-title { cursor: help; font-weight: 600; color: var(--mw-text-secondary, #6b6785); }
 .mw-rp-meter-track { position: relative; flex: 1; min-width: 120px; height: 8px; border-radius: 999px; background: #e7e4f3; overflow: hidden; }
@@ -658,43 +662,43 @@ a.mw-link-card:hover { border-color: var(--mw-primary); box-shadow: 0 2px 10px r
 .mw-rp-online { position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 2px var(--mw-surface); }
 .mw-rp-chat-title { display: flex; flex-direction: column; line-height: 1.25; }
 .mw-rp-chat-title small { font-size: 12px; font-weight: 400; color: var(--mw-muted); }
-.mw-rp-row { display: flex; gap: 8px; align-items: flex-end; margin-bottom: 14px; animation: mw-rp-in .28s ease-out both; }
-.mw-rp-row.me { justify-content: flex-end; }
-.mw-rp-bubble { max-width: 78%; padding: 9px 14px; border-radius: 16px; white-space: normal; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
-.mw-rp-row.them .mw-rp-bubble { background: var(--mw-surface-2); border: 1px solid var(--mw-border); border-bottom-left-radius: 4px; }
-.mw-rp-row.me .mw-rp-bubble { background: linear-gradient(135deg, var(--mw-primary), #7d5cf0); color: #fff; border-bottom-right-radius: 4px; }
-.mw-rp-bubble-who { display: block; font-size: 12px; color: var(--mw-muted); margin-bottom: 2px; }
-.mw-rp-row.me .mw-rp-bubble-who { color: rgba(255,255,255,.8); }
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-row { display: flex; gap: 8px; align-items: flex-end; margin-bottom: 14px; animation: mw-rp-in .28s ease-out both; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-row.me { justify-content: flex-end; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-bubble { max-width: 78%; padding: 9px 14px; border-radius: 16px; white-space: normal; box-shadow: 0 1px 2px rgba(0,0,0,.05); } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-row.them .mw-rp-bubble { background: var(--mw-surface-2); border: 1px solid var(--mw-border); border-bottom-left-radius: 4px; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-row.me .mw-rp-bubble { background: linear-gradient(135deg, var(--mw-primary), #6b4de6); color: #fff; border-bottom-right-radius: 4px; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-bubble-who { display: block; font-size: 12px; color: var(--mw-muted); margin-bottom: 2px; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-row.me .mw-rp-bubble-who { color: rgba(255,255,255,.8); } */
 .mw-rp-me { background: var(--mw-primary); color: #fff; }
-.mw-rp-row.them .ant-btn { opacity: .55; transition: opacity .15s; }
-.mw-rp-row.them:hover .ant-btn { opacity: 1; }
-.mw-rp-concernbar .mw-rp-concern { animation: mw-rp-pop .35s ease-out both; }
-.mw-rp-stagebar .ant-steps-item-process .ant-steps-item-icon { box-shadow: 0 0 0 4px var(--mw-primary-subtle); transition: box-shadow .3s; }
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-row.them .ant-btn { opacity: .55; transition: opacity .15s; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-row.them:hover .ant-btn { opacity: 1; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-concernbar .mw-rp-concern { animation: mw-rp-pop .35s ease-out both; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-stagebar .ant-steps-item-process .ant-steps-item-icon { box-shadow: 0 0 0 4px var(--mw-primary-subtle); transition: box-shadow .3s; } */
 @keyframes mw-rp-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes mw-rp-pop { 0% { opacity: 0; transform: scale(.85); } 70% { transform: scale(1.04); } 100% { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .mw-rp-row, .mw-rp-concernbar .mw-rp-concern { animation: none; } }
+/* 7F: RETIRED, the role play page of 7E has its own styles. @media (prefers-reduced-motion: reduce) { .mw-rp-row, .mw-rp-concernbar .mw-rp-concern { animation: none; } } */
 /* After a conversation: review of every buyer concern */
-.mw-rp-review-list { display: grid; gap: 10px; }
-.mw-rp-review-item { padding: 12px 14px; border: 1px solid var(--mw-border); border-left: 4px solid #cbd5e1; border-radius: 10px; background: var(--mw-surface); animation: mw-rp-in .3s ease-out both; }
-.mw-rp-review-item.settled { border-left-color: #22c55e; }
-.mw-rp-review-item.open { border-left-color: #f59e0b; }
-.mw-rp-review-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-.mw-rp-review-text { font-weight: 600; color: var(--mw-ink); }
-.mw-rp-review-how { margin-top: 6px; font-size: 13px; color: var(--mw-text); }
-.mw-rp-review-how b { color: var(--mw-ink); }
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-review-list { display: grid; gap: 10px; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-review-item { padding: 12px 14px; border: 1px solid var(--mw-border); border-left: 4px solid #cbd5e1; border-radius: 10px; background: var(--mw-surface); animation: mw-rp-in .3s ease-out both; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-review-item.settled { border-left-color: #22c55e; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-review-item.open { border-left-color: #f59e0b; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-review-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-review-text { font-weight: 600; color: var(--mw-ink); } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-review-how { margin-top: 6px; font-size: 13px; color: var(--mw-text); } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-review-how b { color: var(--mw-ink); } */
 /* Chat page: stage bar across the top, concerns strip inside the chat */
-.mw-rp-stagebar .ant-card-body { padding: 14px 18px; }
-.mw-rp-stagebar-top { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 12px; }
-.mw-rp-concernbar { display: flex; align-items: flex-start; gap: 6px 14px; flex-wrap: wrap; padding: 8px 16px; border-bottom: 1px solid var(--mw-border); background: var(--mw-surface-2); }
-.mw-rp-concernbar-title { font-size: 12px; font-weight: 700; color: var(--mw-ink); white-space: nowrap; padding-top: 3px; }
-.mw-rp-concernbar-title span { font-weight: 400; color: var(--mw-muted); margin-left: 4px; }
-.mw-rp-concernbar-hint { font-size: 12px; color: var(--mw-muted); padding-top: 3px; }
-.mw-rp-concernbar-list { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.mw-rp-concernbar .mw-rp-concern { align-items: center; gap: 6px; max-width: 100%; padding: 3px 10px; border-radius: 999px; background: #fff7e6; border: 1px solid #fde3b0; font-size: 12px; }
-.mw-rp-concernbar .mw-rp-concern > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 420px; }
-.mw-rp-concernbar .mw-rp-concern .anticon { margin-top: 0; }
-.mw-rp-concernbar .mw-rp-concern.done { background: #ecfdf3; border-color: #b7ebc9; }
-@media (max-width: 768px) { .mw-rp-difficulty { align-items: flex-start; } .mw-rp-difficulty small { text-align: left; } }
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-stagebar .ant-card-body { padding: 14px 18px; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-stagebar-top { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 12px; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-concernbar { display: flex; align-items: flex-start; gap: 6px 14px; flex-wrap: wrap; padding: 8px 16px; border-bottom: 1px solid var(--mw-border); background: var(--mw-surface-2); } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-concernbar-title { font-size: 12px; font-weight: 700; color: var(--mw-ink); white-space: nowrap; padding-top: 3px; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-concernbar-title span { font-weight: 400; color: var(--mw-muted); margin-left: 4px; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-concernbar-hint { font-size: 12px; color: var(--mw-muted); padding-top: 3px; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-concernbar-list { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-concernbar .mw-rp-concern { align-items: center; gap: 6px; max-width: 100%; padding: 3px 10px; border-radius: 999px; background: #fff7e6; border: 1px solid #fde3b0; font-size: 12px; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-concernbar .mw-rp-concern > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 420px; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-concernbar .mw-rp-concern .anticon { margin-top: 0; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-concernbar .mw-rp-concern.done { background: #ecfdf3; border-color: #b7ebc9; } */
+/* 7A: RETIRED, the difficulty picker. @media (max-width: 768px) { .mw-rp-difficulty { align-items: flex-start; } .mw-rp-difficulty small { text-align: left; } } */
 
 /* Learner roleplay hub */
 .mw-rp-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; background: var(--mw-primary-subtle); color: var(--mw-primary); font-size: 13px; font-weight: 600; white-space: nowrap; }
@@ -713,7 +717,7 @@ a.mw-link-card:hover { border-color: var(--mw-primary); box-shadow: 0 2px 10px r
 .mw-rp-bar .fill { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: linear-gradient(90deg, var(--mw-primary), #1aa6d6); }
 .mw-rp-skill.weak .mw-rp-bar .fill { background: linear-gradient(90deg, #d69e2e, #b7791f); }
 .mw-rp-bar .mark { position: absolute; top: -4px; width: 2px; height: 14px; background: var(--mw-ink); border-radius: 1px; }
-.mw-rp-recommended { border: 1.5px solid var(--mw-primary); box-shadow: 0 8px 28px rgba(90, 50, 214, .12); }
+.mw-rp-recommended { border: 1.5px solid var(--mw-primary); box-shadow: 0 8px 28px rgba(79, 47, 184, .12); }
 .mw-rp-person { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
 .mw-rp-avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; background: var(--mw-primary-subtle); color: var(--mw-primary); font-weight: 700; font-size: 14px; }
 .mw-rp-avatar.lg { width: 52px; height: 52px; font-size: 17px; }
@@ -737,6 +741,7 @@ a.mw-link-card:hover { border-color: var(--mw-primary); box-shadow: 0 2px 10px r
 .mw-rp-role-body { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px 14px; }
 .mw-rp-role-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .mw-rp-role-text b { font-size: 15px; color: var(--mw-ink); }
+.mw-rp-role-mood { font-size: 12px; font-weight: 600; color: var(--mw-primary); }
 .mw-rp-role-text span { font-size: 13px; color: var(--mw-muted); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .mw-rp-role-go { margin-top: 3px; color: var(--mw-muted); transition: transform .15s, color .15s; }
 .mw-rp-role:hover:not(:disabled) .mw-rp-role-go { color: var(--mw-primary); transform: translateX(3px); }
@@ -838,7 +843,7 @@ a.mw-link-card:hover { border-color: var(--mw-primary); box-shadow: 0 2px 10px r
     linear-gradient(160deg, var(--mw-surface) 0%, var(--mw-canvas) 100%);
   border-right: 1px solid var(--mw-border);
 }
-.mw-auth-side h1 {
+.mw-auth-claim {
   margin: 0;
   font-family: var(--mw-heading);
   font-size: clamp(34px, 3.6vw, 52px);
@@ -853,11 +858,10 @@ a.mw-link-card:hover { border-color: var(--mw-primary); box-shadow: 0 2px 10px r
 .mw-auth-feat-text b { display: block; color: var(--mw-ink); font-size: 15px; }
 .mw-auth-feat-text span { font-size: 13px; color: var(--mw-muted); }
 .mw-auth-main { display: grid; place-items: center; padding: 40px 24px; }
-.mw-auth-card { width: 100%; max-width: 420px; }
-.mw-auth-card h2 { margin: 0; font-family: var(--mw-heading); font-size: 30px; font-weight: 800; color: var(--mw-ink); letter-spacing: -0.02em; }
-.mw-auth-card .sub { margin: 8px 0 28px; color: var(--mw-muted); font-size: 15px; }
+.mw-auth-card { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 24px; }
+.mw-auth-more { margin: 0; text-align: center; font-size: 14px; color: var(--mw-muted); }
+.mw-auth-more a { color: var(--mw-primary); font-weight: 600; }
 .mw-auth-foot { font-size: 13px; color: var(--mw-muted); }
-.mw-auth .ant-form-item-label > label { font-weight: 600; color: var(--mw-ink); }
 
 .mw-center-screen { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; }
 
@@ -950,7 +954,7 @@ a.mw-link-card:hover { border-color: var(--mw-primary); box-shadow: 0 2px 10px r
 .mw-side-user:hover, .mw-side-user:focus-visible { border-color: var(--mw-primary); box-shadow: 0 2px 10px rgba(0,0,0,.06); outline: none; }
 .mw-side-user-avatar {
   flex: none; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%;
-  background: linear-gradient(135deg, #7d5cf0, #4a22c4); color: #fff; font-size: 12.5px; font-weight: 700;
+  background: linear-gradient(135deg, #6b4de6, #4f2fb8); color: #fff; font-size: 12.5px; font-weight: 700;
 }
 .mw-side-user-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
 .mw-side-user-text b { font-size: 13.5px; color: var(--mw-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -984,18 +988,18 @@ a.mw-link-card:hover { border-color: var(--mw-primary); box-shadow: 0 2px 10px r
 .mw-next p { margin: 0; color: rgba(255,255,255,.85); font-size: 14.5px; }
 .mw-next-side { display: flex; flex-direction: column; align-items: flex-end; gap: 14px; }
 .mw-next-stages { display: flex; align-items: center; gap: 6px; color: rgba(255,255,255,.7); font-size: 12px; }
-.mw-next-stages span { position: relative; width: 34px; height: 5px; border-radius: 999px; background: rgba(255,255,255,.25); overflow: hidden; }
+.mw-next-stages > span:not(.anticon) { position: relative; width: 34px; height: 5px; border-radius: 999px; background: rgba(255,255,255,.25); overflow: hidden; }
 .mw-next-stages span.done { background: #fff; }
 .mw-next-stages span.now { background: rgba(255,255,255,.35); }
 .mw-next-stages span i { position: absolute; inset: 0 auto 0 0; background: #fff; border-radius: 999px; }
-.mw-next-btn.ant-btn { background: #fff !important; color: #24186b !important; border: 0 !important; font-weight: 700; padding: 0 26px; }
-.mw-next-btn.ant-btn:hover { transform: translateY(-1px); box-shadow: 0 10px 24px -8px rgba(0,0,0,.4) !important; }
+.mw-next-btn.tq-btn { background: #fff !important; color: #24186b !important; border: 0 !important; font-weight: 700; padding: 0 26px; }
+.mw-next-btn.tq-btn:hover { transform: translateY(-1px); box-shadow: 0 10px 24px -8px rgba(0,0,0,.4) !important; }
 .mw-section-title { margin: 0; font-family: var(--mw-heading); font-size: 21px; font-weight: 700; color: var(--mw-ink); }
 .mw-section-sub { margin: 2px 0 14px; color: var(--mw-muted); font-size: 13.5px; }
 .mw-path { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 28px; }
 @media (max-width: 900px) { .mw-path { grid-template-columns: 1fr; } }
 .mw-path-card { display: flex; flex-direction: column; padding: 18px 20px; border: 1px solid var(--mw-border); border-radius: 18px; background: var(--mw-surface); }
-.mw-path-card.current { border-color: var(--mw-primary); box-shadow: 0 12px 30px -16px rgba(90, 50, 214, .45); }
+.mw-path-card.current { border-color: var(--mw-primary); box-shadow: 0 12px 30px -16px rgba(79, 47, 184, .45); }
 .mw-path-card.locked { background: var(--mw-surface-2); }
 .mw-path-card h3 { margin: 2px 0 6px; font-family: var(--mw-heading); font-size: 20px; font-weight: 700; color: var(--mw-ink); }
 .mw-path-card p { margin: 0 0 10px; font-size: 13.5px; color: var(--mw-muted); line-height: 1.5; }
@@ -1019,7 +1023,7 @@ a.mw-link-card:hover { border-color: var(--mw-primary); box-shadow: 0 2px 10px r
 .mw-home-card-head .mw-path-link { margin-top: 4px; }
 .mw-home-card-title { display: flex; align-items: center; gap: 12px; }
 .mw-home-card-title h3 { margin: 0; font-family: var(--mw-heading); font-size: 17px; font-weight: 700; color: var(--mw-ink); }
-.mw-home-card-title span { font-size: 12.5px; color: var(--mw-muted); }
+.mw-home-card-title h3 + span { font-size: 12.5px; color: var(--mw-muted); }
 .mw-home-table { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--mw-border); border-radius: 12px; overflow: hidden; font-size: 13.5px; }
 .mw-home-table th { padding: 10px 14px; text-align: left; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--mw-muted); background: var(--mw-surface-2); }
 .mw-home-table td { padding: 12px 14px; border-top: 1px solid var(--mw-border); }
@@ -1138,7 +1142,7 @@ a.mw-tree-mod:hover { background: var(--mw-surface-2); }
 .mw-locked { padding: 12px; border-radius: 24px; background: var(--mw-primary-subtle); border: 1px solid var(--mw-border); }
 .mw-locked-card { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 36px 24px 40px; border-radius: 18px; background: var(--mw-surface); box-shadow: 0 10px 30px -18px rgba(40, 20, 120, .35); }
 .mw-locked-icon { display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px; margin-bottom: 14px; border-radius: 14px; background: var(--mw-surface-2); color: var(--mw-muted); font-size: 20px; }
-.mw-locked-card h2 { margin: 6px 0 8px; font-family: var(--mw-heading); font-size: 22px; font-weight: 700; color: var(--mw-ink); }
+.mw-locked-card h1 { margin: 6px 0 8px; font-family: var(--mw-heading); font-size: 22px; font-weight: 700; color: var(--mw-ink); }
 .mw-locked-card p { max-width: 420px; margin: 0 0 18px; color: var(--mw-muted); }
 .mw-rp-certlink { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 16px 20px; margin-bottom: 24px; border-radius: 16px; border: 1px solid var(--mw-border); background: var(--mw-surface); }
 .mw-rp-certlink > .anticon { font-size: 22px; color: #d98a00; }
@@ -1171,7 +1175,7 @@ a.mw-tree-mod:hover { background: var(--mw-surface-2); }
 .mw-cert-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 16px; }
 .mw-cert-brand { display: inline-flex; align-items: center; gap: 8px; font-family: var(--mw-heading); font-weight: 700; font-size: 15px; color: #1d1a33; line-height: 1.05; }
 .mw-cert-brand small { display: block; font-family: var(--mw-body, inherit); font-size: 8.5px; letter-spacing: .16em; color: #6b6785; }
-.mw-cert-brand b { color: #5a32d6; }
+.mw-cert-brand b { color: #4f2fb8; }
 .mw-cert-no { font-size: 12px; color: #6b6785; }
 .mw-cert h3 { margin: 4px 0 12px; font-family: var(--mw-heading); font-size: 26px; font-weight: 700; color: #1d1a33; }
 .mw-cert.preview h3 { font-size: 18px; }
@@ -1255,7 +1259,7 @@ a.mw-tree-mod:hover { background: var(--mw-surface-2); }
 @media (max-width: 700px) { .mw-track-strip { grid-template-columns: 1fr; } }
 .mw-track { display: flex; gap: 14px; align-items: center; padding: 14px 18px; border: 1px solid var(--mw-border); border-radius: 16px; background: var(--mw-surface); text-align: left; cursor: pointer; font: inherit; transition: border-color .15s, box-shadow .15s; }
 .mw-track:hover { border-color: var(--mw-border-strong); }
-.mw-track.active { border-color: var(--mw-primary); box-shadow: 0 10px 26px -18px rgba(90, 50, 214, .6); }
+.mw-track.active { border-color: var(--mw-primary); box-shadow: 0 10px 26px -18px rgba(79, 47, 184, .6); }
 .mw-track > span:last-child { display: flex; flex-direction: column; }
 .mw-track b { color: var(--mw-ink); font-size: 15px; }
 .mw-track > span:last-child > span { font-size: 12.5px; color: var(--mw-muted); }
@@ -1284,7 +1288,7 @@ a.mw-tree-mod:hover { background: var(--mw-surface-2); }
 
 /* Concerns strip under the conversation card (not inside it) */
 .mw-rp-concerns-below { margin-top: 12px; border: 1px solid var(--mw-border); border-radius: 16px; overflow: hidden; background: var(--mw-surface); }
-.mw-rp-concerns-below .mw-rp-concernbar { border-bottom: none; padding: 12px 18px; background: var(--mw-surface); }
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-concerns-below .mw-rp-concernbar { border-bottom: none; padding: 12px 18px; background: var(--mw-surface); } */
 
 /* Links inside lesson text */
 .mw-learn-body .md a { color: #2563eb; text-decoration: underline; text-decoration-color: rgba(37, 99, 235, 0.45); text-underline-offset: 3px; text-decoration-thickness: 1.5px; font-weight: 500; }
@@ -1292,22 +1296,22 @@ a.mw-tree-mod:hover { background: var(--mw-surface-2); }
 [data-theme="dark"] .mw-learn-body .md a { color: #7aa7ff; }
 
 /* Conversation header: passport photo of the buyer, stages beside it */
-.mw-rp-head .ant-card-body { display: flex; gap: 20px; align-items: stretch; }
-.mw-rp-head-person { display: flex; gap: 18px; align-items: center; flex: 0 0 auto; padding-right: 20px; border-right: 1px solid var(--mw-border); }
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-head .ant-card-body { display: flex; gap: 20px; align-items: stretch; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-head-person { display: flex; gap: 18px; align-items: center; flex: 0 0 auto; padding-right: 20px; border-right: 1px solid var(--mw-border); } */
 .mw-rp-passport { position: relative; display: block; width: 132px; height: 170px; flex: 0 0 auto; border-radius: 12px; overflow: visible; }
 .mw-rp-passport img { width: 100%; height: 100%; object-fit: cover; border-radius: 12px; border: 3px solid var(--mw-surface); box-shadow: 0 4px 14px rgba(30, 20, 80, 0.16), 0 0 0 1px var(--mw-border); display: block; }
 .mw-rp-passport > .mw-buyer-avatar { margin: 49px 30px; }
 .mw-rp-passport .mw-rp-online { right: -3px; bottom: -3px; width: 14px; height: 14px; }
-.mw-rp-head-name { display: flex; flex-direction: column; gap: 2px; min-width: 150px; max-width: 220px; line-height: 1.35; }
-.mw-rp-head-name b { font-size: 19px; color: var(--mw-heading); }
-.mw-rp-head-name span { font-size: 14px; color: var(--mw-text); }
-.mw-rp-head-name .mw-rp-head-company { color: var(--mw-muted); }
-.mw-rp-head-name small { margin-top: 6px; font-size: 12px; color: #16a34a; }
-.mw-rp-head-name small.typing { color: var(--mw-primary); font-style: italic; }
-.mw-rp-head-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-head-name { display: flex; flex-direction: column; gap: 2px; min-width: 150px; max-width: 220px; line-height: 1.35; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-head-name b { font-size: 19px; color: var(--mw-heading); } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-head-name span { font-size: 14px; color: var(--mw-text); } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-head-name .mw-rp-head-company { color: var(--mw-muted); } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-head-name small { margin-top: 6px; font-size: 12px; color: #16a34a; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-head-name small.typing { color: var(--mw-primary); font-style: italic; } */
+/* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-head-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; } */
 @media (max-width: 900px) {
-  .mw-rp-head .ant-card-body { flex-direction: column; }
-  .mw-rp-head-person { border-right: 0; padding-right: 0; border-bottom: 1px solid var(--mw-border); padding-bottom: 12px; }
+  /* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-head .ant-card-body { flex-direction: column; } */
+  /* 7F: RETIRED, the role play page of 7E has its own styles. .mw-rp-head-person { border-right: 0; padding-right: 0; border-bottom: 1px solid var(--mw-border); padding-bottom: 12px; } */
 }
 
 /* Buyer sentiment as four pills */
@@ -1361,6 +1365,7 @@ a.mw-tree-mod:hover { background: var(--mw-surface-2); }
 .mw-path.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @media (max-width: 1200px) { .mw-path.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 700px) { .mw-path.four { grid-template-columns: 1fr; } }
+.mw-locked-missing { margin: 0 0 20px; padding: 0; list-style: none; display: grid; gap: 6px; font-weight: 600; color: var(--mw-ink); }
 .mw-locked-note { margin: 18px 0 0 !important; font-size: 13px; color: var(--mw-muted); }
 .tq-title-tag { vertical-align: middle; margin-left: 6px; border-radius: 999px; font-size: 13px; padding: 2px 10px; }
 .tq-beta { padding: 2px 10px; border-radius: 999px; background: #fdf3d7; color: #8a5a00; font-size: 12px; font-weight: 600; }
@@ -1634,3 +1639,24 @@ a.tq-topic-row:hover { background: var(--mw-surface-2); }
 .mw-buyer-cards { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
 .mw-buyer-cards > .mw-buyer-card { min-width: 0; }
 @media (max-width: 900px) { .mw-buyer-cards { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- G-09 (28 Dec 2026): one focus ring and "Skip to content" ---------- */
+html :is(a, button, summary, [role='button'], [role='menuitem'], [role='tab'], [tabindex]:not([tabindex='-1'])):focus-visible {
+  outline: 2px solid var(--mw-primary); outline-offset: 2px;
+}
+main:focus { outline: none; }
+.skip-link {
+  position: fixed; top: 8px; left: 8px; z-index: 2000; padding: 12px 20px; border-radius: 999px;
+  background: var(--mw-surface); color: var(--mw-primary); font-weight: 600; box-shadow: var(--mw-shadow-md);
+}
+.skip-link:not(:focus) { transform: translateY(-80px); }
+
+/* A whole page with one message, and the certificate check */
+.mw-page-message { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 480px; text-align: center; }
+.mw-page-message .tq-btn { margin-top: 12px; }
+.mw-verify { width: 100%; max-width: 560px; display: flex; flex-direction: column; align-items: center; gap: 24px; }
+.mw-verify > .tq-card { width: 100%; }
+
+/* 7F (29 Dec 2026): the colours of a good and a middling score, for the learner's screens */
+:root { --mw-good: #0f7a3d; --mw-warn: #b7791f; }
+[data-theme='dark'] { --mw-good: #7fcf95; --mw-warn: #f0b429; }

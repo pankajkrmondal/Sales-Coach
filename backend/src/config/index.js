@@ -97,6 +97,8 @@ const config = {
     // New on-demand practice buyers per learner per day (a cached combination is free)
     practicePersonasPerDay: 5,
     assistantQuestionsPerDay: 60,
+    // Practise the basics: warm-up chats of three short AI calls each
+    drillsPerDay: 15,
     // Salesperson messages per roleplay; the buyer's reply to the last one closes the call
     roleplayTurnCap: 16,
     // An unfinished roleplay older than this can no longer continue
@@ -104,7 +106,8 @@ const config = {
   },
 
   signup: {
-    enabledDefault: envBool('SC_SIGNUP_ENABLED', true),
+    // G-06 (28 Dec 2026): off unless it is turned on; app_settings.signup_enabled in the database wins
+    enabledDefault: envBool('SC_SIGNUP_ENABLED', false),
     otpTtlMinutes: 15,
     otpMaxAttempts: 5,
   },

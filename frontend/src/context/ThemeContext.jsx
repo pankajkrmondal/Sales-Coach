@@ -12,7 +12,7 @@ import { themes } from '../theme/index.js';
 const STORAGE_KEY = 'sc.theme';
 const DEFAULT_MODE = 'skyline';
 export const THEME_MODES = ['skyline', 'light', 'dark'];
-const THEME_COLOR = { skyline: '#5a32d6', light: '#7a922e', dark: '#0a0e0c' };
+const THEME_COLOR = { skyline: '#4f2fb8', light: '#7a922e', dark: '#0a0e0c' };
 
 const ThemeContext = createContext({ mode: DEFAULT_MODE, isDark: false, setTheme: () => {}, toggleTheme: () => {} });
 

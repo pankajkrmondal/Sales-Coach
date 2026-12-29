@@ -1,6 +1,7 @@
 /**
  * Module quiz (Road-Map doc 09 step 4.3; strict order; 80% pass mark).
- *  - opens when every lesson of the unlocked module is read
+ *  - opens when every lesson of the unlocked module is read, and waits while fewer than 5 of its questions are
+ *    approved (a changed lesson sends its questions back for a check, G-06)
  *  - exactly 5 questions (QUIZ_SIZE) drawn from the verified pool, spread across the concepts,
  *    unseen ones first, so a retry gets different questions while any remain
  *  - options shuffled per attempt; the answer is stored as text, graded in code
@@ -14,18 +15,10 @@ import logger from '../../config/logger.js';
 import AppError from '../../utils/AppError.js';
 import { shuffleOptions } from './shuffle.js';
 import { programView } from '../learner/progress.service.js';
+import { programPassMark, QUIZ_PASS_MARK, QUIZ_SIZE } from './rules.js';
 
-export const QUIZ_SIZE = 5;
-export const QUIZ_PASS_MARK = 80;
+export { programPassMark, QUIZ_PASS_MARK, QUIZ_SIZE };
 
-/**
- * The quiz pass mark of a program (F-15): `settings.pass_mark` when it is 60, 80 or 100 (quiz size 5, so
- * other values would behave like the next step up), otherwise QUIZ_PASS_MARK. Programs that never set it stay at 80.
- */
-export function programPassMark(settings) {
-  const n = Number(settings?.pass_mark);
-  return [60, 80, 100].includes(n) ? n : QUIZ_PASS_MARK;
-}
 const OPEN_ATTEMPT_MS = 2 * 60 * 60 * 1000; // an unsubmitted attempt can be resumed for 2 hours
 const LOW_POOL = 15; // fewer unseen questions than this: the pool needs topping up (doc 09 step 4.4)
 
@@ -108,6 +101,15 @@ export function gradeAttempt(attemptQuestions, answers, questionsById, passMark 
   };
 }
 
+/** False when a question of the attempt was deleted, or edited to a different number of options, since it was drawn. */
+const isWhole = (attempt, questionsById) =>
+  attempt.questions.every(({ question_id: id, options_order: order }) => questionsById.get(id)?.options.length === order.length);
+
+async function questionsOf(attempt) {
+  const rows = await prisma.questions.findMany({ where: { id: { in: attempt.questions.map((q) => q.question_id) } } });
+  return new Map(rows.map((q) => [q.id, q]));
+}
+
 async function moduleForQuiz(user, moduleId) {
   const module = await prisma.modules.findFirst({ where: { id: moduleId, status: 'published' } });
   if (!module) throw new AppError('Module not found.', 404);
@@ -145,6 +147,7 @@ export async function quizOverview(user, moduleId) {
   let blockedReason = null;
   if (!state.hasQuiz) blockedReason = 'The quiz for this module is not ready yet.';
   else if (state.lessonsDone < state.lessonsTotal) blockedReason = 'Read every lesson of this module first.';
+  else if (!state.quizReady) blockedReason = 'This quiz is being updated. Please come back soon.';
   return {
     module: { id: module.id, title: module.title, sort_order: module.sort_order },
     program: { id: view.program.id, name: view.program.name },
@@ -169,8 +172,8 @@ export async function startAttempt(user, moduleId) {
     orderBy: { started_at: 'desc' },
   });
   let attempt = open;
-  // An unfinished attempt made when the quiz had a different length is dropped, not resumed
-  if (attempt && attempt.questions.length !== QUIZ_SIZE) {
+  // An unfinished attempt is dropped, not resumed, when the quiz had a different length or one of its questions is gone
+  if (attempt && (attempt.questions.length !== QUIZ_SIZE || !isWhole(attempt, await questionsOf(attempt)))) {
     await prisma.quiz_attempts.delete({ where: { id: attempt.id } });
     attempt = null;
   }
@@ -189,9 +192,7 @@ export async function startAttempt(user, moduleId) {
     if (unseenLeft < LOW_POOL) logger.info('Question pool running low for a learner', { moduleId, userId: user.id, unseenLeft });
   }
 
-  const ids = attempt.questions.map((q) => q.question_id);
-  const rows = await prisma.questions.findMany({ where: { id: { in: ids } }, select: { id: true, stem: true, type: true, options: true } });
-  const byId = new Map(rows.map((r) => [r.id, r]));
+  const byId = await questionsOf(attempt);
   return {
     attemptId: attempt.id,
     startedAt: attempt.started_at,
@@ -211,10 +212,14 @@ export async function submitAttempt(user, attemptId, answers) {
   if (attempt.submitted_at) throw new AppError('This attempt was already submitted.', 409);
   const { view } = await moduleForQuiz(user, attempt.module_id);
 
-  const ids = attempt.questions.map((q) => q.question_id);
-  const questions = await prisma.questions.findMany({ where: { id: { in: ids } } });
+  const questionsById = await questionsOf(attempt);
+  if (!isWhole(attempt, questionsById)) {
+    // Fewer than 5 questions would make the pass mark harder to reach, so the try is dropped and not graded
+    await prisma.quiz_attempts.delete({ where: { id: attempt.id } });
+    throw new AppError('This quiz changed while you were taking it, so this try does not count. Please start the quiz again.', 409);
+  }
   const passMark = programPassMark(view.program?.settings);
-  const graded = gradeAttempt(attempt.questions, answers || {}, new Map(questions.map((q) => [q.id, q])), passMark);
+  const graded = gradeAttempt(attempt.questions, answers || {}, questionsById, passMark);
 
   await prisma.quiz_attempts.update({
     where: { id: attempt.id },

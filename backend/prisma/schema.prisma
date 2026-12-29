@@ -96,6 +96,7 @@ model programs {
   personas          personas[]
   enrollments       enrollments[]
   certificates      certificates[]
+  sales_drills      sales_drills[]
 }
 
 /// Scoring dimensions are data, not code, so other program types can define their own.
@@ -142,6 +143,7 @@ model users {
   email_verifications email_verifications[]
   quiz_attempts       quiz_attempts[]
   roleplay_sessions   roleplay_sessions[]
+  sales_drills        sales_drills[]
   certificates        certificates[]
   product_assignments product_assignments[]
   team_members        team_members[]
@@ -197,6 +199,8 @@ model team_members {
 model email_verifications {
   id         String    @id @default(uuid()) @db.Uuid
   user_id    String    @db.Uuid
+  /// What the code is for, so a sign-up code can never reset a password (G-08)
+  purpose    String    @default("signup") @db.VarChar(20) // signup | password_reset
   code_hash  String    @db.Char(64)
   expires_at DateTime  @db.Timestamptz(6)
   attempts   Int       @default(0)
@@ -464,6 +468,34 @@ model sales_topic_progress {
   updated_at   DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
 
   @@id([user_id, program_id, topic_id])
+  @@index([program_id])
+}
+
+/// Practise the basics: one row per drill in which the learner said something. Warm-ups: nothing
+/// else reads them, so readiness never depends on them. An admin's preview is not saved.
+model sales_drills {
+  id            String    @id @default(uuid()) @db.Uuid
+  user_id       String    @db.Uuid
+  program_id    String    @db.Uuid
+  /// From the program's Sales training content file (prisma/data/sales-training)
+  topic_id      String    @db.VarChar(40)
+  status        String    @default("active") @db.VarChar(20) // active | done
+  /// complete (all messages sent) | learner_ended
+  end_reason    String?   @db.VarChar(20)
+  /// [{ from: "customer" | "learner", text }]
+  turns         Json      @default("[]")
+  learner_turns Int       @default(0)
+  /// { heading, steps: [{ name, used, note }], model, source: "ai" | "words" }
+  feedback      Json?
+  steps_used    Int?
+  steps_total   Int?
+  started_at    DateTime  @default(now()) @db.Timestamptz(6)
+  ended_at      DateTime? @db.Timestamptz(6)
+
+  user    users    @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  program programs @relation(fields: [program_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id, started_at])
   @@index([program_id])
 }
 
@@ -818,9 +850,9 @@ model activity_log {
   id              String   @id @default(uuid()) @db.Uuid
   organization_id String   @db.Uuid
   user_id         String   @db.Uuid
-  /// CREATE | UPDATE | DELETE
+  /// CREATE | UPDATE | DELETE | APPROVE | REJECT
   action          String   @db.VarChar(20)
-  /// PRODUCT | PROGRAM | TEAM | ENROLLMENT | SETTINGS
+  /// PRODUCT | MODULE | LESSON | DOCUMENT | CONTENT_UPDATE | OBJECTION | BUYER | USER | TEAM | COMPANY | CERTIFICATE | SETTINGS (old: PROGRAM | ENROLLMENT)
   resource_type   String   @db.VarChar(20)
   resource_id     String   @db.Uuid
   resource_name   String   @db.VarChar(255)

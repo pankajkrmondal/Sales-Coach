@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Empty, Progress, Spin, Tag } from 'antd';
+import { Card, Progress, Tag } from 'antd';
 import {
   AimOutlined, ArrowRightOutlined, BookOutlined, CheckOutlined, ClockCircleOutlined, LockOutlined, MessageOutlined, SafetyCertificateOutlined,
 } from '@ant-design/icons';
@@ -6,14 +6,15 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useCurrentProgram } from '../../context/ProgramContext.jsx';
+import LoadFailed from '../../components/LoadFailed.jsx';
+import { Band, Button, Empty, Loading, Seg } from '../../components/scoped.jsx';
 import { IconTile } from '../../components/ui.jsx';
 import api from '../../services/api.js';
-import { pct } from './courseNav.js';
+import { pct, quizPassMark, quizUpdating } from './courseNav.js';
 import { groupBySection } from '../../constants/courseSections.js';
 import { salesPath, useSales } from './sales/useSales.js';
 import { TopicTable, salesNext } from './sales/SalesHome.jsx';
 
-const QUIZ_PASS_MARK = 80;
 // G-07 (23 Dec 2026): three stages; Product learning and Sales learning are the two parts of Learning.
 // RETIRED: const STAGE_TITLES = { learning: 'Product learning', sales: 'Sales training', practise: 'Practise', certification: 'Certification' };
 const STAGE_TITLES = { learn: 'Learning', practise: 'Practise', certification: 'Certification' };
@@ -26,12 +27,12 @@ function greeting() {
 }
 
 /** Where the learner is: a stage key, or 'certified'. */
-function stageOf({ learningDone, salesNeeded, readiness, certificate }) {
+function stageOf({ learningDone, salesNeeded, certification, certificate }) {
   if (certificate?.status === 'valid') return 'certified';
   if (!learningDone) return 'learning';
   if (salesNeeded) return 'sales';
-  const r = readiness?.readiness;
-  return r && r.overall !== null && r.overall >= r.passMark ? 'certification' : 'practise';
+  // P11 (29 Dec 2026): the server says when Practise is finished; whoever started certification stays there
+  return certification?.practiceComplete || certification?.started ? 'certification' : 'practise';
 }
 
 /** The one thing to do next, for the dark banner at the top. */
@@ -47,14 +48,22 @@ function nextStep({ stage, view, learning, sales, readiness, programId }) {
       const left = mod.lessonsTotal - mod.lessonsDone;
       return {
         title: `Module ${n}: ${mod.title}`,
-        text: `Lesson ${pos} of ${mod.lessonsTotal}, ${lesson.title}.${mod.hasQuiz ? ` After ${left === 1 ? 'this lesson' : `${left} more lessons`}, the module ${n} quiz opens.` : ''}`,
+        text: `Lesson ${pos} of ${mod.lessonsTotal}, ${lesson.title}.${mod.hasQuiz && !quizUpdating(mod) ? ` After ${left === 1 ? 'this lesson' : `${left} more lessons`}, the module ${n} quiz opens.` : ''}`,
         cta: mod.lessonsDone ? 'Continue lesson' : 'Start lesson',
         to: `/learn/lessons/${lesson.id}`,
       };
     }
+    if (quizUpdating(mod)) {
+      return {
+        title: `Module ${n} quiz: being updated`,
+        text: `You have read every lesson of ${mod.title}. Its quiz opens again soon; until then, you can read the lessons again.`,
+        cta: 'Open the module',
+        to: `${base}?module=${mod.id}`,
+      };
+    }
     return {
       title: `Module ${n} quiz: ${mod.title}`,
-      text: `You have read every lesson. Score ${QUIZ_PASS_MARK}% or more to finish the module.`,
+      text: `You have read every lesson. Score ${quizPassMark(view)}% or more to finish the module.`,
       cta: mod.quiz ? 'Try the quiz again' : 'Start the quiz',
       to: `/learn/modules/${mod.id}/quiz`,
     };
@@ -66,7 +75,7 @@ function nextStep({ stage, view, learning, sales, readiness, programId }) {
       title: 'Practise with AI buyers',
       text: r?.overall === null || !r
         ? 'Have your first practice conversation. Your readiness appears after it is scored.'
-        : `Your readiness is ${Math.round(r.overall)}%. Reach ${r.passMark}% to open certification.`,
+        : `Still needed to open certification: ${(readiness.certification?.missing || []).map((m) => m.text).join(' · ')}.`,
       cta: 'Start practising',
       to: `${base}/roleplay`,
     };
@@ -76,7 +85,7 @@ function nextStep({ stage, view, learning, sales, readiness, programId }) {
       title: 'Take your certification conversation',
       text: 'You are ready. Pass one scored conversation with a certification buyer and your certificate is issued straight away.',
       cta: 'Go to certification',
-      to: `${base}/roleplay`,
+      to: `${base}/readiness`,
     };
   }
   return {
@@ -116,6 +125,7 @@ function quizText(m) {
   if (m.quiz && m.quiz.best !== null) return `${Math.round(m.quiz.best)}% · ${m.quiz.tries} ${m.quiz.tries === 1 ? 'try' : 'tries'}`;
   if (!m.hasQuiz) return 'No quiz';
   if (!m.unlocked) return 'Not yet';
+  if (quizUpdating(m)) return 'Being updated';
   return m.lessonsDone < m.lessonsTotal ? `After lesson ${m.lessonsTotal}` : 'Ready to take';
 }
 
@@ -135,16 +145,22 @@ function CourseHome({ programId, firstName }) {
     queryKey: ['readiness', programId],
     queryFn: () => api.get(`/learn/programs/${programId}/readiness`).then((r) => r.data),
   });
+  // 7A: without the course there is no Home; say so, with "Try again"
+  if (sales.viewError) return <LoadFailed title="Your course could not be loaded" error={sales.viewError} onRetry={sales.retry} retrying={sales.retrying} />;
   // Without the Sales learning answer (an error), Home shows Learning without its Sales part
-  if (!view || (!sales.data && !sales.error)) return <Spin />;
+  if (!view || (!sales.data && !sales.error)) return <Loading />;
 
   const { totals } = view;
   const hasSales = sales.available;
   const salesNeeded = hasSales && !sales.complete;
-  const stage = stageOf({ learningDone: learning.complete, salesNeeded, readiness, certificate: readiness?.certificate });
+  const certification = readiness?.certification;
+  const passMark = quizPassMark(view);
+  const stage = stageOf({ learningDone: learning.complete, salesNeeded, certification, certificate: readiness?.certificate });
   // G-07: three stages whatever the course has. RETIRED: const keys = hasSales ? ['learning', 'sales', 'practise', 'certification'] : ['learning', 'practise', 'certification'];
   const keys = ['learn', 'practise', 'certification'];
   const total = keys.length;
+  // 7A: a product can have the lock on Practise off; the server and the menu follow the same setting
+  const practiseFree = view.isAdmin || view.program.settings?.practice_requires_course === false;
   const stageNo = stage === 'certified' ? total + 1 : keys.indexOf(stageKey(stage)) + 1;
   const stateOf = (key, open = false) => {
     const n = keys.indexOf(key) + 1;
@@ -163,9 +179,9 @@ function CourseHome({ programId, firstName }) {
   // learning: `You are in stage 1 of ${total}: Product learning. Finish every module to open ${hasSales ? 'Sales training' : 'Practise'}.`,
   // sales: `You are in stage 2 of ${total}: Sales training. Finish ${salesTitle} to open Practise.`,
   const intro = {
-    learning: `You are in stage 1 of ${total}: Learning. Finish Product learning to open ${hasSales ? 'Sales learning' : 'Practise'}.`,
-    sales: `You are in stage 1 of ${total}: Learning. Finish Sales learning to open Practise.`,
-    practise: `You are in stage ${keys.indexOf('practise') + 1} of ${total}: Practise. Reach your readiness target to open Certification.`,
+    learning: `You are in stage 1 of ${total}: Learning. ${practiseFree && !hasSales ? 'Practise is open too.' : `Finish Product learning to open ${hasSales ? 'Sales learning' : 'Practise'}.`}`,
+    sales: `You are in stage 1 of ${total}: Learning. ${practiseFree ? 'Practise is open too.' : 'Finish Sales learning to open Practise.'}`,
+    practise: `You are in stage ${keys.indexOf('practise') + 1} of ${total}: Practise. Finish it to open Certification.`,
     certification: `You are in stage ${total} of ${total}: Certification. One scored conversation stands between you and your certificate.`,
     certified: 'You are certified. Keep practising to stay sharp.',
   }[stage];
@@ -186,7 +202,7 @@ function CourseHome({ programId, firstName }) {
       </header>
 
       {totals.modules === 0 ? (
-        <Card><Empty description="Your course is being prepared. Modules appear here once they are published." /></Card>
+        <Card><Empty title="Your course is being prepared">Modules appear here once they are published.</Empty></Card>
       ) : (
         <>
           <section className="mw-next">
@@ -209,14 +225,14 @@ function CourseHome({ programId, firstName }) {
                 })}
                 {stage !== 'certified' ? <LockOutlined /> : <SafetyCertificateOutlined />}
               </div>
-              <Button size="large" className="mw-next-btn" onClick={() => navigate(step.to)}>
-                {step.cta} <ArrowRightOutlined />
+              <Button arrow kind="white" size="lg" className="mw-next-btn" onClick={() => navigate(step.to)}>
+                {step.cta}
               </Button>
             </div>
           </section>
 
           <h2 className="mw-section-title">Your path to the certificate</h2>
-          <p className="mw-section-sub">Each stage opens when the one before it is finished.</p>
+          <p className="mw-section-sub">{practiseFree ? 'Practise is open from the start.' : 'Each stage opens when the one before it is finished.'}</p>
           <div className={`mw-path${total === 4 ? ' four' : ''}`}>
             {/* G-07 (23 Dec 2026): one Learning card with its two parts. RETIRED: a Product learning card and a Sales training card */}
             <StageCard
@@ -229,34 +245,34 @@ function CourseHome({ programId, firstName }) {
                 ? 'Know the product, then learn how to sell: read, see an example, pass the quiz.'
                 : `${tracks.map((t) => t.section.title).join(' and ') || 'Product knowledge'}: read each module, then pass its quiz.`}
               finishes={hasSales
-                ? (QUIZ_PASS_MARK === sales.data.basics.passMark
-                  ? `You pass every module quiz and all ${salesTotal} ${salesTitle} quizzes at ${QUIZ_PASS_MARK}% or more.`
-                  : `You pass every module quiz at ${QUIZ_PASS_MARK}% and all ${salesTotal} ${salesTitle} quizzes at ${sales.data.basics.passMark}% or more.`)
-                : `You pass every module quiz at ${QUIZ_PASS_MARK}% or more.`}
+                ? (passMark === sales.data.basics.passMark
+                  ? `You pass every module quiz and all ${salesTotal} ${salesTitle} quizzes at ${passMark}% or more.`
+                  : `You pass every module quiz at ${passMark}% and all ${salesTotal} ${salesTitle} quizzes at ${sales.data.basics.passMark}% or more.`)
+                : `You pass every module quiz at ${passMark}% or more.`}
               link={inProduct
                 ? { to: `/learn/programs/${programId}`, label: 'Open Product learning' }
                 : { to: salesPath(programId), label: 'Open Sales learning' }}
             >
               <div className="mw-path-progress">
                 <div><b>Product learning</b><span>{learning.done} of {learning.total} modules</span></div>
-                <Progress percent={pct(learning.done, learning.total)} showInfo={false} size="small" strokeColor={learning.complete ? '#16a34a' : 'var(--mw-primary)'} />
+                <Progress percent={pct(learning.done, learning.total)} showInfo={false} size="small" strokeColor={learning.complete ? 'var(--mw-good)' : 'var(--mw-primary)'} />
               </div>
               {hasSales && (
                 <div className="mw-path-progress">
                   <div><b>Sales learning</b><span>{sales.open ? `${salesDone} of ${salesTotal} topics` : 'Opens after Product learning'}</span></div>
-                  <Progress percent={pct(salesDone, salesTotal)} showInfo={false} size="small" strokeColor={sales.complete ? '#16a34a' : 'var(--mw-primary)'} />
+                  <Progress percent={pct(salesDone, salesTotal)} showInfo={false} size="small" strokeColor={sales.complete ? 'var(--mw-good)' : 'var(--mw-primary)'} />
                 </div>
               )}
             </StageCard>
             <StageCard
               n={keys.indexOf('practise') + 1}
               total={total}
-              state={stateOf('practise')}
+              state={stateOf('practise', practiseFree)}
               prevTitle={prevTitle('practise')}
               icon={<MessageOutlined />}
               title="Practise"
               text="Practise with AI buyers until you are ready."
-              finishes={`Your readiness reaches ${r?.passMark ?? 80}% in practice calls.`}
+              finishes={`Your readiness reaches ${r?.passMark ?? 80}% in practice calls${certification?.minPracticeCalls ? `, after at least ${certification.minPracticeCalls} scored call${certification.minPracticeCalls === 1 ? '' : 's'}` : ''}.`}
               link={{ to: `/learn/programs/${programId}/roleplay`, label: 'Practise' }}
             >
               {stage === 'practise' && r?.overall !== null && r && (
@@ -269,7 +285,7 @@ function CourseHome({ programId, firstName }) {
             <StageCard
               n={total}
               total={total}
-              state={stateOf('certification')}
+              state={stateOf('certification', !!certification?.open)}
               prevTitle={prevTitle('certification')}
               icon={<SafetyCertificateOutlined />}
               title="Certification"
@@ -301,7 +317,7 @@ function CourseHome({ programId, firstName }) {
                     <IconTile small icon={<BookOutlined />} color="violet" />
                     <div>
                       <h3>Your course</h3>
-                      <span>{totals.modulesComplete} of {totals.modules} modules done · pass mark {QUIZ_PASS_MARK}%</span>
+                      <span>{totals.modulesComplete} of {totals.modules} modules done · pass mark {passMark}%</span>
                     </div>
                   </div>
                   <Link to={`/learn/programs/${programId}`} className="mw-path-link">All {totals.modules} modules <ArrowRightOutlined /></Link>
@@ -368,7 +384,7 @@ function CourseHome({ programId, firstName }) {
                     <b>{learning.done} of {learning.total}</b>
                     <span>{learning.complete
                       ? `Product learning finished: ${hasSales ? 'Sales learning' : 'Practise'} is open`
-                      : `${learning.total - learning.done} to go before ${hasSales ? 'Sales learning' : 'Practise'} opens`}</span>
+                      : `${learning.total - learning.done} to go${practiseFree && !hasSales ? '' : ` before ${hasSales ? 'Sales learning' : 'Practise'} opens`}`}</span>
                   </div>
                 </div>
               )}
@@ -389,7 +405,7 @@ function CourseHome({ programId, firstName }) {
 /** Learner Home (new UI): the current course's next step, path, progress and this week. */
 export default function LearnerDashboard() {
   const { user } = useAuth();
-  const { programs, programId, loading } = useCurrentProgram();
+  const { programs, programId, loading, error, retry, retrying } = useCurrentProgram();
   const navigate = useNavigate();
   const pending = user.status === 'pending';
   const firstName = (user.name || '').split(' ')[0];
@@ -400,24 +416,22 @@ export default function LearnerDashboard() {
         <header className="mw-home-head">
           <h1 className="mw-page-title">{greeting()}, <span className="mw-gradient-text">{firstName}</span></h1>
         </header>
-        <Alert
-          type="warning"
-          showIcon
-          style={{ borderRadius: 14 }}
-          message="Your account is waiting for approval"
-          description="An administrator will approve your account soon. Training opens after approval."
-        />
+        <Band tone="warn">
+          <p><strong>Your account is waiting for approval</strong></p>
+          <p>An administrator will approve your account soon. Training opens after approval.</p>
+        </Band>
       </>
     );
   }
-  if (loading) return <Spin />;
+  if (loading) return <Loading />;
+  if (error) return <LoadFailed title="Your courses could not be loaded" error={error} onRetry={retry} retrying={retrying} />;
   if (!programId) {
     return (
       <>
         <header className="mw-home-head">
           <h1 className="mw-page-title">{greeting()}, <span className="mw-gradient-text">{firstName}</span></h1>
         </header>
-        <Card><Empty description="You are not enrolled in a course yet. Ask your administrator." /></Card>
+        <Card><Empty title="You are not enrolled in a course yet">Your administrator can give you one. It then opens here.</Empty></Card>
       </>
     );
   }
@@ -426,9 +440,7 @@ export default function LearnerDashboard() {
       {programs.length > 1 && (
         <div className="mw-course-switch">
           <span>Your courses:</span>
-          {programs.map((p) => (
-            <Button key={p.id} size="small" type={p.id === programId ? 'primary' : 'default'} onClick={() => navigate(`/learn/programs/${p.id}`)}>{p.name}</Button>
-          ))}
+          <Seg label="Your courses" value={programId} onChange={(id) => navigate(`/learn/programs/${id}`)} items={programs.map((p) => ({ key: p.id, label: p.name }))} />
         </div>
       )}
       <CourseHome programId={programId} firstName={firstName} />

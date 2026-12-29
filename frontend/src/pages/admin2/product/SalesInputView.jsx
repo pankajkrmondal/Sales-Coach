@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { App } from 'antd';
 import api from '../../../services/api.js';
 import { Band, Button, Card, CardHead, Field, Note, Pill, Seg } from '../../../tq/ui.jsx';
+import { APPROVE_OBJECTIONS } from './course/queries.js';
 
 /**
  * Sales training input: real sales material that trains the AI buyers. Typed here,
@@ -179,7 +180,7 @@ function ApiKeys({ productId }) {
       </div>
       <details>
         <summary className="tq-small" style={{ cursor: 'pointer' }}>How to send material</summary>
-        <pre className="tq-box" style={{ whiteSpace: 'pre-wrap', fontSize: 12, marginTop: 8 }}>{`POST ${endpoint}
+        <pre className="tq-box" style={{ whiteSpace: 'pre-wrap', fontSize: 'var(--tq-t-label)', marginTop: 8 }}>{`POST ${endpoint}
 Authorization: Bearer <your key>
 
 JSON, a transcript or notes:
@@ -197,8 +198,8 @@ externalId is optional: the same id sent twice is stored once.`}</pre>
   );
 }
 
-function InputDetail({ id, onChanged }) {
-  const { message } = App.useApp();
+function InputDetail({ id, canEdit, onChanged }) {
+  const { message, modal } = App.useApp();
   const qc = useQueryClient();
   const key = ['sales-input', id];
   const q = useQuery({
@@ -225,6 +226,16 @@ function InputDetail({ id, onChanged }) {
     onError: fail('Could not start it again.'),
   });
 
+  // D7: approving all of them asks first
+  const approveAll = (ids) =>
+    modal.confirm({
+      title: `Approve ${ids.length} objections?`,
+      content: `${APPROVE_OBJECTIONS.affected} ${APPROVE_OBJECTIONS.kept}`,
+      okText: 'Approve',
+      cancelText: 'Not yet',
+      onOk: () => review.mutateAsync({ ids, decision: 'approved' }).catch(() => {}),
+    });
+
   if (q.isLoading) return <p className="tq-small">Loading…</p>;
   if (q.isError) return <p className="tq-error" role="alert">{apiMessage(q.error, 'Could not load it.')}</p>;
   const input = q.data;
@@ -232,7 +243,8 @@ function InputDetail({ id, onChanged }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingTop: 8 }}>
-      {input.status === 'needs_transcript' && (
+      {input.status === 'needs_transcript' && !canEdit && <p className="tq-small">This recording waits for its transcript.</p>}
+      {input.status === 'needs_transcript' && canEdit && (
         <Field label="Transcript of this recording" htmlFor={`tr-${id}`} sm help="Paste what was said. Names, phone numbers and emails are removed.">
           <textarea id={`tr-${id}`} className="tq-textarea" rows={6} value={transcript} onChange={(e) => setTranscript(e.target.value)} />
           <div><Button size="sm" kind="primary" disabled={transcript.trim().length < 40 || addTranscript.isPending} onClick={() => addTranscript.mutate()}>Save and let the AI read it</Button></div>
@@ -242,15 +254,15 @@ function InputDetail({ id, onChanged }) {
         <Band icon="warn">
           <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
             <span>{input.error || 'The AI could not read it.'}</span>
-            <Button size="sm" disabled={retry.isPending} onClick={() => retry.mutate()}>Try again</Button>
+            {canEdit && <Button size="sm" disabled={retry.isPending} onClick={() => retry.mutate()}>Try again</Button>}
           </div>
         </Band>
       )}
       {busy(input.status) && <p className="tq-small">The AI is reading it. This takes a minute.</p>}
       {input.status === 'ready' && input.items.length === 0 && <p className="tq-small">The AI found no buyer objections or questions in it.</p>}
-      {drafts.length > 1 && (
+      {canEdit && drafts.length > 1 && (
         <div style={{ display: 'flex', gap: 8 }}>
-          <Button size="sm" kind="primary" disabled={review.isPending} onClick={() => review.mutate({ ids: drafts.map((d) => d.id), decision: 'approved' })}>Approve all {drafts.length}</Button>
+          <Button size="sm" kind="primary" disabled={review.isPending} onClick={() => approveAll(drafts.map((d) => d.id))}>Approve all {drafts.length}</Button>
         </div>
       )}
       {input.items.map((item) => (
@@ -259,9 +271,10 @@ function InputDetail({ id, onChanged }) {
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <Pill sm>{CATEGORY[item.category] || item.category}</Pill>
               {item.competitor && <Pill sm tone="info">{item.competitor}</Pill>}
+              {item.status === 'draft' && !canEdit && <Pill sm tone="warn">Needs approval</Pill>}
               {item.status !== 'draft' && <Pill sm tone={item.status === 'approved' ? 'good' : 'new'}>{item.status === 'approved' ? 'Approved' : 'Rejected'}</Pill>}
             </div>
-            {item.status === 'draft' && (
+            {item.status === 'draft' && canEdit && (
               <div style={{ display: 'flex', gap: 8 }}>
                 <Button size="sm" disabled={review.isPending} onClick={() => review.mutate({ ids: [item.id], decision: 'rejected' })}>Reject</Button>
                 <Button size="sm" kind="primary" disabled={review.isPending} onClick={() => review.mutate({ ids: [item.id], decision: 'approved' })}>Approve</Button>
@@ -279,7 +292,7 @@ function InputDetail({ id, onChanged }) {
 }
 
 /** The material received, newest first; open one to review what the AI took from it. */
-function Received({ productId }) {
+function Received({ productId, canEdit }) {
   const { modal } = App.useApp();
   const qc = useQueryClient();
   const key = ['sales-inputs', productId];
@@ -306,10 +319,10 @@ function Received({ productId }) {
         icon="checkbox"
         tone="cert"
         title={waiting ? `Received: ${waiting} objection${waiting === 1 ? '' : 's'} to review` : 'Received'}
-        sub="Open one to see what the AI took from it. Approve what a real buyer would say."
+        sub={`Open one to see what the AI took from it.${canEdit ? ' Approve what a real buyer would say.' : ''}`}
       />
       {q.isLoading && <p className="tq-small">Loading…</p>}
-      {!q.isLoading && list.length === 0 && <p className="tq-small">Nothing yet. Add a transcript or Q&A above, or send it by API.</p>}
+      {!q.isLoading && list.length === 0 && <p className="tq-small">{canEdit ? 'Nothing yet. Add a transcript or Q&A above, or send it by API.' : 'Nothing yet.'}</p>}
       <ul className="tq-list">
         {list.map((i) => {
           const [tone, label] = STATUS[i.status] || ['mist', i.status];
@@ -326,10 +339,10 @@ function Received({ productId }) {
                 <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                   <Pill tone={tone}>{label}</Pill>
                   <Button size="sm" onClick={() => setOpen(open === i.id ? null : i.id)}>{open === i.id ? 'Close' : 'Open'}</Button>
-                  <Button size="sm" onClick={() => remove(i)} aria-label={`Delete ${i.title}`}>Delete</Button>
+                  {canEdit && <Button size="sm" onClick={() => remove(i)} aria-label={`Delete ${i.title}`}>Delete</Button>}
                 </span>
               </div>
-              {open === i.id && <InputDetail id={i.id} onChanged={refresh} />}
+              {open === i.id && <InputDetail id={i.id} canEdit={canEdit} onChanged={refresh} />}
             </li>
           );
         })}
@@ -343,11 +356,15 @@ export default function SalesInputView({ product }) {
   const qc = useQueryClient();
   return (
     <>
-      <div className="tq-grid2">
-        <AddMaterial productId={product.id} onAdded={() => qc.invalidateQueries({ queryKey: ['sales-inputs', product.id] })} />
-        <ApiKeys productId={product.id} />
-      </div>
-      <Received productId={product.id} />
+      {product.canEdit ? (
+        <div className="tq-grid2">
+          <AddMaterial productId={product.id} onAdded={() => qc.invalidateQueries({ queryKey: ['sales-inputs', product.id] })} />
+          <ApiKeys productId={product.id} />
+        </div>
+      ) : (
+        <Band>You can read what was received. Only the company that owns the product, or a Super Admin, can add or approve material.</Band>
+      )}
+      <Received productId={product.id} canEdit={!!product.canEdit} />
     </>
   );
 }

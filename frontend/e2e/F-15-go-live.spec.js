@@ -24,6 +24,7 @@ async function boot(page, { role = 'super_admin', live = false, published = true
     if (req.method() !== 'GET') calls.push({ key, body: req.postDataJSON() });
     if (key === 'GET /auth/me') return json({ user: { id: 'u1', name: 'Test', email: 't@e.com', role, organization_id: OWNER, must_change_password: false, status: 'active' } });
     if (key === 'GET /admin/products') return json({ products: [product(live ? 'live' : published ? 'ready' : 'review')] });
+    if (key === `GET /admin/products/${PID}`) return json({ product: product(live ? 'live' : published ? 'ready' : 'review') });
     if (key === `GET /admin/products/${PID}/setup`) {
       return json(setup(product('ready'), { companies: [{ id: OWNER, name: 'Owner Co', owner: true }], counts: { modules: published ? { published: 3 } : { outline_approved: 2, published: 1 } } }));
     }
@@ -31,6 +32,8 @@ async function boot(page, { role = 'super_admin', live = false, published = true
     if (key === `GET /admin/products/${PID}/program-settings`) return json({ live, settings: RULES });
     if (key === `PATCH /admin/products/${PID}/program-settings`) return json({ settings: RULES });
     if (key === `POST /admin/products/${PID}/go-live`) return json({ enrolled: 2, invited: 1, invitationsFailed: 0 });
+    // G-06 (28 Dec 2026): enough buyers, so no warning
+    if (key === `GET /admin/products/${PID}/personas`) return json({ personas: [{ id: 'b1', status: 'approved', is_certification: false }, { id: 'b2', status: 'approved', is_certification: true }] });
     if (key === 'GET /admin/companies') return json({ companies: [{ id: OWNER, name: 'Owner Co', status: 'active' }, { id: OTHER, name: 'Client Co', status: 'active' }] });
     if (key === 'GET /admin/teams') return json({ teams: [{ id: TEAM, name: 'Sales North', organization_id: OWNER, members: [{ id: 'm1' }] }] });
     return json({}, 404);
@@ -42,7 +45,7 @@ test.describe('F-15: Go live and certification rules', () => {
   test('before every module is approved, Go live shows the band and a link to Review', async ({ page }) => {
     await boot(page, { published: false });
     await page.goto(`/admin/products/${PID}?view=golive`);
-    await expect(page.getByText('Going live opens when all 4 parts of the review are approved.')).toBeVisible();
+    await expect(page.getByText('Going live opens when every module is approved.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Go to the review' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Go live and send invitations' })).toHaveCount(0);
   });
@@ -50,6 +53,7 @@ test.describe('F-15: Go live and certification rules', () => {
   test('bad rules show inline errors and nothing is sent', async ({ page }) => {
     const calls = await boot(page);
     await page.goto(`/admin/products/${PID}?view=golive`);
+    await page.getByRole('button', { name: 'Change the rules' }).click(); // 6H: the form opens on demand
     await page.getByLabel('Readiness needed').fill('20');
     await page.getByLabel('Minimum practice calls').fill('99');
     await page.getByLabel('Certification calls to pass').fill('9');
@@ -62,10 +66,12 @@ test.describe('F-15: Go live and certification rules', () => {
     expect(calls).toEqual([]);
   });
 
-  test('the quiz pass mark is locked, and the preview follows the form', async ({ page }) => {
+  test('the quiz pass mark can be changed, and the preview follows the form', async ({ page }) => {
     await boot(page);
     await page.goto(`/admin/products/${PID}?view=golive`);
-    await expect(page.getByLabel('Quiz pass mark')).toBeDisabled();
+    await page.getByRole('button', { name: 'Change the rules' }).click();
+    await page.getByLabel('Quiz pass mark').selectOption('100');
+    await expect(page.getByText('Pass every module quiz at 100% or more.')).toBeVisible();
     await page.getByLabel('Readiness needed').fill('90');
     await expect(page.getByText('Reach 90% readiness in practice calls')).toBeVisible();
   });
@@ -85,16 +91,23 @@ test.describe('F-15: Go live and certification rules', () => {
     expect(post.body.organizationIds).toEqual([OTHER]);
     expect(post.body.inviteTeamIds).toEqual([TEAM]);
     expect(post.body.settings.overall_pass_mark).toBe(80);
-    expect(post.body.settings).not.toHaveProperty('pass_mark');
+    expect(post.body.settings.pass_mark).toBe(80);
   });
 
   test('live product: Save rules works and there is no go-live button', async ({ page }) => {
     const calls = await boot(page, { live: true });
     await page.goto(`/admin/products/${PID}?view=golive`);
     await expect(page.getByRole('button', { name: 'Go live and send invitations' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Change the rules' }).click();
     await page.getByLabel('Certificate title').fill('Certified Demo Pro');
     await page.getByRole('button', { name: 'Save rules' }).click();
+    // G-06 (28 Dec 2026): learners are on it, so the page asks first
+    const ask = page.getByRole('dialog', { name: 'Change the certification rules of' });
+    await expect(ask).toContainText('Certificates already given stay valid.');
+    expect(calls.some((c) => c.key === `PATCH /admin/products/${PID}/program-settings`)).toBe(false);
+    await ask.getByRole('button', { name: 'Change the rules' }).click();
     await expect.poll(() => calls.some((c) => c.key === `PATCH /admin/products/${PID}/program-settings`)).toBe(true);
+    await expect(ask).toHaveCount(0);
     await expect(page.getByText('Change in Companies')).toBeVisible();
   });
 

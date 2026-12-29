@@ -63,8 +63,9 @@ export const sendTurn = async (req, res) => {
     send('done', result);
   } catch (err) {
     if (!abort.signal.aborted) {
-      const known = err.isOperational || err.statusCode;
-      if (!known) logger.error('Roleplay turn failed', { error: err.message, stack: err.stack });
+      // An answer the AI layer could not use: the text for this screen says more than the general one
+      const known = (err.isOperational || err.statusCode) && err.name !== 'InvalidOutputError';
+      if (!known) logger.error('Roleplay turn failed', { error: err.detail || err.message, stack: err.stack });
       send('error', { message: known ? err.message : 'The buyer could not reply just now. Please send your message again.' });
     }
   } finally {

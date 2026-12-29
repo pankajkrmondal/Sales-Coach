@@ -2,10 +2,6 @@
  * Left over for the views not yet moved to the shared parts (Review, Go live, Updates, Tracks) and the
  * activity log. Each phase removes what it converts; new screens use tq/ui.jsx and tq/tq.css instead.
  */
-.tq .tq-btn-primary { background: var(--tq-grad); box-shadow: var(--tq-glow); color: #ffffff; }
-.tq .tq-btn-primary:hover:not(:disabled) { background: var(--tq-grad-hover); }
-.tq .tq-btn-secondary { background: #ffffff; border: 1px solid var(--tq-border-strong); }
-
 .tq .tq-pill-info { background: var(--tq-info-bg); color: var(--tq-info); }
 .tq .tq-pill-warn { background: var(--tq-warn-bg); color: var(--tq-warn); }
 .tq .tq-pill-good { background: var(--tq-good-bg); color: var(--tq-good); }

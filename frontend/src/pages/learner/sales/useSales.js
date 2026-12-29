@@ -86,17 +86,24 @@ export function learningOf(view) {
  */
 export function useSales(programId) {
   const queryClient = useQueryClient();
-  const { data: view } = useQuery({
+  const { data: view, error: viewError, refetch: loadView, isFetching: viewFetching } = useQuery({
     queryKey: ['learn-program', programId],
     queryFn: () => api.get(`/learn/programs/${programId}`).then((r) => r.data),
     enabled: Boolean(programId),
   });
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error: salesError, refetch: loadSales, isFetching: salesFetching } = useQuery({
     queryKey: ['learn-sales', programId],
     queryFn: () => api.get(`/learn/programs/${programId}/sales`).then((r) => r.data),
     enabled: Boolean(programId),
     staleTime: 5 * 60_000,
   });
+
+  // 7A: a course that could not be loaded is an error too, not a spinner forever. Data from before stays on screen.
+  const error = (view ? null : viewError) || (data ? null : salesError);
+  const retry = useCallback(() => {
+    if (!view) loadView();
+    if (!data) loadSales();
+  }, [view, data, loadView, loadSales]);
 
   const progress = useMemo(() => data?.progress || {}, [data]);
 
@@ -131,6 +138,9 @@ export function useSales(programId) {
     data,
     isLoading: isLoading || !view,
     error,
+    viewError: view ? null : viewError,
+    retry,
+    retrying: viewFetching || salesFetching,
     available,
     admin,
     markStep,

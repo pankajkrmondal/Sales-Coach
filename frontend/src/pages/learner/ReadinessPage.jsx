@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Alert, App, Button, Card, Empty, Spin, Tag } from 'antd';
+import { App, Card, Tag } from 'antd';
 import {
-  AimOutlined, ArrowRightOutlined, CheckCircleFilled, ClockCircleOutlined, DownloadOutlined, LinkOutlined, LockOutlined,
+  AimOutlined, ArrowRightOutlined, CheckCircleFilled, ClockCircleOutlined, LockOutlined,
   MessageOutlined, SafetyCertificateOutlined, TrophyOutlined,
 } from '@ant-design/icons';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -10,9 +10,12 @@ import dayjs from 'dayjs';
 import api, { errorMessage } from '../../services/api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { BrandMark, IconTile } from '../../components/ui.jsx';
+import { Band, Button, Empty, Loading } from '../../components/scoped.jsx';
 import { DimensionRow } from '../../components/Scorecard.jsx';
 import { BuyerAvatar } from '../../components/RoleArt.jsx';
 import { RoleBrief } from './RoleplayHub.jsx';
+import { openRow } from './openRow.js';
+import LoadFailed from '../../components/LoadFailed.jsx';
 import StageLocked from '../../components/StageLocked.jsx';
 import { salesPath, stageLabel, useSales } from './sales/useSales.js';
 
@@ -25,6 +28,7 @@ export async function downloadCertificate(cert, message) {
     a.href = url;
     a.download = `certificate-${cert.code}.pdf`;
     a.click();
+    message.success('Certificate downloaded. Look in the downloads of your browser.');
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   } catch (err) {
     message.error(errorMessage(err));
@@ -73,11 +77,11 @@ export default function ReadinessPage() {
   const { message } = App.useApp();
   const [downloading, setDownloading] = useState(false);
   const [brief, setBrief] = useState(null);
-  const { data, isLoading, error } = useQuery({
+  const { data, error, refetch: loadReadiness, isFetching } = useQuery({
     queryKey: ['readiness', programId],
     queryFn: () => api.get(`/learn/programs/${programId}/readiness`).then((r) => r.data),
   });
-  const { data: hub } = useQuery({
+  const { data: hub, error: hubError, refetch: loadHub, isFetching: hubFetching } = useQuery({
     queryKey: ['roleplay-hub', programId],
     queryFn: () => api.get(`/learn/programs/${programId}/roleplay`).then((r) => r.data),
   });
@@ -89,8 +93,13 @@ export default function ReadinessPage() {
     onError: (err) => message.error(errorMessage(err)),
   });
 
-  if (error) return <Alert type="error" showIcon message={errorMessage(error)} />;
-  if (isLoading || !data || !hub) return <Spin />;
+  // 7A: either answer missing is an error with "Try again", not a spinner forever
+  const failed = (data ? null : error) || (hub ? null : hubError);
+  if (failed) {
+    const retry = () => { if (!data) loadReadiness(); if (!hub) loadHub(); };
+    return <LoadFailed title="Certification could not be loaded" error={failed} onRetry={retry} retrying={isFetching || hubFetching} home />;
+  }
+  if (!data || !hub) return <Loading />;
   const { readiness: r, certificate: cert, totals } = data;
   const programName = data.program.name;
   const certTitle = cert?.title || `${programName} certification`;
@@ -110,7 +119,7 @@ export default function ReadinessPage() {
       />
     );
   }
-  if (!hub.certificationOpen && !cert) {
+  if (!hub.certificationOpen && !cert && !hub.courseComplete) {
     return (
       <StageLocked
         stage={`${stageLabel(sales, 'certification')} · Certification`}
@@ -122,10 +131,32 @@ export default function ReadinessPage() {
     );
   }
 
+  // P11 (29 Dec 2026): Learning is finished, Practise is not
+  if (!hub.certificationOpen && !cert) {
+    return (
+      <StageLocked
+        stage={`${stageLabel(sales, 'certification')} · Certification`}
+        title="Certification opens when Practise is finished"
+        text="Keep practising with AI buyers. Certification opens by itself once you have what is missing."
+        missing={hub.certificationMissing}
+        cta="Go to Practise"
+        to={`/learn/programs/${programId}/roleplay`}
+      />
+    );
+  }
+
   // Certified
   if (cert) {
     const download = async () => { setDownloading(true); await downloadCertificate(cert, message); setDownloading(false); };
     const link = `${window.location.origin}/verify/${encodeURIComponent(cert.code)}`;
+    const copyLink = async () => {
+      try {
+        await navigator.clipboard.writeText(link);
+        message.success('Link copied. Anyone who opens it can check your certificate.');
+      } catch {
+        message.error(`The link could not be copied. It is ${link}`, 10);
+      }
+    };
     return (
       <>
         <header className="mw-home-head">
@@ -133,7 +164,7 @@ export default function ReadinessPage() {
           <h1 className="mw-page-title">You are <span className="mw-gradient-text">certified</span></h1>
           <p className="mw-page-sub">You passed the certification conversation with {Math.round(cert.overall)}%. Your certificate is ready to download and share.</p>
         </header>
-        {cert.is_pilot && <Alert type="info" showIcon style={{ marginBottom: 16 }} message="Pilot certificate: issued during the pilot, before a sales lead confirmed the scoring." />}
+        {cert.is_pilot && <Band><p>Pilot certificate: issued during the pilot, before a sales lead confirmed the scoring.</p></Band>}
         <div className="mw-cert-grid">
           <div className="mw-cert-frame">
             <CertificateCard
@@ -147,8 +178,8 @@ export default function ReadinessPage() {
           <div className="mw-cert-side">
             <Card className="mw-home-card">
               <h3 className="mw-card-h">Share it</h3>
-              <Button type="primary" size="large" block icon={<DownloadOutlined />} loading={downloading} onClick={download}>Download PDF</Button>
-              <Button size="large" block icon={<LinkOutlined />} style={{ marginTop: 10 }} onClick={async () => { await navigator.clipboard.writeText(link); message.success('Check link copied'); }}>
+              <Button kind="primary" size="lg" block icon="download" loading={downloading} onClick={download}>Download PDF</Button>
+              <Button size="lg" block icon="link" onClick={copyLink}>
                 Copy check link
               </Button>
               <p className="mw-card-note">Anyone with the link can check that the certificate is real.</p>
@@ -180,7 +211,13 @@ export default function ReadinessPage() {
   // Ready to take the certification conversation
   const weakest = r.dimensions ? [...r.dimensions].sort((a, b) => a.score - b.score).slice(0, 2) : [];
   const certFull = hub.usage.certification.used >= hub.usage.certification.limit;
-  const readyEnough = r.overall !== null && r.overall >= r.passMark;
+  const certFullText = `You have used all ${hub.usage.certification.limit} tries for today. More open at midnight (IST).`;
+  // P11: readiness from practice calls, also after a certification call. RETIRED: r.overall, which follows the certification calls
+  const practice = hub.practice;
+  // Once reached it stays reached, also after a weaker call
+  const below = practice.overall === null || practice.overall < r.passMark;
+  const readyEnough = !below || practice.reached;
+  const kept = hub.certificationStarted ? ' · you already started certification, so it stays open' : '';
   const openBrief = (p, i) => {
     const index = hub.roles.findIndex((x) => x.name === p.role);
     setBrief({ role: hub.roles[index] || { name: p.role || p.title, goals: [], pains: [], measures: [] }, index: Math.max(0, index >= 0 ? index : i), buyer: p });
@@ -194,7 +231,10 @@ export default function ReadinessPage() {
           {req.required === 1 ? 'One scored conversation with a certification buyer.' : `Scored conversations with ${req.required} certification buyers.`} Pass it and your certificate is issued straight away.
         </p>
       </header>
-      {hub.preview && <Alert type="warning" showIcon style={{ marginBottom: 16 }} message="Admin preview: your conversations never count towards a certificate." />}
+      {hub.preview && <Band tone="warn"><p>Admin preview: your conversations never count towards a certificate.</p></Band>}
+      {hub.noPracticeBuyer && (
+        <Band><p>This course has no buyer to practise with yet, so certification is open without practice calls. Your admin can add one.</p></Band>
+      )}
       <div className="mw-cert-grid">
         <div className="mw-ready">
           <div className="mw-home-card-title" style={{ marginBottom: 14 }}>
@@ -205,12 +245,19 @@ export default function ReadinessPage() {
           <Check
             done={readyEnough}
             title={`Readiness of ${r.passMark}% or more`}
-            sub={r.overall === null ? 'Have a scored practice conversation first' : `${Math.round(r.overall)}% now${readyEnough ? '' : ' · recommended before you take it'}`}
+            sub={practice.overall === null ? `No scored practice conversation yet${kept}` : `${practice.overall}% in practice calls${!below ? '' : practice.reached ? ' now · you reached the target before, so certification stays open' : kept}`}
           />
+          {hub.minPracticeCalls > 0 && (
+            <Check
+              done={practice.calls >= hub.minPracticeCalls}
+              title={`At least ${hub.minPracticeCalls} scored practice call${hub.minPracticeCalls === 1 ? '' : 's'}`}
+              sub={`${practice.calls} so far${practice.calls >= hub.minPracticeCalls ? '' : kept}`}
+            />
+          )}
           <Check done={req.passedBuyers >= req.required} title={`Pass ${req.required} certification conversation${req.required === 1 ? '' : 's'}`} sub={`Score ${r.passMark}% or more with the certification buyer · ${req.passedBuyers} of ${req.required} passed`} />
 
           {hub.certificationPersonas.length === 0 ? (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Certification buyers appear here once approved." />
+            <Empty title="No certification buyer yet">You can start here once your admin has approved one.</Empty>
           ) : (
             <div className="mw-ready-buyers">
               <div className="mw-eyebrow">Your certification buyer{hub.certificationPersonas.length === 1 ? '' : 's'}</div>
@@ -221,9 +268,10 @@ export default function ReadinessPage() {
                     <b>{p.name}, {p.title}</b>
                     <span>{p.company ? `${p.company.name}${p.company.industry ? ` · ${p.company.industry}` : ''}` : p.role}</span>
                   </div>
-                  <Button type="primary" disabled={certFull} onClick={() => openBrief(p, i)}>Start</Button>
+                  <Button kind={i === 0 ? 'primary' : 'outline'} disabled={certFull} onClick={() => openBrief(p, i)}>Start</Button>
                 </div>
               ))}
+              {certFull && <Band tone="warn"><p>{certFullText}</p></Band>}
             </div>
           )}
           <div className="mw-ready-facts">
@@ -231,7 +279,7 @@ export default function ReadinessPage() {
             <span><ClockCircleOutlined /> Up to {hub.usage.certification.limit} tries a day · {Math.max(0, hub.usage.certification.limit - hub.usage.certification.used)} left today</span>
             <span><MessageOutlined /> Up to {hub.turnCap} of your messages</span>
           </div>
-          <Button size="large" onClick={() => navigate(`/learn/programs/${programId}/roleplay`)}>Practise once more</Button>
+          <Button size="lg" onClick={() => navigate(`/learn/programs/${programId}/roleplay`)}>Practise once more</Button>
         </div>
         <div className="mw-cert-what">
           <div className="mw-eyebrow" style={{ color: 'var(--mw-primary)' }}>What you get</div>
@@ -263,9 +311,9 @@ export default function ReadinessPage() {
               <thead><tr><th>When</th><th>Buyer</th><th>Score</th></tr></thead>
               <tbody>
                 {certChats.map((s) => (
-                  <tr key={s.sessionId} style={{ cursor: 'pointer' }} onClick={() => navigate(`/learn/roleplay/${s.sessionId}`)}>
+                  <tr key={s.sessionId} style={{ cursor: 'pointer' }} onClick={openRow(navigate, `/learn/roleplay/${s.sessionId}`)}>
                     <td>{s.ended_at ? dayjs(s.ended_at).format('D MMM') : '–'}</td>
-                    <td>{s.persona}{s.is_preview && <Tag style={{ marginLeft: 6 }}>preview</Tag>}</td>
+                    <td><Link to={`/learn/roleplay/${s.sessionId}`}>{s.persona}</Link>{s.is_preview && <Tag style={{ marginLeft: 6 }}>preview</Tag>}</td>
                     <td><b>{s.overall === null ? '–' : `${Math.round(s.overall)}%`}</b></td>
                   </tr>
                 ))}
@@ -285,6 +333,7 @@ export default function ReadinessPage() {
         onStart={() => start.mutate(brief.buyer.id)}
         starting={start.isPending}
         disabled={!hub.certificationOpen || certFull}
+        reason={certFull ? certFullText : 'Certification is not open yet. The Certification page says what is missing.'}
       />
     </>
   );

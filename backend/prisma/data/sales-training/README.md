@@ -1,5 +1,8 @@
 # Sales training content
 
+> **Out of date since G-02 (note of 28 Dec 2026).** The app reads `merawork.js` and `default.js`, not the `.md`
+> files described below, and `check-sales-training.mjs` is retired. The unit tests check the content.
+
 The learner's **Sales training** stage (stage 2 of 4, between Learning and Practise) reads
 its content from these files through the API `GET /learn/programs/:programId/sales`.
 Later the same API can read from a database or another service; the pages do not change.

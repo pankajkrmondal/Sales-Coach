@@ -3,6 +3,7 @@ import { App } from 'antd';
 import dayjs from 'dayjs';
 import api, { errorMessage } from '../../../services/api.js';
 import { Button, Card, CardHead, Pill } from '../../../tq/ui.jsx';
+import { downloadCertificate } from '../../learner/ReadinessPage.jsx';
 
 const nowrap = { whiteSpace: 'nowrap' };
 
@@ -99,6 +100,12 @@ export default function CertificatesCard({ product }) {
                       <a className="tq-btn outline sm" href={`/verify/${encodeURIComponent(c.code)}`} target="_blank" rel="noreferrer" aria-label={`Verify ${c.user?.name || 'certificate'}'s certificate (opens in a new tab)`}>
                         Verify
                       </a>
+                      {/* G-06: the server refuses the PDF of a revoked certificate */}
+                      {c.status === 'valid' && (
+                        <Button size="sm" icon="download" aria-label={`Download ${c.user?.name || 'the'} certificate`} onClick={() => downloadCertificate(c, message)}>
+                          PDF
+                        </Button>
+                      )}
                       {c.status === 'valid' && product.canEdit && (
                         <Button kind="danger-outline" size="sm" disabled={revoke.isPending} aria-label={`Revoke ${c.user?.name || 'the'} certificate`} onClick={() => ask(c)}>
                           Revoke

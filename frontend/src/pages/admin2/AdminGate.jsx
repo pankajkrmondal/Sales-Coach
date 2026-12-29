@@ -1,17 +1,13 @@
 import { App as AntApp, ConfigProvider } from 'antd';
-import { useAuth } from '../../context/AuthContext.jsx';
-import { ROLES } from '../../constants/roles.js';
 import { protoTheme } from '../../tq/theme.js';
 import TqScope from '../../tq/TqScope.jsx';
 import AdminRoutes from './AdminRoutes.jsx';
-import AdminApp from '../admin/AdminApp.jsx';
+// 8A (29 Dec 2026): RETIRED, the old admin is switched off. import AdminApp from '../admin/AdminApp.jsx';
 
 export default function AdminGate() {
-  const { user } = useAuth();
-
-  if (user.role === ROLES.PRODUCT_MANAGER || import.meta.env.VITE_ADMIN_UI === 'classic') {
-    return <AdminApp />;
-  }
+  // G-06 (28 Dec 2026): RETIRED, Product Managers work in the new admin too (P3).
+  // if (user.role === ROLES.PRODUCT_MANAGER || import.meta.env.VITE_ADMIN_UI === 'classic') {
+  // 8A (29 Dec 2026): RETIRED, the old admin is switched off. if (import.meta.env.VITE_ADMIN_UI === 'classic') return <AdminApp />;
 
   return (
     <TqScope>

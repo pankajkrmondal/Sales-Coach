@@ -25,11 +25,16 @@ import { chatCompletion, chatCompletionStream } from './openrouter.js';
 import { assertWithinBudget } from './budget.js';
 import { getCached, setCached } from './cache.js';
 import { logUsage } from './usageLog.js';
-import { InvalidOutputError, ProviderError, RefusedError } from './errors.js';
+import { errorDetail, InvalidOutputError, ProviderError, RefusedError } from './errors.js';
 import { toStrictJsonSchema } from './jsonSchema.js';
 
 const PROVIDER_ATTEMPTS = 2;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** What the provider said goes to the log here: people only get the friendly message (errors.js). */
+function logFailure(route, model, err) {
+  logger.error(`AI route ${route}: ${model} failed`, { status: err.status, error: errorDetail(err), ...(err.body ? { answer: err.body } : {}) });
+}
 
 function modelsForTier(tier) {
   const t = config.ai.models[tier];
@@ -112,16 +117,17 @@ export async function callAI({
         lastError = err;
         await logUsage({
           route, tier: def.tier, model, ...who, promptVersion,
-          latencyMs: Date.now() - started, status: 'provider_error', error: err.message,
+          latencyMs: Date.now() - started, status: 'provider_error', error: errorDetail(err),
         });
         if (err instanceof ProviderError && err.retryable) {
           if (attempt < PROVIDER_ATTEMPTS) {
             await sleep(1000 * 2 ** (attempt - 1));
             continue;
           }
-          logger.warn(`AI route ${route}: ${model} failed, trying same-tier fallback`, { error: err.message });
+          logFailure(route, model, err);
           break; // next model in the same tier
         }
+        logFailure(route, model, err);
         throw err; // 4xx such as a bad request or bad key: do not retry
       }
 
@@ -238,12 +244,10 @@ export async function streamAI({
       lastError = err;
       await logUsage({
         route, tier: def.tier, model, ...who, promptVersion,
-        latencyMs: Date.now() - started, status: 'provider_error', error: err.message,
+        latencyMs: Date.now() - started, status: 'provider_error', error: errorDetail(err),
       });
-      if (err instanceof ProviderError && err.retryable && !err.started && !signal?.aborted) {
-        logger.warn(`AI route ${route}: ${model} failed before streaming, trying same-tier fallback`, { error: err.message });
-        continue;
-      }
+      if (!signal?.aborted) logFailure(route, model, err); // aborted: the learner closed the page
+      if (err instanceof ProviderError && err.retryable && !err.started && !signal?.aborted) continue; // next model in the same tier
       throw err;
     }
 

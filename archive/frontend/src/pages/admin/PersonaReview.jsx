@@ -7,6 +7,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
 import api, { errorMessage } from '../../services/api.js';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { ROLES } from '../../constants/roles.js';
 import { useAdminProduct } from './AdminProduct.jsx';
 
 const STATUS_COLOR = { draft: 'gold', approved: 'green', retired: 'default', auto: 'blue' };
@@ -138,6 +140,7 @@ function EditModal({ persona, onClose, productId }) {
 
 function RoleplaySettings({ productId, program }) {
   const { message } = App.useApp();
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   const update = useMutation({
     mutationFn: (patch) => api.patch(`/admin/products/${productId}/roleplay-settings`, patch),
@@ -148,6 +151,19 @@ function RoleplaySettings({ productId, program }) {
     onError: (err) => message.error(errorMessage(err)),
   });
   const s = program.settings || {};
+  if (user.role !== ROLES.SUPER_ADMIN) {
+    return (
+      <Card size="small" style={{ marginBottom: 12 }}>
+        <Space direction="vertical" size={4}>
+          <Typography.Text strong>Certification rules</Typography.Text>
+          <Typography.Text>Certification buyers to pass: <b>{s.cert_required_personas || 1}</b></Typography.Text>
+          <Typography.Text>Practice opens only after every module is complete: <b>{s.practice_requires_course !== false ? 'Yes' : 'No'}</b></Typography.Text>
+          <Typography.Text>Scoring confirmed by a sales lead: <b>{s.scoring_confirmed === true ? 'Yes' : 'No, new certificates are marked "Pilot"'}</b></Typography.Text>
+          <Typography.Text type="secondary">Only a Super Admin can change these rules.</Typography.Text>
+        </Space>
+      </Card>
+    );
+  }
   return (
     <Card size="small" style={{ marginBottom: 12 }}>
       <Space wrap size="large">

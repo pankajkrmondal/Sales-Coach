@@ -95,6 +95,8 @@ const TOPICS = [
       ],
       model: 'Many teams type their hours from memory on a Friday. MeraWork fills the timesheets from the recorded time, so your team gets accurate hours for payroll. How do you track time today?',
     },
+    // Practise the basics: the drill's goal and first line (its chat starts from tryIt)
+    drill: { goal: 'Pitch in one or two sentences', lead: 'Pitch MeraWork to the customer in a short chat.' },
     quiz: [
       { q: 'What is a lead?', options: ['A person or company that may want to buy', 'A signed order', 'The head of the sales team'], answer: 0 },
       { q: 'What is a pitch?', options: ['The price list', 'A short reason why the product helps this customer', 'A list of every feature'], answer: 1 },
@@ -165,6 +167,7 @@ const TOPICS = [
       ],
       model: 'Thank you. This is Asha from MeraWork. We help teams get accurate hours for payroll, without typing them in. How does your team record time today?',
     },
+    drill: { goal: 'Open the call in four steps', lead: 'Open the call with the customer in a short chat.' },
     quiz: [
       { q: 'Which step comes first?', options: ['Show', 'Contact', 'Agree'], answer: 1 },
       { q: 'What do you do in Discover?', options: ['Ask about their work, and listen', 'Show every screen', 'Send the price'], answer: 0 },
@@ -236,6 +239,7 @@ const TOPICS = [
       ],
       model: 'I see, late billing is a real problem. How do the hours from each city reach you today, and where do they get stuck?',
     },
+    drill: { goal: 'Ask before you pitch', lead: 'Find out more about the customer’s problem in a short chat.' },
     quiz: [
       { q: 'Which of these is an open question?', options: ['Do you use timesheets?', 'How do you collect timesheets today?', 'Is your team in Pune?'], answer: 1 },
       { q: 'When is a closed question useful?', options: ['To check a fact', 'To learn about a problem', 'Never'], answer: 0 },
@@ -308,6 +312,7 @@ const TOPICS = [
       ],
       model: 'I understand, cost matters. What are you comparing it with? If your team types in hours today, MeraWork fills the timesheets from the recorded time. Shall we work out what that would save you?',
     },
+    drill: { goal: 'Answer the objection in four steps', lead: 'Answer the customer’s objection in a short chat.' },
     quiz: [
       { q: 'What does an objection often mean?', options: ['The customer needs to know something more', 'The call is over', 'The customer wants a discount'], answer: 0 },
       { q: '“Call me next quarter.” Which kind of objection is this?', options: ['Price', 'Trust', 'Time'], answer: 2 },
@@ -379,6 +384,7 @@ const TOPICS = [
       ],
       model: 'Of course, take your time. To help you decide, shall we show it to your team in a 15-minute demo? Would Tuesday or Wednesday suit you?',
     },
+    drill: { goal: 'Agree a clear next step', lead: 'Agree a next step with the customer in a short chat.' },
     quiz: [
       { q: 'What does a good next step always have?', options: ['A discount', 'An action and a date', 'A long email'], answer: 1 },
       { q: 'Which is the best next step?', options: ['Let us stay in touch', 'Call me if you need anything', 'A 15-minute demo on Tuesday at 11'], answer: 2 },

@@ -23,6 +23,7 @@ async function boot(page, { role = 'super_admin' } = {}) {
     if (req.method() !== 'GET') calls.push({ key, body: req.postDataJSON() });
     if (key === 'GET /auth/me') return json({ user: { id: 'u1', name: 'T', email: 't@e.com', role, organization_id: 'o1', must_change_password: false, status: 'active' } });
     if (key === 'GET /admin/products') return json({ products: [product('review')] });
+    if (key === `GET /admin/products/${PID}`) return json({ product: product('review') });
     if (key === `GET /admin/products/${PID}/setup`) return json(setup(product('review')));
     if (key === `GET /admin/products/${PID}/course`) return json({ program: { modules: courseModules('published', 3) } });
     if (key === `GET /admin/programs/${PROG}/academy`) return json({});
@@ -100,12 +101,13 @@ test.describe('F-17: Tracks pilot', () => {
     await expect(page.getByRole('button', { name: /Move .* (up|down)/ })).toHaveCount(0);
   });
 
-  test('"Add a track" and "From a template" are disabled and marked January', async ({ page }) => {
+  // G-06 (28 Dec 2026): they were shown switched off, marked January
+  test('"Add a track" and "From a template" are hidden until they work', async ({ page }) => {
     await boot(page);
     await open(page);
-    await expect(page.getByText('Add a track')).toBeVisible();
     await page.getByRole('button', { name: 'Add a module' }).click();
-    await expect(page.getByLabel(/From a template/)).toBeDisabled();
-    await expect(page.getByText('January').first()).toBeVisible();
+    await expect(page.getByLabel(/I'll write it/)).toBeVisible();
+    await expect(page.getByLabel(/From a template/)).toHaveCount(0);
+    await expect(page.getByText('Add a track')).toHaveCount(0);
   });
 });

@@ -601,7 +601,9 @@ test.describe('F-19: Edit course, objections and AI buyers', () => {
     await expect(box.getByText('Old Buyer')).toHaveCount(0);
     await box.getByRole('button', { name: 'Edit buyer Ben Cole' }).click();
     const form = page.getByRole('form', { name: 'Edit AI buyer Ben Cole' });
-    await expect(form).toContainText('Learners meet this buyer now.');
+    await expect(form).toContainText('Learners meet this buyer when the course is live.');
+    // 23 Dec 2026: the editor opens as a short card
+    await form.getByRole('button', { name: 'Show all details to change more' }).click();
     await form.getByLabel('Employees').fill('1');
     await form.getByLabel('Pains', { exact: true }).fill('Lost hours\nLate invoices');
     await form.getByRole('button', { name: 'Save buyer' }).click();
@@ -612,7 +614,7 @@ test.describe('F-19: Edit course, objections and AI buyers', () => {
     await expect(form.getByRole('button', { name: 'Remove hidden objection 1' })).toBeDisabled();
     await form.getByRole('switch').click();
     await form.getByRole('button', { name: 'Save buyer' }).click();
-    await expect(page.getByText('Saved. Approve the buyer so learners can meet them.')).toBeVisible();
+    await expect(page.getByText('Saved. Learners can practise with this buyer when the course is live.')).toBeVisible();
     const [patch] = writes(calls);
     expect(patch.key).toBe('PATCH /admin/personas/b2');
     expect(patch.body.is_certification).toBe(false);
@@ -620,7 +622,7 @@ test.describe('F-19: Edit course, objections and AI buyers', () => {
     expect(patch.body.card.pains).toEqual(['Lost hours', 'Late invoices']);
     expect(patch.body.card.hidden_objections.map((o) => o.library.id)).toEqual(['lib1', 'lib2', 'lib3']);
     await form.getByRole('button', { name: 'Approve buyer' }).click();
-    await expect(page.getByText('Buyer approved. Learners can meet them.')).toBeVisible();
+    await expect(page.getByText('Buyer approved. Learners can meet them when the course is live.')).toBeVisible();
     expect(writes(calls)[1]).toEqual({ key: 'POST /admin/personas/b2/status', body: { status: 'approved' } });
   });
 
@@ -709,6 +711,8 @@ test.describe('F-19: Edit links from Review and Build', () => {
   test('Fix on a live module: Save, then Approve question, in Review', async ({ page }) => {
     const { calls } = await stubAdmin(page, { products: [product('live')], modules: liveModules(), routes: reviewRoutes() });
     await openReview(page);
+    // G-06 (3B): Review opens at the first part that waits, here the objections
+    await page.getByRole('button', { name: /3\. Lessons and quizzes/ }).click();
     await page.getByRole('button', { name: ON_M1 }).click();
     const form = page.getByRole('form', { name: 'Edit question' });
     await form.getByLabel('Option B is correct').check();
@@ -758,9 +762,10 @@ test.describe('F-19: Edit links from Review and Build', () => {
     await page.getByRole('button', { name: /4\. AI buyers/ }).click();
     await page.getByRole('button', { name: 'Edit buyer Asha Rao' }).click();
     const buyer = page.getByRole('form', { name: 'Edit AI buyer Asha Rao' });
+    await buyer.getByRole('button', { name: 'Show all details to change more' }).click();
     await buyer.getByLabel('Employees').fill('45');
     await buyer.getByRole('button', { name: 'Save buyer' }).click();
-    await expect(page.getByText('Saved. Approve the buyer so learners can meet them.')).toBeVisible();
+    await expect(page.getByText('Saved. Learners can practise with this buyer when the course is live.')).toBeVisible();
     expect(writes(calls).map((c) => c.key)).toEqual(['PATCH /admin/objections/o1', 'PATCH /admin/personas/b1']);
     expect(writes(calls)[0].body).toEqual({ response: 'Most small teams earn it back in the first month.' });
     expect(writes(calls)[1].body.card.company.employees).toBe(45);

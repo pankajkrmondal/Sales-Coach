@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, App, Button, Drawer, Empty, Input, Space, Tag, Tooltip, Typography } from 'antd';
-import { DislikeOutlined, LikeOutlined, SendOutlined } from '@ant-design/icons';
+import { App, Drawer, Input, Space, Tag, Typography } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import api, { errorMessage, postStream } from '../services/api.js';
 import Markdown from './Markdown.jsx';
 import SourceLink from './SourceLink.jsx';
+import { Band, Button, Empty, IconButton } from './scoped.jsx';
 
 /** Source chips under an answer: lessons link inside the app, pages to the website. */
 function Sources({ sources, text }) {
@@ -24,6 +24,8 @@ function Sources({ sources, text }) {
   );
 }
 
+const CLOSED_EARLY = 'The connection closed before the answer was finished.';
+
 /**
  * Learning Assistant side drawer (doc 06 Sprint 4). Answers stream in; each
  * answer shows its sources and can be rated. Questions are tied to the current
@@ -36,7 +38,7 @@ export default function AssistantDrawer({ open, onClose, programId, moduleId = n
   const [threadId, setThreadId] = useState(null);
   const [question, setQuestion] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState(null); // { text, question }: question is set when it can be asked again
   const abortRef = useRef(null);
   const listRef = useRef(null); // the scrolling message list
   const scrolledRef = useRef(false);
@@ -69,15 +71,20 @@ export default function AssistantDrawer({ open, onClose, programId, moduleId = n
   }, [messages]);
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  async function ask() {
-    const q = question.trim();
-    if (q.length < 2 || busy) return;
-    setQuestion('');
+  // D11: the daily limit is said before a question is typed
+  const full = !!status?.limit && status.used >= status.limit;
+
+  /** Sends the typed question, or `again`: the last question, whose answer did not arrive. */
+  async function ask(again = null) {
+    const q = again || question.trim();
+    if (q.length < 2 || busy || full) return;
+    if (!again) setQuestion('');
     setError(null);
     setBusy(true);
-    setMessages((m) => [...m, { role: 'user', content: q }, { role: 'assistant', content: '', sources: [], pending: true }]);
+    setMessages((m) => [...(again ? m.slice(0, -1) : m), { role: 'user', content: q }, { role: 'assistant', content: '', sources: [], pending: true }]);
     const updateLast = (fn) => setMessages((m) => [...m.slice(0, -1), fn(m[m.length - 1])]);
     abortRef.current = new AbortController();
+    let finished = false;
     try {
       await postStream(
         '/learn/assistant/ask',
@@ -89,6 +96,7 @@ export default function AssistantDrawer({ open, onClose, programId, moduleId = n
           } else if (event === 'delta') {
             updateLast((a) => ({ ...a, content: a.content + data.text }));
           } else if (event === 'done') {
+            finished = true;
             updateLast((a) => ({ ...a, id: data.messageId, pending: false }));
             queryClient.invalidateQueries({ queryKey: ['assistant-status'] });
           } else if (event === 'error') {
@@ -97,10 +105,14 @@ export default function AssistantDrawer({ open, onClose, programId, moduleId = n
         },
         { signal: abortRef.current.signal },
       );
+      // 7A: the stream can end without "done" (a dropped connection, a server restart)
+      if (!finished) throw new Error(CLOSED_EARLY);
     } catch (err) {
       if (err.name !== 'AbortError') {
-        setError(errorMessage(err));
-        setMessages((m) => m.slice(0, -1)); // drop the unfinished answer; it was not saved or counted
+        // fetch reports a lost connection as a TypeError. A refusal (limit, no access) would be refused again.
+        const refused = err.response?.status >= 400 && err.response.status < 500;
+        setError({ text: err.name === 'TypeError' ? CLOSED_EARLY : errorMessage(err), question: refused ? null : q });
+        setMessages((m) => m.slice(0, -1)); // drop the unfinished answer
       }
     } finally {
       setBusy(false);
@@ -111,7 +123,7 @@ export default function AssistantDrawer({ open, onClose, programId, moduleId = n
     try {
       await api.post('/feedback', { target_type: 'answer', target_id: msg.id, rating });
       setMessages((m) => m.map((x) => (x.id === msg.id ? { ...x, rating } : x)));
-      message.success(rating > 0 ? 'Thanks for the feedback' : 'Thanks. We will review this answer.');
+      message.success(rating > 0 ? 'Thanks. Your rating is saved.' : 'Thanks. Your rating is saved, so that we can check this answer.');
     } catch (err) {
       message.error(errorMessage(err));
     }
@@ -122,20 +134,15 @@ export default function AssistantDrawer({ open, onClose, programId, moduleId = n
       open={open}
       onClose={onClose}
       width={520}
-      title={<Space direction="vertical" size={0}><span>Learning Assistant</span>{moduleTitle && <Typography.Text type="secondary" style={{ fontSize: 13 }}>{moduleTitle}</Typography.Text>}</Space>}
+      title={<Space direction="vertical" size={0}><span>Learning Assistant</span>{moduleTitle && <Typography.Text type="secondary">{moduleTitle}</Typography.Text>}</Space>}
       extra={status && <Typography.Text type="secondary">{status.used}/{status.limit} today</Typography.Text>}
       styles={{ body: { display: 'flex', flexDirection: 'column', padding: 0 } }}
     >
       <div ref={listRef} style={{ flex: 1, overflowY: 'auto', padding: 16 }}>
         {messages.length === 0 && (
-          <Empty
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description={
-              <Typography.Text type="secondary">
-                Ask about the product, buyers, competitors or how to answer an objection. Answers come from the course and the website, with sources.
-              </Typography.Text>
-            }
-          />
+          <Empty title="What would you like to know?">
+            Ask about the product, buyers, competitors or how to answer an objection. Answers come from the course and the website, with sources.
+          </Empty>
         )}
         {messages.map((m, i) => (
           <div key={i} style={{ display: 'flex', justifyContent: m.role === 'user' ? 'flex-end' : 'flex-start', marginBottom: 12 }}>
@@ -155,8 +162,14 @@ export default function AssistantDrawer({ open, onClose, programId, moduleId = n
                   <Sources sources={m.sources || []} text={m.content} />
                   {m.id && (
                     <Space style={{ marginTop: 6 }}>
-                      <Tooltip title="Helpful"><Button size="small" type={m.rating === 1 ? 'primary' : 'text'} icon={<LikeOutlined />} disabled={!!m.rating} onClick={() => rate(m, 1)} /></Tooltip>
-                      <Tooltip title="Wrong or unhelpful"><Button size="small" type={m.rating === -1 ? 'primary' : 'text'} danger={m.rating === -1} icon={<DislikeOutlined />} disabled={!!m.rating} onClick={() => rate(m, -1)} /></Tooltip>
+                      {m.rating ? (
+                        <Typography.Text type="secondary">You rated this answer {m.rating === 1 ? 'helpful' : 'wrong or unhelpful'}.</Typography.Text>
+                      ) : (
+                        <>
+                          <IconButton plain icon="thumbUp" label="Helpful" onClick={() => rate(m, 1)} />
+                          <IconButton plain icon="thumbDown" label="Wrong or unhelpful" onClick={() => rate(m, -1)} />
+                        </>
+                      )}
                     </Space>
                   )}
                 </>
@@ -166,8 +179,9 @@ export default function AssistantDrawer({ open, onClose, programId, moduleId = n
         ))}
       </div>
       <div style={{ borderTop: '1px solid var(--mw-border)', padding: 12 }}>
-        {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 8 }} closable onClose={() => setError(null)} />}
-        <Space.Compact style={{ width: '100%' }}>
+        {error && <Band tone="bad"><p>{error.text}</p>{error.question && <div><Button size="sm" onClick={() => ask(error.question)}>Ask again</Button></div>}</Band>}
+        {full && !error && <Band tone="warn"><p>You have asked all {status.limit} questions for today. More open at midnight (IST).</p></Band>}
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
           <Input.TextArea
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
@@ -180,10 +194,10 @@ export default function AssistantDrawer({ open, onClose, programId, moduleId = n
             placeholder="Ask a question (Enter to send)"
             autoSize={{ minRows: 1, maxRows: 4 }}
             maxLength={1000}
-            disabled={busy}
+            disabled={busy || full}
           />
-          <Button type="primary" icon={<SendOutlined />} loading={busy} onClick={ask} />
-        </Space.Compact>
+          <IconButton icon="send" label="Send" disabled={busy || full} onClick={() => ask()} />
+        </div>
       </div>
     </Drawer>
   );

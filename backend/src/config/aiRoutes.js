@@ -60,6 +60,9 @@ export const AI_ROUTES = Object.freeze({
   // A scorecard is ~1,500 tokens of JSON; headroom for low-effort reasoning.
   // promptCache: rubric, buyer and facts are the cached prefix; the transcript follows
   score_practice: { tier: 'tier1', maxTokens: 6000, cache: 'none', promptCache: true, reasoningEffort: 'low', timeoutMs: 150_000 },
+  // Practise the basics: a customer's reply of one or two sentences, then one verdict per step (four)
+  drill_customer: { tier: 'tier1', maxTokens: 800, cache: 'none', reasoningEffort: 'low', timeoutMs: 60_000 },
+  drill_feedback: { tier: 'tier1', maxTokens: 1500, cache: 'none', reasoningEffort: 'low', timeoutMs: 60_000 },
   // A learner's own practice buyer, built on demand and reused for the same combination
   // 4000 was cut off on 2 Dec: default reasoning plus the card did not fit
   practice_persona: { tier: 'tier1', maxTokens: 8000, cache: 'input', timeoutMs: 150_000, reasoningEffort: 'low' },

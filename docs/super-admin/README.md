@@ -112,6 +112,17 @@ Changes that other developers see: menu names, labels, routes, brand, shared fil
 
 Learner-side changes still to tell Rohit are collected in [ROHIT-HANDOFF.md](ROHIT-HANDOFF.md) and sent in one go.
 
+### 28 Dec 2026 · Closing plan, step 1: courses taken away, AI errors, quiz after a lesson change (G-06, tell Rohit)
+
+- **Learner API, additive:** each module in `GET /learn/programs/:id`, and `module` in `GET /learn/lessons/:id`, has `quizReady`. `hasQuiz` without `quizReady` means that the quiz is being updated: a lesson changed and fewer than 5 questions are approved. The module is not complete until its quiz is passed. The quiz page gets the reason in `blockedReason`.
+- **Learner pages:** `courseNav.js` has `quizUpdating(module)`, used by Home, the course page, the course tree and the lesson page. Reading the last lesson before the others no longer says that the quiz is open.
+- **Admin API, additive:** `GET /admin/products/:id/course` has `question_counts` per module. `PATCH /admin/lessons/:id`, `POST /admin/lesson-revisions/:id/approve` and `POST /admin/content-updates/:id/approve` answer with `recheck: { checked, flagged, waiting, failed }`. The last one no longer has `rechecked`.
+- **AI errors answer 503** with one text for people. Never show `err.message` of a provider: it is in `err.detail`, for the log. A provider's 401 no longer signs people out.
+- **Courses:** a learner stays enrolled when their company loses a course. Before opening a course for someone else, ask `programOpenTo` or `openEnrollment` (`users/policy.js`).
+- **Tests:** Playwright project `g06-stubbed`. Helpers for unit tests without a database or an AI: `backend/src/tests/helpers/`.
+- No schema change.
+- Told: *(fill in)*.
+
 ### 21 Dec 2026 · Super Admin check: fixes handed over (G-06, planned, no code yet)
 
 - A check of every Super Admin screen found 15 bugs and 9 gaps (Companies, People, Teams, Settings, Go live, Activity log). The fixes are planned task by task in [features/G-06-super-admin-check.md](features/G-06-super-admin-check.md) and handed to another developer. The P0 tasks are due for the 23 Dec deploy.
@@ -177,7 +188,7 @@ Learner-side changes still to tell Rohit are collected in [ROHIT-HANDOFF.md](ROH
 
 ### 19 Dec 2026 · Admin Home on `/admin/overview`; `/admin/dashboard` retired (F-23)
 
-- **Retired, code kept:** `GET /admin/dashboard` (F-12). The route in `routes/index.js` and `getDashboard` in `admin.controller.js` are commented out with notes; `services/admin/dashboard.service.js` stays with a "RETIRED" header. The route now answers 404.
+- **Retired, code kept:** `GET /admin/dashboard` (F-12). The route in `routes/index.js` and `getDashboard` in `admin.controller.js` are commented out with notes; `services/admin/dashboard.service.js` is in `archive/` since 29 Dec 2026. The route now answers 404.
 - **`GET /admin/overview`** (`scoring/overview.service.js`) gains additive fields:
   - `go_live` action items;
   - `learnersByProduct`;

@@ -1,36 +1,51 @@
-import { Alert, Button, Card, Col, List, Progress, Row, Space, Spin, Tag, Tooltip, Typography } from 'antd';
-import { CheckCircleFilled, ExclamationCircleFilled, ReloadOutlined } from '@ant-design/icons';
+import { Tooltip } from 'antd';
+import Icon from '../tq/icons.jsx';
+import { Band, Bar2, Button, Card, Loading, Pill, Tile } from '../tq/ui.jsx';
+import '../tq/tq.css';
 
 export const BAND = {
-  ready: { color: 'green', text: 'Sales ready' },
-  training_required: { color: 'orange', text: 'Training required' },
+  ready: { tone: 'good', text: 'Sales ready' },
+  training_required: { tone: 'warn', text: 'Training required' },
 };
 
 const OBJECTION_STATUS = {
-  handled: { color: 'green', text: 'handled' },
-  partly: { color: 'gold', text: 'partly handled' },
-  missed: { color: 'red', text: 'missed' },
-  not_raised: { color: 'default', text: 'not raised' },
+  handled: { tone: 'good', text: 'handled' },
+  partly: { tone: 'warn', text: 'partly handled' },
+  missed: { tone: 'bad', text: 'missed' },
+  not_raised: { tone: 'new', text: 'not raised' },
 };
 
-export const scoreColor = (score, passMark = 80) => (score >= passMark ? '#22A05C' : score >= passMark - 20 ? '#E8A317' : '#E5484D');
+/** For text and bars inside a .tq box. */
+export const scoreColor = (score, passMark = 80) => `var(--tq-${score >= passMark ? 'good' : score >= passMark - 20 ? 'warn' : 'bad'})`;
 
-/** One dimension: bar, score, evidence quote and reason. */
+/** One dimension: bar with the pass mark, score, evidence quote and reason. */
 export function DimensionRow({ d, passMark = 80, showRuns = false }) {
   return (
-    <div style={{ marginBottom: 14 }}>
-      <Space style={{ width: '100%', justifyContent: 'space-between' }}>
-        <Typography.Text strong>{d.name}</Typography.Text>
-        <Space size={4}>
-          {showRuns && d.run_scores?.length > 1 && <Tooltip title="Score of each scoring run (median kept)"><Typography.Text type="secondary">runs {d.run_scores.join(' / ')}</Typography.Text></Tooltip>}
-          {d.roleplay_score !== undefined && <Tooltip title="Roleplay score, blended 50/50 with your quiz average"><Typography.Text type="secondary">chat {d.roleplay_score}</Typography.Text></Tooltip>}
-          <Typography.Text strong>{d.score}</Typography.Text>
-        </Space>
-      </Space>
-      <Progress percent={d.score} showInfo={false} strokeColor={scoreColor(d.score, passMark)} size="small" />
-      {d.evidence_quote && <Typography.Text italic type="secondary">“{d.evidence_quote}”</Typography.Text>}
-      {d.reason && <div><Typography.Text>{d.reason}</Typography.Text></div>}
+    <div className="tq tq-themed tq-dimension">
+      <div className="top">
+        <b>{d.name}</b>
+        <span>
+          {showRuns && d.run_scores?.length > 1 && <Tooltip title="Score of each scoring run (median kept)"><span className="tq-small">runs {d.run_scores.join(' / ')}</span></Tooltip>}
+          {d.roleplay_score !== undefined && <Tooltip title="Roleplay score, blended 50/50 with your quiz average"><span className="tq-small">chat {d.roleplay_score}</span></Tooltip>}
+          <b>{d.score}</b>
+        </span>
+      </div>
+      <Bar2 percent={d.score} tone={d.score >= passMark ? 'green' : 'amber'} tick={passMark} label={`${d.name}: ${d.score}, pass mark ${passMark}`} />
+      {d.evidence_quote && <p className="tq-small"><i>“{d.evidence_quote}”</i></p>}
+      {d.reason && <p className="tq-p">{d.reason}</p>}
     </div>
+  );
+}
+
+function Points({ title, items = [], icon, tone }) {
+  if (!items.length) return null;
+  return (
+    <section>
+      <h3 className="tq-h2 md">{title}</h3>
+      <ul className="tq-points">
+        {items.map((s) => <li key={s}><Icon name={icon} size={16} width={2} stroke={`var(--tq-${tone})`} /><span>{s}</span></li>)}
+      </ul>
+    </section>
   );
 }
 
@@ -39,75 +54,55 @@ export function DimensionRow({ d, passMark = 80, showRuns = false }) {
  * readiness, six skills with evidence, strengths (✓), gaps (!), product facts to
  * correct, the buyer's concerns (practice only) and recommended modules.
  */
-export default function Scorecard({ evaluation, scorable = true, reason, onRetry, retrying = false }) {
-  if (!scorable) return <Alert type="info" showIcon message="No scorecard for this chat" description={reason} />;
+export default function Scorecard(props) {
+  return <div className="tq tq-themed"><Content {...props} /></div>;
+}
+
+function Content({ evaluation, scorable = true, reason, onRetry, retrying = false }) {
+  const again = onRetry && <Button size="sm" icon="refresh" loading={retrying} onClick={onRetry}>Score again</Button>;
+  if (!scorable) return <Band><p><strong>No scorecard for this chat</strong></p>{reason && <p>{reason}</p>}</Band>;
   if (!evaluation || evaluation.status === 'pending') {
     return (
       <Card>
-        <Space><Spin /> <Typography.Text>Scoring your chat on the six skills… this takes up to a minute{evaluation?.mode === 'certification' ? ' (certification chats are scored three times)' : ''}.</Typography.Text></Space>
+        <Loading>Scoring your chat on the six skills… this takes up to a minute{evaluation?.mode === 'certification' ? ' (certification chats are scored three times)' : ''}.</Loading>
       </Card>
     );
   }
-  if (evaluation.status === 'failed') {
-    return (
-      <Alert
-        type="warning"
-        showIcon
-        message={evaluation.error}
-        action={onRetry && <Button size="small" icon={<ReloadOutlined />} loading={retrying} onClick={onRetry}>Score again</Button>}
-      />
-    );
-  }
+  if (evaluation.status === 'failed') return <Band tone="warn" icon="warn"><p>{evaluation.error}</p>{again && <div>{again}</div>}</Band>;
 
   const fb = evaluation.feedback || {};
   const band = BAND[evaluation.band];
   return (
-    <Card title="Scorecard" extra={evaluation.reviewer && onRetry && <Button size="small" icon={<ReloadOutlined />} loading={retrying} onClick={onRetry}>Score again</Button>}>
-      <Row gutter={24}>
-        <Col xs={24} md={8} style={{ textAlign: 'center', marginBottom: 16 }}>
-          <Progress type="dashboard" percent={evaluation.overall} format={(p) => `${p}%`} strokeColor={scoreColor(evaluation.overall, evaluation.passMark)} />
-          <div><Tag color={band?.color} style={{ fontSize: 14, padding: '2px 10px' }}>{band?.text}</Tag></div>
-          <Typography.Text type="secondary">Overall sales readiness (pass mark {evaluation.passMark}%)</Typography.Text>
-          {evaluation.runs?.length > 1 && (
-            <div style={{ marginTop: 8 }}>
-              <Typography.Text type="secondary">Scoring runs: {evaluation.runs.map((r) => r.overall).join(' / ')}</Typography.Text>
-            </div>
-          )}
-          {fb.summary && <Typography.Paragraph style={{ marginTop: 12, textAlign: 'left' }}>{fb.summary}</Typography.Paragraph>}
-        </Col>
-        <Col xs={24} md={16}>
-          {evaluation.dimensions.map((d) => <DimensionRow key={d.key} d={d} passMark={evaluation.passMark} showRuns={!!evaluation.runs} />)}
-        </Col>
-      </Row>
-      <Row gutter={16}>
-        <Col xs={24} md={12}>
-          <Card size="small" title="What went well" style={{ marginBottom: 16 }}>
-            <List size="small" dataSource={fb.strengths || []} renderItem={(s) => <List.Item><Space align="start"><CheckCircleFilled style={{ color: '#22A05C' }} />{s}</Space></List.Item>} />
-          </Card>
-        </Col>
-        <Col xs={24} md={12}>
-          <Card size="small" title="What to improve" style={{ marginBottom: 16 }}>
-            <List size="small" dataSource={fb.improvements || []} renderItem={(s) => <List.Item><Space align="start"><ExclamationCircleFilled style={{ color: '#E8A317' }} />{s}</Space></List.Item>} />
-          </Card>
-        </Col>
-      </Row>
+    <Card title="Scorecard" extra={evaluation.reviewer && again}>
+      <div className="tq-scorecard">
+        <div className="overall">
+          <Tile value={`${evaluation.overall}%`} label={`Overall sales readiness · pass mark ${evaluation.passMark}%`} />
+          {band && <div><Pill tone={band.tone}>{band.text}</Pill></div>}
+          {evaluation.runs?.length > 1 && <p className="tq-small">Scoring runs: {evaluation.runs.map((r) => r.overall).join(' / ')}</p>}
+          {fb.summary && <p className="tq-p">{fb.summary}</p>}
+        </div>
+        <div>{evaluation.dimensions.map((d) => <DimensionRow key={d.key} d={d} passMark={evaluation.passMark} showRuns={!!evaluation.runs} />)}</div>
+        <Points title="What went well" items={fb.strengths} icon="check" tone="good" />
+        <Points title="What to improve" items={fb.improvements} icon="up" tone="warn" />
+      </div>
       {fb.factual_errors?.length > 0 && (
-        <Card size="small" title="Product facts to correct" style={{ marginBottom: 16 }}>
-          <List size="small" dataSource={fb.factual_errors} renderItem={(e) => <List.Item><div><Typography.Text delete type="danger">{e.claim}</Typography.Text><br /><Typography.Text>{e.correct_fact}</Typography.Text></div></List.Item>} />
-        </Card>
+        <section>
+          <h3 className="tq-h2 md">Product facts to correct</h3>
+          <ul className="tq-points">
+            {fb.factual_errors.map((e) => <li key={e.claim}><span><del>{e.claim}</del><br />{e.correct_fact}</span></li>)}
+          </ul>
+        </section>
       )}
       {fb.objections?.length > 0 && (
-        <Card size="small" title="The buyer's concerns" style={{ marginBottom: 16 }}>
-          <List size="small" dataSource={fb.objections} renderItem={(o) => <List.Item><Space align="start"><Tag color={OBJECTION_STATUS[o.status]?.color}>{OBJECTION_STATUS[o.status]?.text || o.status}</Tag>{o.note}</Space></List.Item>} />
-        </Card>
+        <section>
+          <h3 className="tq-h2 md">The buyer&apos;s concerns</h3>
+          <ul className="tq-points">
+            {fb.objections.map((o, i) => <li key={i}><Pill sm tone={OBJECTION_STATUS[o.status]?.tone ?? 'new'}>{OBJECTION_STATUS[o.status]?.text || o.status}</Pill><span>{o.note}</span></li>)}
+          </ul>
+        </section>
       )}
       {fb.recommended_modules?.length > 0 && (
-        <Alert
-          type="info"
-          showIcon
-          message="Recommended learning"
-          description={fb.recommended_modules.map((m) => `Module ${m.sort_order}: ${m.title}`).join(' · ')}
-        />
+        <Band icon="learn"><p><strong>Recommended learning:</strong> {fb.recommended_modules.map((m) => `Module ${m.sort_order}: ${m.title}`).join(' · ')}</p></Band>
       )}
     </Card>
   );

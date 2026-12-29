@@ -8,14 +8,14 @@ import AddBuyer from './course/AddBuyer.jsx';
 import ObjectionList from './course/ObjectionList.jsx';
 import useEditing from './course/useEditing.js';
 import { apiMessage } from './course/shared.js';
-import { buyersQuery, roleCoverage } from './course/queries.js';
+import { buyersQuery, isOpen, roleCoverage } from './course/queries.js';
 import BuyerSetup from './buyers/BuyerSetup.jsx';
 
 /**
  * F-25: the AI buyers tab (?view=buyers). Everything in the product's AI buyers and objections, open and
  * editable, with the same rules as Edit course (read only while the AI works or for someone who cannot edit
  * the product; Add a buyer for the Super Admin). "Practise by role" shows the roles learners can practise
- * with: an approved role with an approved practice buyer (as roleplay.service.js practiseRoles).
+ * with: an approved role with a practice buyer, also a draft (as roleplay.service.js practiseRoles).
  * G-03: "What the AI builds buyers from" under the lists: the customers, objection groups and buyer presets
  * (BuyerSetup.jsx), from the product setup (`setup`, GET /admin/products/:id/setup).
  */
@@ -39,9 +39,14 @@ function PractiseByRole({ product, ctx }) {
       aria-labelledby="roles-h"
       extra={
         product.program_id && (
-          <LinkButton to={`/learn/programs/${product.program_id}/roleplay`} size="sm">
-            Preview as a learner
-          </LinkButton>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <LinkButton to={`/admin/products/${product.id}?view=roleplays`} size="sm">
+              See role plays
+            </LinkButton>
+            <LinkButton to={`/learn/programs/${product.program_id}/roleplay`} size="sm">
+              Preview as a learner
+            </LinkButton>
+          </div>
         )
       }
     >
@@ -62,7 +67,7 @@ function PractiseByRole({ product, ctx }) {
                   <span className="tq-li-title">{role}</span>
                   <span className="tq-li-detail">{buyers.map((b) => b.name).join(', ')}</span>
                 </span>
-                <Pill tone="good" sm>Learners see it</Pill>
+                {isOpen(product) ? <Pill tone="good" sm>Learners see it</Pill> : <Pill tone="info" sm>Seen after go live</Pill>}
               </li>
             ))}
           </ul>
@@ -82,7 +87,7 @@ function PractiseByRole({ product, ctx }) {
                   <span className="tq-li-title">
                     {role} <span className="mw-role-missing-tag">Action needed</span>
                   </span>
-                  <span className="tq-li-detail">No approved practice buyer, so learners do not see this role. Add a buyer to open it to learners.</span>
+                  <span className="tq-li-detail">No practice buyer, so learners do not see this role. Add a buyer to open it to learners.</span>
                 </span>
                 {/* ADD-BUYER-PAGE. RETIRED: <Button size="sm" onClick={() => addFor(role)}>Add a {role} buyer</Button> */}
                 {canAdd && (

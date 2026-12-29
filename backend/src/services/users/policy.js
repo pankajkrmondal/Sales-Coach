@@ -78,6 +78,23 @@ export function programsAvailableTo(orgId) {
 }
 
 /**
+ * The same rule as programsAvailableTo(), for a program already loaded: is it (still) open to this company?
+ * Load it with `PROGRAM_OPEN_SELECT`. A learner stays enrolled when their company loses the course, so every
+ * place that opens a course for someone else asks this first.
+ */
+export const PROGRAM_OPEN_SELECT = { organization_id: true, product: { select: { companies: { select: { organization_id: true } } } } };
+
+export function programOpenTo(program, orgId) {
+  if (!program || !orgId) return false;
+  return program.organization_id === orgId || (program.product?.companies || []).some((c) => c.organization_id === orgId);
+}
+
+/** The learner's first enrolment whose course is still open to their company; null when there is none. */
+export function openEnrollment(learner) {
+  return (learner.enrollments || []).find((e) => programOpenTo(e.program, learner.organization_id)) || null;
+}
+
+/**
  * Who previews a program (all modules open, roleplays as previews) rather than learns it:
  * admins of its product, and organisation admins of a company the product is assigned to.
  * `available` = the program is open to the user's company (owned or assigned).

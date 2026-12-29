@@ -5,6 +5,196 @@ Phase 1 covers three roles: Super Admin, Company Admin and User (learner). Every
 
 ---
 
+## 29 Dec 2026 · Closing plan, step 7 finished: every learner screen in the standard design (G-07, G-09, package 7F)
+
+- **Shared parts:** Home, Learning, quiz, Sales learning, Practise, Certification and the assistant use the parts of `tq/ui.jsx`. `components/scoped.jsx` brings them to pages that keep their own layout. `Scorecard.jsx` is rebuilt. `npm run check:design` finds nothing in `pages/learner/`.
+- **Calls tables** on Certification and Practise: each row has a real link, so it works with the keyboard (D16).
+- **Locked things say why** (D11): no tries or practice calls left today, the assistant's daily limit, modules that are not open yet. A locked quiz has a way back to the course.
+- **Messages** (D12): lesson read, link copied, certificate downloaded, rating saved. The quiz of the last module no longer promises a next module.
+- **Practise** has one violet button: the first drill not done yet, then the recommended call.
+- Course, lesson and quiz pages that cannot be loaded offer "Try again". Lessons, quizzes and sales topics name the browser tab.
+- Sales learning follows the dark theme. The unused styles of the old role play page are retired in `global.css`. The learner tick list is now `.tq-ticks`, apart from the admin's `.tq-checks`.
+- Checks: 488 unit, both builds, 460 browser tests passed and 1 on the second try (new: `L-07-standard-design.spec.js`). After a last colour fix, g07-stubbed and g09-stubbed again: 79 passed.
+- Not checked live: no AI call, no real server or database.
+
+**Commit:** not committed yet.
+
+---
+
+## 29 Dec 2026 · Closing plan, step 8 finished: the old admin is switched off (package 8A)
+
+- Every `/admin/classic` address opens its new page (`frontend/src/pages/admin2/oldAddresses.js`). The old screens are in `archive/`, not deleted. The setting `VITE_ADMIN_UI=classic` no longer does anything.
+- Settings has the switch for public sign-up, for Super Admins. Turning it on asks first.
+- The Go live page of a live product has "Set back to draft", for Super Admins. Learners who already have the course keep it.
+- Only Super Admins can build AI buyers, also on the server. `PATCH /admin/products/:id/status` takes only `draft`: a product goes live through `/go-live`.
+- Checks: 488 unit, both builds, every browser project on the pretend API: 445 passed or passed on the second try in two runs (6 of them on the second try); 1 failed, `L-07-drills` line 252 (45 px too wide on a phone), a screen of 7D that was still being built. Its run started after 7D had begun changing files.
+- Not checked live: no real database, no real login.
+
+**Commit:** not committed yet.
+
+---
+
+## 29 Dec 2026 · Closing plan, step 6 finished: the last admin screens in the standard design (G-06, G-09, package 6H)
+
+- **People:** Reset password, Send the invitation again and Turn off are under "More" (new shared part `tq/More.jsx`).
+- **Go live:** the certification rules read as sentences; the form opens with "Change the rules". Before go live, "Use these rules" keeps them for the go-live request.
+- **Updates:** what waits comes first. The AI rewrite and the hand edit are under "More", and "Change text yourself" opens on demand.
+- **Product page:** once live, the finished steps are one line. **Activity log:** What and Action are under "More filters".
+- **Locked buttons:** a line says why ("Save your changes first", "You can approve when the AI has finished writing").
+- **Phone:** quiz questions in Edit course use the whole width. **Long tick lists** (more than 10) have a search box.
+- `npm run check:design` finds nothing in `pages/admin2/`. `AdminHome.css` is retired: no screen used it.
+
+**Tests:** 463 unit, both builds, 420 browser (the full set), no failures. **Not checked live. Not committed.**
+
+---
+
+## 29 Dec 2026 · Unused files archived (package 8B)
+
+- Four source files that nothing imports, the browser tests F-06 to F-12 (in no Playwright project) and the old `test-results-g01*` output moved to `archive/`. Nothing was deleted; `archive/README.md` gives the reason for each and how to bring it back.
+- The entries of `AapnaLogo` and `ThemeToggle` left `design-exceptions.json`; the README keeps them.
+- Kept: `ai/schemas/salesTry.js` (package 7C may use it) and `tq/brand.js` (in use).
+
+**Tests:** 463 unit tests, both builds. The design check fails on `AssistantDrawer.jsx`, not part of this change. **Not run:** browser tests. **Left:** `npm run lint` needs eslint. **Not committed.**
+
+---
+
+## 28 Dec 2026 · Closing plan, step 3 finished: Updates, Review, buyers and the activity log (G-06, packages 3A, 3B, 3C)
+
+**Updates (3A, items 26 to 29)**
+- Each document has its own Replace button, which asks first. Only the lesson texts with a tick are published; the others are rejected.
+- "Change text yourself" starts from the text that waits, and warns when it changed meanwhile.
+
+**Review and buyers (3B, items 30 to 32, D7)**
+- Review opens at the first part that waits. Approving a module, all objections or all buyers asks first and says who will see it.
+- Who may only read gets no edit buttons, and a line says why.
+
+**Activity log (3C, item 23)**
+- New entries: people (added, changed, password reset, invitation sent again), teams, companies, the companies of a product, product status and settings, public sign-up, module approval, buyers, objections (one entry per batch), revoked certificates, documents, rejected updates. Never a password.
+- An entry is filed under the company that the thing belongs to. Decisions on updates were filed under the admin's own company; old entries stay as they are.
+- The filters list every type that is written, and "Rejected". "From" and "To" are days in India (`istDayRange`). Names over 255 characters are cut; before, such an entry was lost.
+- Not logged: edits of the text of a lesson, question, buyer or objection, and the approval of an outline, a single lesson, a revision, a question or a segment.
+
+**Tests:** 400 unit tests, both builds, 337 browser tests; one of the sample screens passed on its second try. New for 3C: `activityLogCoverage.test.js`, `G-06-activity-log.spec.js`. **Not checked:** anything live, a real database. **Not committed.**
+
+---
+
+## 28 Dec 2026 · Closing plan, step 2 finished: Companies, People, Settings and Go live (G-06, packages 2A, 2B, 2C)
+
+**Companies and one dialog (2A, items 12 to 14)**
+- Turn a company on again, see the one-time password of a new company, rename, give and take away courses.
+- One shared `tq/Dialog.jsx`: "Leave without saving?", and a question that says who is affected.
+
+**People, invites and teams (2B, items 15 to 18)**
+- Real status and stage, and only the buttons that the admin may use. Invite offers the roles the server allows.
+- Teams have a member count, managers, edit and delete.
+
+**Settings, sign-up and Go live (2C, items 19 to 22, 24, 25)**
+- Self sign-up is off by default (`SC_SIGNUP_ENABLED`). The switch in the database still wins. Home lists waiting sign-ups only while it is on.
+- Settings reads every number from `GET /admin/settings/overview` and shows whether sign-up is on.
+- Go live warns when there is no practice buyer or too few approved certification buyers, and still allows it. A Company Admin reads the rules only. A failed load shows an error with "Try again".
+- `GET /admin/products/:productId/overview` answers. "View progress" on Home opens the learner in Team readiness; it is left out for learners of other companies, whom Team readiness does not show.
+
+**Tests:** 391 unit tests, both builds, 320 browser tests in the full run; 2 failed (an old text in the Home test, since corrected, and Updates, which package 3A was changing). New for 2C: `signUpOffAndProductOverview.test.js`, `G-06-settings-go-live.spec.js`. **Not checked:** anything live, a real database. **Not committed.**
+
+---
+
+## 28 Dec 2026 · Closing plan, step 5 finished: one look and the shared design parts (G-09, packages 5A, 5B)
+
+- **One look:** the learner side, sign-in and certificate screens use the violet `#4F2FB8`, Poppins titles, Inter text and the logo of the Admin Panel. The fonts ship with the app; nothing is loaded from Google. The Light and Dark themes keep their colours, but their titles are now Poppins too.
+- **Shared parts (`tq/ui.jsx`):** busy buttons that cannot send twice, Loading, Empty, Failed with "Try again", a "?" for three terms, password fields with Show. Errors and help are linked to their field. Six text sizes in `tq.css`. The second copy of the button styles is gone.
+- **Screens rebuilt with them:** log in, sign-up, change password (page and pop-up), page not found, certificate check, Team readiness. The certificate check no longer says "not found" when the server has a problem.
+- **Easier to read and use:** darker pale text (4.5 to 1) and field borders (3 to 1), one focus ring, "Skip to content", a name for each browser tab. On a phone the admin menu opens from a slim bar.
+- **Automatic check:** `npm run check:design` counts own text sizes, colours and buttons per file. Today's 327 are in `scripts/design-exceptions.json`, and a count may only go down.
+
+**Tests:** 376 unit tests, both builds, 274 browser tests. New: `G-09-shared-parts.spec.js`, `G-09-samples.spec.js`. **Not checked:** a screen reader, a real phone. **Not committed.**
+
+---
+
+## 28 Dec 2026 · Closing plan, step 4 finished: server fixes, items 34 to 48 (packages 4A, 4B, 4C, 4D)
+
+**Website reading and documents (4A, items 34 to 37)**
+- robots.txt rules are read as the standard says. A rejected "page removed" item stays away.
+- A document uploaded again gets its passages back. Assistant questions and answers keep their order.
+
+**Certificates, scorecards, call notes, limits (4B, items 39, 40, 42, 43)**
+- Scorecards recommend only modules a learner can open. Two requests at once give one certificate.
+- Dates, prices and order numbers stay in call notes, phone numbers go. People in one office no longer share the sign-in, assistant and role play limits.
+
+**Sign-ins and the log (4C, items 46, 47)**
+- A password change or reset ends the older sign-ins. New Super Admins choose their own password.
+- Emails and phone numbers are masked in every field of the log.
+
+**Quiz, website check, large courses, wrong addresses (4D, items 38, 44, 45, 48)**
+- **Quiz:** when a question of an open quiz was deleted, or now has a different number of answers, the quiz failed for up to 2 hours. Now opening it gives five fresh questions. Handing it in says that the try does not count, and the learner can start again. It is not graded on four questions, because then a single mistake would fail it.
+- **"Check the website now":** it answers with a clear message within 5 seconds when Redis is down. A second click joins the check that waits or runs. After a website moved, one more check follows a running one.
+- **Large courses:** go live, module approval, page renames, and adding, moving and deleting lessons and modules have 60 seconds in place of 5.
+- **Addresses:** a malformed id answers 404, not 500, on every route. A new id name in a route goes into `ID_PARAMS` in `middleware/ids.js`; a unit test walks all routes and fails if one is missing.
+- **Where:** `quiz.service.js`, `QuizPage.jsx`, `admin.controller.js`, `middleware/ids.js` (new), `goLive`, `courseState`, `structure`, `tracks` and `pageMoves` services.
+
+**Tests:** 376 unit tests, both builds, browser tests: 261 passed, 0 failed, 0 passed only on the second try. New for package 4D: `largeCoursesAndAddresses.test.js`, one browser test in `G-06-quiz-after-lesson-change.spec.js`. **Not checked live:** the new SQL and the certificate lock on a real database, the website check on a real Redis, the time a large course takes. **Not committed.**
+
+## 28 Dec 2026 · Closing plan, step 1 finished: items 4 to 11 (packages 1A, 1B, 1C)
+
+**Review, staying signed in, no blank page (items 4, 5, 6)**
+- Review no longer counts a rejected objection as "still to approve", and "Approve all" does not bring it back.
+- Only an ended sign-in signs a person out. During a network drop they read that the server cannot be reached, with "Try again".
+- A display error, or an old tab after a release, shows one page with "Reload" in place of a blank page.
+
+**Practice limit, nightly check, certification rules (items 7, 8, 9)**
+- Only role plays in which the learner spoke count towards the daily limit and in the reports.
+- The nightly website check skips companies that are off and websites that were never read.
+- Only a Super Admin changes the certification rules. Each change is in the Activity log.
+
+**Safe website addresses (item 10)**
+- **Before:** a product's website address could lead into the server's own network, for example `http://169.254.169.254`.
+- **Now:** private and local addresses are refused, with "This address is not a public website. Use the address people open in their browser." This covers the form, web pages, sitemaps, robots.txt, every redirect, and names that resolve to a private address.
+- **The headless browser** sends everything through a small proxy on the same machine that applies the same check, so redirects, scripts and frames are covered too.
+- **Good to know:** an intranet website, or a name without a dot, can no longer be used as a product website. Such a product keeps its content, but its website is not read any more.
+- **Where:** `ingestion/addressCheck.js` (new), `fetchPage.js` (now follows redirects itself), `browserFetch.js`, `routes/index.js`.
+
+**Editing a person who lost their course (item 11)**
+- **Before:** when a company lost a course, its learners could not be edited: "One of the courses was not found."
+- **Now:** the course shows as "no longer open to this company". It stays when you save, and you can take it away. After that it cannot be given back, unless the company gets the course again.
+- **Where:** `validateLinks` in `users.service.js`, `PersonDialog.jsx`.
+
+**Tests:** 291 unit tests, both builds, browser tests: 243 passed, 0 failed, 0 passed only on the second try. New for package 1C: `websiteAddress.test.js`, `personLostCourse.test.js`, one browser test in `G-01-people-courses.spec.js`. The proxy was also tried with a real headless browser against servers on the same computer. **Not checked live:** reading a real website. **Not committed.**
+
+---
+
+## 28 Dec 2026 · Closing plan, step 1: the first four urgent fixes (items 1, 2, 3 and 41)
+
+Harish approved a plan on 28 Dec to close the Learner module and the Super Admin module. Step 1 repairs what breaks for users today. These four items are done. Items 4 to 11 come next.
+
+**A company loses a course (items 1 and 41)**
+- **Before:** when a company lost a course that one of its learners was on, the admin Home failed with "Course not found.". Team readiness failed too, for the Super Admin.
+- **Now:** both use only courses that are still open to the learner's company. A learner without one shows under "Who may need help" as "Has no course", from the third day after the account was made. Their progress is kept.
+- **Also:** a Super Admin can open every learner that Team readiness lists, and the certificates of every company. Both answered "not found" for other companies.
+- **Where:** `openEnrollment` and `programOpenTo` in `users/policy.js`, `overview.service.js`, `team.service.js`, `access.service.js`.
+
+**The AI is not available (item 2)**
+- **Before:** a refused AI key signed people out. Used-up credit showed "OpenRouter /chat/completions returned 402".
+- **Now:** people read "The AI is not available right now. Please try again in a few minutes." and stay signed in. What the provider said is only in the log and in `ai_usage_log`.
+- **Also:** at the monthly spending limit, the text no longer says "try again tomorrow".
+- **Where:** `ai/errors.js` (`message` for people, `detail` for the log), `gateway.js`, `openrouter.js`, `embeddings.js`, `budget.js`, `errorHandler.js`.
+
+**A lesson changes after its quiz was approved (item 3)**
+- **Before:** the lesson's questions left the quiz. With none left, the module counted as finished without a quiz, and learners went on towards certification. With one left, the quiz had one question.
+- **Now, for learners:** the module keeps its quiz. With fewer than 5 approved questions, the quiz reads "being updated" on Home, the course page, the lesson and the quiz page, and the module stays open until the quiz is passed. Earlier passes are kept. A module whose quiz was never in use works as before: learners finish it without one.
+- **Now, for the admin:** every changed lesson has its questions checked again at once, before go live too. The message says how many wait for approval. "Keep it up to date" lists the quizzes that wait, with a button that opens each one. Edit course shows the counts without opening a quiz, and warns when learners cannot take it. Review has the button to check again.
+- **The approval stays with a person,** as before.
+- **Where:** `quiz/rules.js` (new), `quizStates` in `progress.service.js`, `sendQuestionsBack` and `recheckAfterChange` in `questionPool.service.js`, `lessonRevision.service.js`, `updateRevisions.service.js`; `course/Recheck.jsx` (new), `ModuleQuiz.jsx`, `ReviewView.jsx`, `UpdateView.jsx`, `LessonEditor.jsx`; `courseNav.js` and the learner pages that use it.
+- **Before the next release:** run `node scripts/check-live-quizzes.mjs` in `backend/`. It only reads. It lists the live modules with fewer than 5 approved questions.
+
+**Tests**
+- **Unit: 274 of 274 pass** (242 before). New: `courseTakenAway` (8), `aiErrors` (6) and `quizAfterLessonChange` (18), on a small database in memory (`tests/helpers/`). 30 of these 32 fail on the old code; the other two check behaviour that had to stay the same.
+- **Browser, API stubbed: 229 of 229 pass.** New project `g06-stubbed` (11 tests). Seven older specs described the buyer forms and Sales learning as they were before 24 Dec, and were updated: F-19, F-21, F-25, G-01, G-02, G-04 and G-07.
+- **Both builds** work.
+- **Not checked:** a real database, a live AI call and real emails. The count of live quizzes has not been run yet, because this folder has no database settings.
+
+**Commit:** not committed.
+
+---
+
 ## 21 Dec 2026 · G-07 built in the prototype
 
 What Sachin approved, built in the clickable prototype (`frontend/src/prototype/`, `/prototype`). Only the prototype changed: the real app, the API and the database are untouched. Steps and files are in [G-07](super-admin/features/G-07-learning-and-practise.md).

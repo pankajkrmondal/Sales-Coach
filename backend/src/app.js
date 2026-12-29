@@ -5,7 +5,7 @@ import morgan from 'morgan';
 import compression from 'compression';
 
 import config from './config/index.js';
-import { morganStream } from './config/logger.js';
+import { requestLine, morganStream } from './config/logger.js';
 import errorHandler from './middleware/errorHandler.js';
 import { apiLimiter } from './middleware/rateLimits.js';
 import AppError from './utils/AppError.js';
@@ -28,7 +28,7 @@ app.use(
     allowedHeaders: ['Content-Type', 'Authorization'],
   }),
 );
-app.use(morgan(':method :url :status :res[content-length] - :response-time ms', { stream: morganStream }));
+app.use(morgan(requestLine, { stream: morganStream }));
 app.use(express.json({ limit: '2mb' }));
 // Streamed answers (server-sent events) must not be buffered by compression
 app.use(

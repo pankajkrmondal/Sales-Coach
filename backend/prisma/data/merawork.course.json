@@ -1,5 +1,5 @@
 {
-  "target_modules": "13 to 15",
+  "target_modules": "11 to 13",
   "lessons_per_module": "3 to 5",
   "exclude_paths": [
     "/signup/", "/download/", "/contact/", "/book-demo/", "/affiliate-program/", "/partnership-program/",
@@ -18,8 +18,6 @@
     "Selling by role: CEO, CHRO, COO, CFO, CIO/CTO",
     "Selling by industry, team and size",
     "Competitive positioning (top competitors only)",
-    "Proof: case studies and results",
-    "Sales skills: discovery, pitching, objection handling",
-    "Sales skills: closing and next steps"
+    "Proof: case studies and results"
   ]
 }

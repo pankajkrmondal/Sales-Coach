@@ -187,7 +187,7 @@ try {
     const notes = learnerNotes(lessons, pickCandidateObjections(library, tags, 20), facts);
     return simulate({ key, persona, level, program, product, facts, notes });
   }, { concurrency: 3, maxErrorsInARow: 3, onDone: ({ item, value, error }) => {
-    if (error) console.log(`❌ ${item.key} ${item.level}: ${error.message}`);
+    if (error) console.log(`❌ ${item.key} ${item.level}: ${error.detail || error.message}`);
     else console.log(`✔ ${item.key} ${item.level}: ${value.outcome} after ${value.learnerTurns} turns, stages ${value.stages.join('→')}, $${value.cost.toFixed(4)}, cached ${value.usage.cached}/${value.usage.input}`);
   } });
 

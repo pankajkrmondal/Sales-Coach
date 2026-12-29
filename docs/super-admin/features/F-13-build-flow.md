@@ -19,7 +19,7 @@ No new screen. `BuildView` (F-05) already polls the academy, so after "Approve c
 | `POST /admin/modules/:id/questions/build` | Existing, changed | same | No longer needs the module published when the flag is on |
 | `POST /admin/modules/:id/questions/approve` | Existing, changed | same | Same |
 | `POST /admin/questions/:id/status` | Existing, changed | same | `verified` no longer needs the module published when the flag is on |
-| `PATCH` lesson content | Existing, changed | same | With the flag on, a content edit sends the lesson's `checked` questions back to `unverified`, so the next build re-checks them |
+| `PATCH` lesson content | Existing, changed | same | A changed text sends the lesson's `checked` and `verified` questions back to `unverified`, and checks them again at once; the answer has `recheck` (G-06, 28 Dec 2026; before that, only `checked` ones, for the next build) |
 
 ## 5. Data changes
 No schema change. New program setting `questions_before_live: true`, set by `defaultProgramSettings` (new products only). Programs without the key (MeraWork, the E2E seed) behave as before. Backup: not needed.
@@ -71,4 +71,4 @@ No Playwright spec: F-13 changes no screen. The API checks are in `backend/scrip
 ## 12. Left over
 - Run the acceptance items above once `products.controller.js` starts again.
 - F-14 replaces the separate approvals with one call. Until then a reviewer approves lessons, questions and the module separately.
-- Edits to a lesson after its questions were verified are not re-checked automatically; only `checked` questions go back to `unverified`.
+- Done with G-06 (28 Dec 2026): after an edit, the lesson's verified questions are checked again too.

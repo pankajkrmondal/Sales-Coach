@@ -10,7 +10,7 @@ export const C = {
   ink: '#120E35',
   muted: '#5B5773',
   border: '#E5E1F3',
-  borderStrong: '#D6CFEC',
+  borderStrong: '#8D85AD',
   good: '#0F7A3D',
   warnBar: '#B7791F',
   bad: '#A12C2C',

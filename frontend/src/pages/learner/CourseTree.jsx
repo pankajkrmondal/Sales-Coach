@@ -4,7 +4,9 @@ import {
   BookOutlined, CheckOutlined, ClockCircleOutlined, CodeSandboxOutlined, DownOutlined, LockOutlined, AimOutlined, UpOutlined,
 } from '@ant-design/icons';
 import { Link } from 'react-router-dom';
+import { PressCard } from '../../tq/ui.jsx';
 import { groupBySection } from '../../constants/courseSections.js';
+import { quizPassMark, quizUpdating } from './courseNav.js';
 
 const TRACK_ICON = { learning: <CodeSandboxOutlined />, skills: <AimOutlined /> };
 
@@ -17,8 +19,9 @@ function quizLine(m) {
 }
 
 /** The module being worked on: its lessons on a timeline, then the module quiz. */
-function OpenModule({ m, n, lessonId, quizActive }) {
+function OpenModule({ m, n, lessonId, quizActive, passMark }) {
   const allRead = m.lessonsTotal > 0 && m.lessonsDone === m.lessonsTotal;
+  const quizOpen = m.quizPassed || (allRead && !quizUpdating(m));
   return (
     <div className="mw-tree-open">
       <div className="mw-tree-mod head">
@@ -38,19 +41,19 @@ function OpenModule({ m, n, lessonId, quizActive }) {
           </li>
         ))}
         {m.hasQuiz && (
-          <li className={`quiz${m.quizPassed ? ' done' : ''}${quizActive ? ' active' : ''}${!allRead ? ' locked' : ''}`}>
-            {allRead || m.quizPassed ? (
+          <li className={`quiz${m.quizPassed ? ' done' : ''}${quizActive ? ' active' : ''}${!quizOpen ? ' locked' : ''}`}>
+            {quizOpen ? (
               <Link to={`/learn/modules/${m.id}/quiz`} aria-current={quizActive ? 'page' : undefined}>
                 <i aria-hidden="true" />
                 <span>
                   Module quiz
-                  <small>{m.quizPassed ? `Passed · best ${Math.round(m.quiz?.best ?? 0)}%` : m.quiz ? `Best so far ${Math.round(m.quiz.best)}% · pass at 80%` : 'Ready to take'}</small>
+                  <small>{m.quizPassed ? `Passed · best ${Math.round(m.quiz?.best ?? 0)}%` : m.quiz ? `Best so far ${Math.round(m.quiz.best)}% · pass at ${passMark}%` : 'Ready to take'}</small>
                 </span>
               </Link>
             ) : (
               <span className="mw-tree-locked">
                 <i aria-hidden="true" />
-                <span>Module quiz<small>Opens after these {m.lessonsTotal} lessons</small></span>
+                <span>Module quiz<small>{quizUpdating(m) ? 'Being updated' : m.lessonsTotal === 1 ? 'Opens after this lesson' : `Opens after these ${m.lessonsTotal} lessons`}</small></span>
                 <LockOutlined />
               </span>
             )}
@@ -61,8 +64,13 @@ function OpenModule({ m, n, lessonId, quizActive }) {
   );
 }
 
+/** D11: what the locks in a list of modules wait for. */
+function LockNote({ modules }) {
+  return modules.some((m) => !m.unlocked) ? <p className="mw-card-note">Modules open one by one, as you pass each quiz.</p> : null;
+}
+
 /** One track (Product knowledge or Sales): done modules, the open one, the next one, the rest folded. */
-function Track({ section, modules, all, focusId, lessonId, quizActive, showTitle }) {
+function Track({ section, modules, all, focusId, lessonId, quizActive, passMark, showTitle }) {
   const hasFocus = modules.some((m) => m.id === focusId);
   const [open, setOpen] = useState(false);
   const numOf = (m) => all.indexOf(m) + 1;
@@ -76,11 +84,11 @@ function Track({ section, modules, all, focusId, lessonId, quizActive, showTitle
       <div className="mw-tree-track">
         {showTitle && <div className="mw-tree-track-title">{TRACK_ICON[section.key]} {section.title}</div>}
         {modules.length > 3 && (
-          <button type="button" className={`mw-tree-more${open ? ' open' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open}>
+          <PressCard className={`mw-tree-more${open ? ' open' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open}>
             <span className="mw-tree-count">+{modules.length}</span>
             Modules {first} to {last}{done ? ' · done' : ''}
             {open ? <UpOutlined /> : <DownOutlined />}
-          </button>
+          </PressCard>
         )}
         {(open || modules.length <= 3) && (
           <ul className="mw-tree-plain">
@@ -92,6 +100,7 @@ function Track({ section, modules, all, focusId, lessonId, quizActive, showTitle
             ))}
           </ul>
         )}
+        {(open || modules.length <= 3) && <LockNote modules={modules} />}
       </div>
     );
   }
@@ -113,7 +122,7 @@ function Track({ section, modules, all, focusId, lessonId, quizActive, showTitle
           </span>
         </Link>
       ))}
-      <OpenModule m={focus} n={numOf(focus)} lessonId={lessonId} quizActive={quizActive} />
+      <OpenModule m={focus} n={numOf(focus)} lessonId={lessonId} quizActive={quizActive} passMark={passMark} />
       {next && (
         next.unlocked ? (
           <Link to={firstLesson(next)} className="mw-tree-mod">
@@ -130,11 +139,11 @@ function Track({ section, modules, all, focusId, lessonId, quizActive, showTitle
       )}
       {rest.length > 0 && (
         <>
-          <button type="button" className={`mw-tree-more${open ? ' open' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open}>
+          <PressCard className={`mw-tree-more${open ? ' open' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open}>
             <span className="mw-tree-count">+{rest.length}</span>
             Modules {numOf(rest[0])} to {numOf(rest[rest.length - 1])}
             {open ? <UpOutlined /> : <DownOutlined />}
-          </button>
+          </PressCard>
           {open && (
             <ul className="mw-tree-plain">
               {rest.map((m) => (
@@ -145,6 +154,7 @@ function Track({ section, modules, all, focusId, lessonId, quizActive, showTitle
               ))}
             </ul>
           )}
+          {open && <LockNote modules={rest} />}
         </>
       )}
     </div>
@@ -183,6 +193,7 @@ export default function CourseTree({ view, focusId, lessonId, quizActive = false
           focusId={focus}
           lessonId={lessonId}
           quizActive={quizActive}
+          passMark={quizPassMark(view)}
           showTitle
         />
       ))}

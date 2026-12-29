@@ -143,7 +143,7 @@ export async function queuePageChange({ product, program, source, oldText, isNew
   const outgoing = isNew ? [] : await outgoingChunkIds(source.id, hashes);
   const published = isNew ? 0 : await prisma.kb_chunks.count({ where: { source_id: source.id, status: 'published' } });
 
-  const proposal = { diff, outgoing_chunk_ids: outgoing, publish_on_approval: published > 0, cost_usd: 0 };
+  const proposal = { diff, outgoing_chunk_ids: outgoing, publish_on_approval: isNew || published > 0, cost_usd: 0 };
   let changeType = isNew ? 'new_page' : 'changed_fact';
   let summary = isNew ? `New page: ${source.title || source.url}` : `Page text changed: ${source.title || source.url}`;
   try {
@@ -195,8 +195,13 @@ export async function queueRemovedPages(product, liveUrls) {
   });
   const created = [];
   for (const s of gone) {
-    const open = await prisma.content_updates.findFirst({ where: { source_id: s.id, status: 'pending', change_type: 'removed' } });
-    if (open) continue;
+    // Waiting for a decision, or the admin already said no: do not ask again every night
+    const latest = await prisma.content_updates.findFirst({
+      where: { source_id: s.id, change_type: 'removed' },
+      orderBy: { created_at: 'desc' },
+      select: { status: true },
+    });
+    if (['pending', 'rejected'].includes(latest?.status)) continue;
     const affected = await affectedContent({ productId: product.id, url: s.url, includeLessonQuestions: true });
     created.push(await prisma.content_updates.create({
       data: {
@@ -237,8 +242,17 @@ export async function sendSyncSummary({ product, stats, updates }) {
 }
 
 /**
+ * G-06: whether the page's text goes to the assistant and the AI buyers when the update is approved. An added page
+ * always does; items that waited from before 28 Dec 2026 say "false" for it (a page that is new has no difference to show).
+ */
+export function publishesPage({ change_type: type, proposal }) {
+  const { added = [], removed = [] } = proposal?.diff || {};
+  return !!proposal?.publish_on_approval || type === 'new_page' || (type === 'new_feature' && !added.length && !removed.length);
+}
+
+/**
  * Applies a SuperAdmin decision. Approve: re-index the page and publish its new
- * chunks when the page was part of the published course; a removed page is
+ * chunks when the page is new or was part of the published course; a removed page is
  * retired. Reject: nothing changes.
  */
 export async function reviewContentUpdate({ id, decision, userId, organizationId }) {
@@ -255,7 +269,7 @@ export async function reviewContentUpdate({ id, decision, userId, organizationId
       result.retired = (await supersedeSourceChunks(update.source_id, [])).length;
     } else {
       result.indexed = await indexSource(update.source_id);
-      if (update.proposal?.publish_on_approval) {
+      if (publishesPage(update)) {
         result.published = await prisma.kb_chunks.updateMany({
           where: { source_id: update.source_id, status: 'draft' },
           data: { status: 'published' },

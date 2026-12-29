@@ -16,6 +16,7 @@ Product page, step "Keep up to date" (`?view=update`):
 - **Proposed updates:** per change: what changed (removed and added lines), lessons and questions it touches. Presets Shorter / Simpler words / Add a sales example / Match the website, plus a free note, start an AI rewrite of each flagged lesson. Each new text can be edited (Save changes) and left out (tick box). Approve, Reject, and Approve all.
 - **Decided:** approved and rejected changes.
 - States: loading, error, "Up to date" when nothing waits, "Writing…" while the AI works (polls every 4 s; approval is blocked meanwhile), "AI failed: edit by hand".
+- G-06, package 3A (28 Dec): each document has its own Replace button, which asks first. "Approve all" and "Approve" publish only the lesson texts with a tick; the drafts without one are rejected with the decision. While the AI still writes one of them, the change cannot be approved. "Change text yourself" starts from the text that waits, and does not overwrite a text that changed meanwhile without saying so.
 - Differences from the prototype: "Approve all" approves each change with its finished drafts, one by one; a failure is shown and the rest continue.
 
 ## 4. API
@@ -34,11 +35,12 @@ None. No Prisma change. `reviewContentUpdate` now takes a null organisation for 
 ## 6. Decisions
 - Presets are notes added to today's AI rewrite (as the backlog says): no new prompt, no new AI route.
 - Approval is all or nothing: one blocked revision (for example a discount amount) stops the whole approval, so nothing is half done.
-- The recheck runs inline after approval (about $0.001 per lesson). If it fails the approval stands and the response names the lessons (`recheckFailed`).
+- The recheck runs inline after approval (about $0.001 per lesson). If it fails the approval stands and the response names the lessons (`recheckFailed`). Since G-06 (28 Dec 2026) all lessons are checked at the same time, for at most 40 seconds, and `recheck` says how many questions passed, need a look or still wait.
 - A replaced document is proposed, not indexed: its chunks change only on approval. The `document-change` job reuses `queuePageChange`, the same path as a changed web page.
 
 ## 7. Agree with Rohit (learner side)
 - After an approval, the revised lessons' questions are "unverified" and out of the quiz pool until rechecked; the pool can be smaller for a short time. Not yet discussed with Rohit.
+- Since G-06 (28 Dec 2026): with fewer than 5 approved questions, learners read that the quiz is being updated, and the module is not complete until its quiz is passed. Before, a module without approved questions counted as finished.
 
 ## 8. Shared UI changes / heads-up
 - A replaced document keeps its `doc://` reference (it used to take the new file name). No learner screen shows it.

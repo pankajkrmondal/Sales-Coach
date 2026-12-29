@@ -14,15 +14,28 @@ export function signToken(user) {
   });
 }
 
+const bearerToken = (req) => {
+  const header = req.headers.authorization || '';
+  return header.startsWith('Bearer ') ? header.slice(7) : null;
+};
+
+/** The user id in a genuine token, or null. Only for counting requests: it does not check the account. */
+export function tokenUserId(req) {
+  try {
+    return jwt.verify(bearerToken(req), config.jwt.secret).sub || null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Requires a valid Bearer token; loads the user so status and role are always current.
- * A disabled user, or any user of a disabled company, is refused. Product managers get
+ * A sign-in from before the last password change, a disabled user, or any user of a disabled company, is refused. Product managers get
  * `productIds` (their assigned products) for the product-scope checks.
  */
 export async function authenticate(req, res, next) {
   try {
-    const header = req.headers.authorization || '';
-    const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+    const token = bearerToken(req);
     if (!token) throw new AppError('Please log in.', 401);
 
     let payload;
@@ -38,6 +51,10 @@ export async function authenticate(req, res, next) {
     });
     if (!user || user.status === USER_STATUS.DISABLED || user.organization?.status === 'disabled') {
       throw new AppError('Account not available.', 401);
+    }
+    // `iat` is in whole seconds, so the date is compared in whole seconds too
+    if (user.password_changed_at && payload.iat < Math.floor(user.password_changed_at.getTime() / 1000)) {
+      throw new AppError('Your password was changed. Please log in again.', 401);
     }
     user.role = normalizeRole(user.role);
     // An admin-created account (or a reset password) must choose its own password before anything else

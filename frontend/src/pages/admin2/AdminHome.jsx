@@ -2,17 +2,20 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../context/AuthContext.jsx';
+import { NO_PRODUCT_YET, ROLES, roleLabel } from '../../constants/roles.js';
 import api from '../../services/api.js';
 import {
   PageHead, Pill, LinkButton, Button, Band, Hl, CardHead, IconTile, ArrowLink, Bar2, TBox, Avatar, CompanySelect, Stat, StagePill,
 } from '../../tq/ui.jsx';
 import { STAGE_LABEL } from '../../tq/data.js';
-import './AdminHome.css';
+import { productLink } from './product/steps.js';
+// G-06 (29 Dec 2026): RETIRED, nothing used it. import './AdminHome.css';
 
 /**
  * Admin Home (F-23): the V2AdminHome board on real data, from GET /admin/overview.
  * A Super Admin sees every company or the one chosen, with AI cost; a Company Admin
  * sees the same page for their own company only (the backend forces it), without AI cost.
+ * A Product Manager sees it for the products assigned to them (P3).
  */
 
 function getGreeting() {
@@ -39,11 +42,18 @@ const ACTION = {
   updates: { icon: 'sync', tone: 'practise', cta: 'See updates', view: 'update' },
   go_live: { icon: 'award', tone: 'done', cta: 'Go live', view: 'golive' },
   signup: { icon: 'people', tone: 'learn', cta: 'Review' },
+  // G-06: these say themselves where they are (a.at)
+  quiz: { icon: 'checkbox', tone: 'learn', cta: 'Open quiz' },
+  lessons: { icon: 'pencil', tone: 'learn', cta: 'See drafts' },
+  new_lessons: { icon: 'pencil', tone: 'learn', cta: 'Open course' },
+  objections: { icon: 'flag', tone: 'practise', cta: 'Review objections' },
+  buyers: { icon: 'phone', tone: 'cert', cta: 'Review buyers' },
 };
 
 function actionRow(a) {
   const kind = ACTION[a.kind] || { icon: 'info', tone: 'learn', cta: 'Open' };
-  const to = a.kind === 'signup' || !a.productId ? '/admin/people' : `/admin/products/${a.productId}?view=${kind.view}`;
+  // G-06 (28 Dec 2026): only the approvals page can approve a sign-up; People cannot
+  const to = a.kind === 'signup' ? '/admin/people?status=pending' : !a.productId ? '/admin/people' : productLink(a.productId, a.at || { view: kind.view });
   return { ...kind, to };
 }
 
@@ -85,6 +95,8 @@ function CardLoading() {
 export default function AdminHome() {
   const { user } = useAuth();
   const isSuper = user?.role === 'super_admin';
+  const isManager = user?.role === ROLES.PRODUCT_MANAGER;
+  const opensProducts = isSuper || isManager;
   const [company, setCompany] = useState('all');
   const orgId = isSuper && company !== 'all' ? company : undefined;
 
@@ -123,8 +135,9 @@ export default function AdminHome() {
   // Products the chosen company owns or is given; a Company Admin sees their live courses only
   const inCompany = (p, id) => p.owner?.id === id || (p.companies || []).some((c) => c.id === id);
   const products = (productsQ.data || []).filter((p) =>
-    isSuper ? !orgId || inCompany(p, orgId) : inCompany(p, myOrg) && (p.step?.key ?? p.stepKey) === 'live',
+    isManager || (isSuper ? !orgId || inCompany(p, orgId) : inCompany(p, myOrg) && (p.step?.key ?? p.stepKey) === 'live'),
   );
+  const productsTitle = isSuper ? 'Products' : isManager ? 'Your products' : 'Your course';
 
   const actions = ov?.actions || [];
   const counts = ov?.stages?.counts || {};
@@ -141,12 +154,14 @@ export default function AdminHome() {
   return (
     <>
       <PageHead
-        kicker={`${isSuper ? 'Super Admin' : 'Company Admin'} · ${scope}`}
+        kicker={`${roleLabel(user.role)} · ${scope}`}
         title={<>{getGreeting()}, <Hl>{user.name?.split(' ')[0] || 'Admin'}</Hl></>}
         lead={
           isSuper
             ? 'What needs you, where each product stands, how learners move through the stages, and what the AI costs.'
-            : 'What needs you, where your course stands, and how your learners move through the stages.'
+            : isManager
+              ? 'What needs you, where your products stand, and how their learners move through the stages.'
+              : 'What needs you, where your course stands, and how your learners move through the stages.'
         }
         extra={
           isSuper && (
@@ -211,14 +226,14 @@ export default function AdminHome() {
             ) : (
               <>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--tq-t-text)' }}>
                     <span>Today</span>
                     <span><strong>{money(day.totalUsd)}</strong> <span className="tq-muted">of {money(dailyCap)} daily cap</span></span>
                   </div>
                   <Bar2 percent={dailyCap ? (day.totalUsd / dailyCap) * 100 : 0} label={`Today: ${money(day.totalUsd)} of ${money(dailyCap)}`} />
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--tq-t-text)' }}>
                     <span>This month</span>
                     <span><strong>{money(month.totalUsd)}</strong> <span className="tq-muted">of {money(monthCap)} budget</span></span>
                   </div>
@@ -228,16 +243,16 @@ export default function AdminHome() {
               </>
             )}
             <div
-              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', fontSize: 14, paddingTop: 14, borderTop: '1px solid #ECE8FA' }}
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', fontSize: 'var(--tq-t-text)', paddingTop: 14, borderTop: '1px solid var(--tq-track)' }}
               data-testid="ai-per-learner"
             >
               <span>Per active learner this month{orgId ? ` · ${scope}` : ''}</span>
-              <strong className="tq-title-font" style={{ fontSize: 20, fontWeight: 600 }}>
+              <strong className="tq-title-font" style={{ fontSize: 'var(--tq-t-card)', fontWeight: 600 }}>
                 {ov?.ai?.perActiveLearnerUsd === null || ov?.ai?.perActiveLearnerUsd === undefined ? '–' : money(ov.ai.perActiveLearnerUsd)}
               </strong>
             </div>
             <div style={{ marginTop: 'auto' }}>
-              <ArrowLink to="/admin/classic/ai-cost">See AI usage</ArrowLink>
+              <ArrowLink to="/admin/ai-cost">See AI cost</ArrowLink>
             </div>
           </section>
         )}
@@ -249,7 +264,7 @@ export default function AdminHome() {
           title="Learners by stage"
           id="stage-h"
           sub={ov ? `${scope} · ${plural(learners, 'learner')}` : undefined}
-          extra={<ArrowLink to="/admin/people">All learners</ArrowLink>}
+          extra={isManager ? <ArrowLink to="/manager">Team readiness</ArrowLink> : <ArrowLink to="/admin/people">All learners</ArrowLink>}
         />
         {overviewQ.isError ? (
           <CardError query={overviewQ} what="the learners" />
@@ -271,7 +286,7 @@ export default function AdminHome() {
                 </div>
               ))}
             </div>
-            <div className="tq-stats" style={{ paddingTop: 6, borderTop: '1px solid #ECE8FA' }}>
+            <div className="tq-stats" style={{ paddingTop: 6, borderTop: '1px solid var(--tq-track)' }}>
               <Stat kicker="Active this week" value={`${week.active ?? 0} of ${week.invited ?? 0}`} note="learners signed in" />
               <Stat kicker="Lessons finished" value={week.lessons ?? 0} note="this week" />
               <Stat
@@ -307,14 +322,16 @@ export default function AdminHome() {
                     <Avatar name={h.name} />
                     <span style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: 14, fontWeight: 600 }}>{h.name}</span>
+                        <span style={{ fontSize: 'var(--tq-t-text)', fontWeight: 600 }}>{h.name}</span>
                         <StagePill stage={PILL[h.stage] || 'learning'} />
-                        {isSuper && !orgId && h.company && <span className="tq-muted" style={{ fontSize: 13 }}>{h.company}</span>}
+                        {isSuper && !orgId && h.company && <span className="tq-muted" style={{ fontSize: 'var(--tq-t-help)' }}>{h.company}</span>}
                       </span>
-                      <span style={{ fontSize: 13 }} className="tq-warn-text">{h.reason}</span>
+                      <span style={{ fontSize: 'var(--tq-t-help)' }} className="tq-warn-text">{h.reason}</span>
                     </span>
                   </span>
-                  <LinkButton to={`/admin/people?q=${encodeURIComponent(h.name)}`} size="sm" w6>View progress</LinkButton>
+                  {/* G-06 (28 Dec 2026): RETIRED, People shows no progress. to={`/admin/people?q=${encodeURIComponent(h.name)}`}
+                      Team readiness shows only your own company's learners, on a course */}
+                  {h.sameCompany && h.programId && <LinkButton to={`/manager?program=${h.programId}&learner=${h.id}`} size="sm" w6>View progress</LinkButton>}
                 </li>
               ))}
             </ul>
@@ -324,25 +341,25 @@ export default function AdminHome() {
         <section className="tq-card" aria-labelledby="prod-h" style={{ flex: '1 1 420px' }}>
           <CardHead
             icon="products"
-            title={isSuper ? 'Products' : 'Your course'}
+            title={productsTitle}
             id="prod-h"
-            extra={isSuper ? <ArrowLink to="/admin/products">All products</ArrowLink> : <ArrowLink to="/learn">Course preview</ArrowLink>}
+            extra={opensProducts ? <ArrowLink to="/admin/products">All products</ArrowLink> : <ArrowLink to="/learn">Course preview</ArrowLink>}
           />
           {productsQ.isError ? (
             <CardError query={productsQ} what="the products" />
           ) : !productsQ.data ? (
             <CardLoading />
           ) : products.length === 0 ? (
-            <p className="tq-small">{isSuper ? 'No products for this company yet.' : 'No live course for your company yet.'}</p>
+            <p className="tq-small">{isSuper ? 'No products for this company yet.' : isManager ? NO_PRODUCT_YET : 'No live course for your company yet.'}</p>
           ) : (
             <TBox
-              label={isSuper ? 'Products' : 'Your course'}
+              label={productsTitle}
               cols={[{ label: 'Product', width: '34%' }, { label: 'Step', width: '44%' }, { label: 'Learners', width: '22%', num: true }]}
             >
               {products.map((p) => (
                 <tr key={p.id}>
                   <th scope="row">
-                    {isSuper ? <Link to={`/admin/products/${p.id}`} style={{ color: '#120E35', textDecoration: 'none' }}>{p.name}</Link> : p.name}
+                    {opensProducts ? <Link to={`/admin/products/${p.id}`} style={{ color: 'var(--tq-plum)', textDecoration: 'none' }}>{p.name}</Link> : p.name}
                   </th>
                   <td>
                     <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -360,7 +377,9 @@ export default function AdminHome() {
 
       {!isSuper && (
         <p className="tq-small">
-          You see your company only. Products, AI cost and the Activity log are looked after by the Super Admin.
+          {isManager
+            ? 'You see the products assigned to you. Your Company Admin looks after people, and a Super Admin takes a course live.'
+            : 'You see your company only. Products, AI cost and the Activity log are looked after by the Super Admin.'}
         </p>
       )}
     </>

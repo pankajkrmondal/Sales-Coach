@@ -1,0 +1,10 @@
+/* Only what the samples need around the real parts (package 5A) */
+.tq .smp-user { display: flex; flex-direction: column; min-width: 0; }
+.tq .smp-foot { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
+.tq .smp-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.tq .smp-stack { display: flex; flex-direction: column; gap: 16px; }
+.tq .smp-fold { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.tq .smp-fold-text { flex: 1 1 200px; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.tq .smp-fold-text h2 { margin: 0; }
+.tq .tq-card.smp-line { padding: 14px 20px; }
+.tq .smp-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 24px; }

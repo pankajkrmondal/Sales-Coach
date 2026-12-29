@@ -13,11 +13,12 @@ function headers() {
 }
 
 async function request(path, init = {}) {
+  const auth = headers(); // no key: fails here at once, not as a network error that is tried again
   let res;
   try {
     res = await fetch(`${baseUrl}${path}`, {
       ...init,
-      headers: { ...headers(), ...(init.headers || {}) },
+      headers: { ...auth, ...(init.headers || {}) },
       signal: init.signal || AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
@@ -101,11 +102,12 @@ export async function chatCompletionStream({ model, system, messages, maxTokens,
   };
   // Reasoning arrives as delta.reasoning and is never passed to onDelta
   if (reasoningEffort) body.reasoning = { effort: reasoningEffort };
+  const auth = headers();
   let res;
   try {
     res = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
-      headers: headers(),
+      headers: auth,
       body: JSON.stringify(body),
       signal: signal || AbortSignal.timeout(timeoutMs),
     });

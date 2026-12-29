@@ -9,22 +9,22 @@
  *  - editRevision / rejectRevision
  *  - approveRevision: the revision becomes the live lesson; the old text is kept in
  *    the revision; the lesson's live and checked questions go back to "unverified"
- *    (out of the quiz pool) until they are re-checked and approved again
- *  - recheckLessonQuestions: Tier 1 check of those questions against the new text
+ *    (out of the quiz pool) until they are re-checked and approved again. Its callers
+ *    start that check at once (recheckAfterChange in questionPool.service.js)
+ *  - recheckLessonQuestions: the same check, started by an admin
  */
 import prisma from '../../config/database.js';
 import AppError from '../../utils/AppError.js';
 import { sha256 } from '../../utils/hash.js';
 import { mentionsDiscount, mentionsDiscountAmount } from '../../utils/contentGuards.js';
 import { composeLesson, loadLessonForWriting } from './lesson.service.js';
-import { verifyLessonQuestions } from '../quiz/questionPool.service.js';
+import { RECHECK_FROM, sendQuestionsBack, verifyLessonQuestions } from '../quiz/questionPool.service.js';
+
+export { RECHECK_FROM };
 
 /** A rewrite that has not finished in this time is treated as lost (worker restart). */
 export const STALE_AI_MS = 15 * 60_000;
 const MIN_WORDS = 250;
-
-/** Statuses of questions that go back for a re-check when their lesson changes. */
-export const RECHECK_FROM = Object.freeze(['verified', 'checked']);
 
 /** Problems a reviewer must see before approving a revision. */
 export function revisionWarnings(contentMd, keyPoints = []) {
@@ -173,7 +173,8 @@ export async function approveRevision({ revisionId, userId }) {
   if (blocker) throw new AppError(blocker, 409);
 
   const now = new Date();
-  const note = `The lesson was revised on ${now.toISOString().slice(0, 10)}. Re-check this question against the new text.`;
+  // Without an approved quiz at this moment, learners do not wait for one later (progress.service.js)
+  const hadQuiz = (await prisma.questions.count({ where: { module_id: lesson.module_id, status: 'verified' } })) > 0;
   const [, , requeued] = await prisma.$transaction([
     prisma.lesson_revisions.update({
       where: { id: revision.id },
@@ -190,6 +191,7 @@ export async function approveRevision({ revisionId, userId }) {
           model: lesson.model,
           approved_by: lesson.approved_by,
           approved_at: lesson.approved_at,
+          had_quiz: hadQuiz,
         },
       },
     }),
@@ -206,19 +208,17 @@ export async function approveRevision({ revisionId, userId }) {
         approved_at: now,
       },
     }),
-    prisma.questions.updateMany({
-      where: { lesson_id: lesson.id, status: { in: RECHECK_FROM } },
-      data: { status: 'unverified', check_notes: note, approved_by: null, approved_at: null },
-    }),
+    sendQuestionsBack(lesson.id, now),
   ]);
   const pool = await prisma.questions.count({ where: { module_id: lesson.module_id, status: 'verified' } });
   return { questionsToRecheck: requeued.count, moduleQuestionsLive: pool };
 }
 
-/** Tier 1 re-check of the lesson's unverified questions against its live text. */
+/**
+ * Tier 1 re-check of the lesson's unverified questions against its text, started by an admin. Before go live
+ * it needs only a written lesson (new flow), otherwise an approved one: verifyLessonQuestions decides.
+ */
 export async function recheckLessonQuestions({ lessonId, userId = null }) {
-  const lesson = await prisma.lessons.findUniqueOrThrow({ where: { id: lessonId }, include: { module: true } });
-  if (lesson.module.status !== 'published' || lesson.status !== 'approved') throw new AppError('Only questions of a published, approved lesson are re-checked.', 409);
   const waiting = await prisma.questions.count({ where: { lesson_id: lessonId, status: 'unverified' } });
   if (!waiting) throw new AppError('This lesson has no questions waiting for a check.', 409);
   return verifyLessonQuestions({ lessonId, userId });

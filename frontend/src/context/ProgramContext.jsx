@@ -12,7 +12,7 @@ import api from '../services/api.js';
  */
 const STORAGE_KEY = 'sc.currentProgram';
 
-const ProgramContext = createContext({ programs: [], programId: null, loading: false, remember: () => {} });
+const ProgramContext = createContext({ programs: [], programId: null, loading: false, error: null, retry: () => {}, retrying: false, remember: () => {} });
 
 export function ProgramProvider({ children }) {
   const { user } = useAuth();
@@ -20,7 +20,7 @@ export function ProgramProvider({ children }) {
   const [remembered, setRemembered] = useState(() => localStorage.getItem(STORAGE_KEY));
 
   // Same query key and request as the dashboard, so they share one cached answer
-  const { data: programs = [], isLoading } = useQuery({
+  const { data: programs = [], isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['learn-programs'],
     queryFn: () => api.get('/learn/programs').then((r) => r.data.programs),
     enabled: Boolean(user) && user.status !== 'pending',
@@ -40,8 +40,8 @@ export function ProgramProvider({ children }) {
 
   const value = useMemo(() => {
     const programId = programs.find((p) => p.id === remembered)?.id ?? programs[0]?.id ?? null;
-    return { programs, programId, loading: isLoading, remember };
-  }, [programs, remembered, isLoading, remember]);
+    return { programs, programId, loading: isLoading, error: programs.length ? null : error, retry: refetch, retrying: isFetching, remember };
+  }, [programs, remembered, isLoading, error, refetch, isFetching, remember]);
 
   return <ProgramContext.Provider value={value}>{children}</ProgramContext.Provider>;
 }

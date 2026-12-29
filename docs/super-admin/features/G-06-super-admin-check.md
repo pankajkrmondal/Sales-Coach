@@ -1,6 +1,8 @@
 # G-06 · Super Admin check fixes (handover)
 
-**Status:** Open, handed over 21 Dec 2026 (Harish). Estimate: about **2 working days** for one developer. The **P0** part, which must be in for the 23 Dec production deploy, is about **half a day**.
+**Status on 28 Dec 2026:** in progress, as part of the closing plan that Harish approved that day. Its step 1 repairs more urgent problems first (see [WORK_LOG](../../WORK_LOG.md)). The tasks T0 to T18 below are its steps 2 and 3, and are not started. Its test project `g06-stubbed` exists.
+
+**Status on 21 Dec 2026:** Open, handed over (Harish). Estimate: about **2 working days** for one developer. The **P0** part, which must be in for the 23 Dec production deploy, is about **half a day**.
 
 **Where this comes from:** a check of every Super Admin screen on 21 Dec, done by reading the code (no app run). Line numbers are as of commit `9d4c675` ("All Super-admin features"): check them before editing. Paths are from the repo root (`Sales-Coach/`).
 

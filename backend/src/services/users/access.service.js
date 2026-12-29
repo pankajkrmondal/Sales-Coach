@@ -74,9 +74,12 @@ export async function managedUserIds(user) {
   return teamMemberIds(teams.map((t) => t.id));
 }
 
-/** Throws 404 unless the reviewer may read this learner's work on this product (see policy.canReviewLearner). */
+/**
+ * Throws 404 unless the reviewer may read this learner's work on this product (see policy.canReviewLearner).
+ * Super Admins look after every company, as Team readiness lists them all; everyone else stays in their own.
+ */
 export async function assertCanReviewLearner(user, { learnerId, learnerOrgId, productId }) {
-  if (learnerOrgId !== user.organization_id) throw new AppError('Not found.', 404);
+  if (user.role !== ROLES.SUPER_ADMIN && learnerOrgId !== user.organization_id) throw new AppError('Not found.', 404);
   const managed = user.role === ROLES.SALES_MANAGER && learnerId !== user.id ? await managedUserIds(user) : [];
   if (!canReviewLearner(user, { learnerId, productId, managedUserIds: managed })) throw new AppError('Not found.', 404);
 }

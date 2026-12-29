@@ -58,10 +58,10 @@ try {
       errorsInARow = 0;
       process.stdout.write(`\rIndexed ${i + 1}/${sources.length}`);
     } catch (err) {
-      failed.push({ url: s.url, error: err.message });
+      failed.push({ url: s.url, error: err.detail || err.message });
       errorsInARow += 1;
       if (errorsInARow >= MAX_ERRORS_IN_A_ROW) {
-        throw new Error(`Stopped after ${MAX_ERRORS_IN_A_ROW} errors in a row. Last: ${err.message}`);
+        throw new Error(`Stopped after ${MAX_ERRORS_IN_A_ROW} errors in a row. Last: ${err.detail || err.message}`);
       }
     }
   }

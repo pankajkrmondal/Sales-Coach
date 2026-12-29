@@ -43,7 +43,7 @@ try {
     {
       concurrency: 3,
       onDone: ({ item, value, error }) => {
-        if (error) return console.log(`❌ ${item.dimension}/${item.name}: ${error.message}`);
+        if (error) return console.log(`❌ ${item.dimension}/${item.name}: ${error.detail || error.message}`);
         total += value.costUsd;
         const p = value.segment.profile;
         const note = value.skipped ? 'approved, unchanged: skipped' : value.cached ? 'from cache' : `$${value.costUsd.toFixed(4)}`;

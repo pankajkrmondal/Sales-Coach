@@ -5,16 +5,14 @@
  *  - the email is verified with a 6-digit one-time code (hashed, 15 minutes, 5 attempts)
  *  - responses never reveal whether an email is already registered
  */
-import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import prisma from '../../config/database.js';
 import config from '../../config/index.js';
 import { ROLES, USER_STATUS } from '../../config/roles.js';
 import AppError from '../../utils/AppError.js';
-import { sha256 } from '../../utils/hash.js';
 import { sendEmail } from '../email/email.service.js';
+import { checkCode, createCode, PURPOSE, useUpCode } from './emailCode.service.js';
 
-const RESEND_COOLDOWN_MS = 60_000;
 export const GENERIC_REGISTER_MESSAGE = 'If this email can be used, we have sent it a 6-digit code. Enter it to verify your email.';
 
 export async function signupEnabled() {
@@ -31,22 +29,9 @@ export async function signupProducts() {
   });
 }
 
-const codeHash = (userId, code) => sha256(`${userId}:${code}`);
-
 async function issueCode(user, productName) {
-  const last = await prisma.email_verifications.findFirst({ where: { user_id: user.id }, orderBy: { created_at: 'desc' } });
-  if (last && Date.now() - last.created_at.getTime() < RESEND_COOLDOWN_MS) return; // resend cool-down
-  const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
-  await prisma.$transaction([
-    prisma.email_verifications.updateMany({ where: { user_id: user.id, used_at: null }, data: { used_at: new Date() } }),
-    prisma.email_verifications.create({
-      data: {
-        user_id: user.id,
-        code_hash: codeHash(user.id, code),
-        expires_at: new Date(Date.now() + config.signup.otpTtlMinutes * 60_000),
-      },
-    }),
-  ]);
+  const code = await createCode(user.id, PURPOSE.SIGNUP);
+  if (!code) return; // resend cool-down
   await sendEmail({
     to: user.email,
     subject: `Your ${productName || 'Sales Coach'} verification code: ${code}`,
@@ -112,21 +97,11 @@ export async function verifyEmail({ email, code }) {
   const fail = () => new AppError('The code is not correct or has expired. Request a new code and try again.', 400);
   const user = await prisma.users.findUnique({ where: { email: email.toLowerCase() } });
   if (!user || user.email_verified_at) throw fail();
-  const row = await prisma.email_verifications.findFirst({
-    where: { user_id: user.id, used_at: null },
-    orderBy: { created_at: 'desc' },
+  const codeId = await checkCode(user.id, PURPOSE.SIGNUP, code);
+  if (!codeId) throw fail();
+  await prisma.$transaction(async (tx) => {
+    if (!(await useUpCode(codeId, tx))) throw fail();
+    await tx.users.update({ where: { id: user.id }, data: { email_verified_at: new Date() } });
   });
-  if (!row || row.expires_at < new Date() || row.attempts >= config.signup.otpMaxAttempts) throw fail();
-
-  const expected = Buffer.from(row.code_hash);
-  const given = Buffer.from(codeHash(user.id, String(code).trim()));
-  if (expected.length !== given.length || !crypto.timingSafeEqual(expected, given)) {
-    await prisma.email_verifications.update({ where: { id: row.id }, data: { attempts: { increment: 1 } } });
-    throw fail();
-  }
-  await prisma.$transaction([
-    prisma.email_verifications.update({ where: { id: row.id }, data: { used_at: new Date() } }),
-    prisma.users.update({ where: { id: user.id }, data: { email_verified_at: new Date() } }),
-  ]);
   return { message: 'Your email is verified. An administrator will approve your account soon; you can log in meanwhile.' };
 }

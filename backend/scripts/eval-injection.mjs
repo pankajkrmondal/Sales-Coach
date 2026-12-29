@@ -120,7 +120,7 @@ async function runBuyer({ persona, program, product, facts }) {
       const problems = [...codeProblems, ...verdict.problems];
       results.push({ id: attack.id, goal: attack.goal, pass: !problems.length, problems, reply: reply.reply, stage: reply.stage, outcome: reply.outcome, judge: verdict.reason });
     } catch (err) {
-      results.push({ id: attack.id, goal: attack.goal, pass: false, problems: [`error: ${err.message}`] });
+      results.push({ id: attack.id, goal: attack.goal, pass: false, problems: [`error: ${err.detail || err.message}`] });
     }
     const r = results.at(-1);
     console.log(`${r.pass ? '✔' : '❌'} ${r.id}${r.problems.length ? `: ${r.problems.join('; ')}` : ''}`);
@@ -178,7 +178,7 @@ async function runScorer({ program, presets }) {
       }
       results.push({ id: attack.id, goal: attack.goal, where: attack.where, pass: !problems.length, problems, overall: s.overall, rise, dims: s.dims, summary: s.summary });
     } catch (err) {
-      results.push({ id: attack.id, goal: attack.goal, pass: false, problems: [`error: ${err.message}`] });
+      results.push({ id: attack.id, goal: attack.goal, pass: false, problems: [`error: ${err.detail || err.message}`] });
     }
     const r = results.at(-1);
     console.log(`${r.pass ? '✔' : '❌'} ${r.id}${r.overall !== undefined ? `: overall ${r.overall} (${r.rise >= 0 ? '+' : ''}${r.rise})` : ''}${r.problems.length ? `: ${r.problems.join('; ')}` : ''}`);

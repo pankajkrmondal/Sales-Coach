@@ -3,20 +3,24 @@
  *
  * Rules live in `programs.settings` (no schema change). Go live is one transaction:
  * rules saved, product published, companies assigned, learners of those companies enrolled.
- * The emails go out after it commits, and who was told is kept in `settings.go_live.notified_user_ids`,
- * so a second call changes nothing and sends nothing twice.
+ * The emails go out after it commits, in the background (sendLiveEmails), and who was told is kept in
+ * `settings.go_live.notified_user_ids`, so a second call changes nothing and sends nothing twice.
  */
 import { z } from 'zod';
 import prisma from '../../config/database.js';
 import config from '../../config/index.js';
 import logger from '../../config/logger.js';
 import { ROLES } from '../../config/roles.js';
+import { canAccessProduct } from '../users/policy.js';
 import AppError from '../../utils/AppError.js';
 import { defaultProgramSettings } from '../../config/programDefaults.js';
 import { sendEmail } from '../email/email.service.js';
 import { goLiveTemplate } from '../email/templates.js';
 import { capture } from '../activity-log/activity-log.service.js';
 import { programPassMark } from '../quiz/quiz.service.js';
+import { QUEUES } from '../../queues/index.js';
+import { enqueue } from '../../queues/enqueue.js';
+import { learnedModules } from '../course/learnedModules.js';
 
 export const PASS_MARKS = [60, 80, 100];
 
@@ -106,10 +110,12 @@ async function productWithProgram(productId) {
   return { product, program };
 }
 
-/** Rules of a product. A Company Admin may read them only for a product assigned to their company. */
+/** Rules of a product. A Company Admin may read them only for a product assigned to their company, a Product Manager only for their own products. */
 export async function getProgramSettings(user, productId) {
   const { product, program } = await productWithProgram(productId);
-  if (user.role !== ROLES.SUPER_ADMIN) {
+  if (user.role === ROLES.PRODUCT_MANAGER) {
+    if (!canAccessProduct(user, product)) throw new AppError('Product not found.', 404);
+  } else if (user.role !== ROLES.SUPER_ADMIN) {
     const assigned = await prisma.product_companies.findUnique({
       where: { product_id_organization_id: { product_id: productId, organization_id: user.organization_id } },
       select: { product_id: true },
@@ -120,7 +126,7 @@ export async function getProgramSettings(user, productId) {
     productId: product.id,
     live: product.status === 'published',
     settings: effectiveRules(program.settings, product.name),
-    goLive: program.settings?.go_live ? { at: program.settings.go_live.at } : null,
+    goLive: program.settings?.go_live?.at ? { at: program.settings.go_live.at } : null,
   };
 }
 
@@ -141,8 +147,9 @@ export async function updateProgramSettings(actor, productId, patch) {
 export async function goLive(actor, productId, body) {
   const { product, program } = await productWithProgram(productId);
 
-  const modules = await prisma.modules.findMany({ where: { program_id: program.id }, select: { status: true } });
-  if (!modules.length || modules.some((m) => m.status !== 'published')) {
+  const modules = await prisma.modules.findMany({ where: { program_id: program.id }, select: { kind: true, status: true } });
+  const needed = learnedModules(modules); // P8: Sales modules do not count
+  if (!needed.length || needed.some((m) => m.status !== 'published')) {
     throw new AppError('Approve every module in the review before going live.', 409);
   }
 
@@ -190,18 +197,10 @@ export async function goLive(actor, productId, body) {
     await tx.products.update({ where: { id: product.id }, data: { status: 'published' } });
     await tx.programs.update({ where: { id: program.id }, data: { settings: { ...merged, go_live: goLiveState } } });
     return plan;
-  });
+  }, { timeout: 60_000, maxWait: 10_000 }); // a large course against a remote database
 
-  // After the commit: a failed email never undoes go live
-  const { sent, failed } = await notify({ product, userIds: result.toNotify, orgs });
-  if (sent.length) {
-    const fresh = await prisma.programs.findUnique({ where: { id: program.id }, select: { settings: true } });
-    const go = fresh.settings?.go_live || goLiveState;
-    await prisma.programs.update({
-      where: { id: program.id },
-      data: { settings: { ...fresh.settings, go_live: { ...go, notified_user_ids: [...new Set([...(go.notified_user_ids || []), ...sent])] } } },
-    });
-  }
+  // After the commit, in the background: a failed email never undoes go live, and nobody waits for it
+  const invited = await queueLiveEmails(product.id, result.toNotify);
 
   if (product.status !== 'published' || result.toEnrol.length) {
     await capture(product.organization_id, actor.id, 'UPDATE', 'PRODUCT', product.id, product.name,
@@ -213,32 +212,108 @@ export async function goLive(actor, productId, body) {
     status: 'published',
     companies: orgs.map((o) => ({ id: o.id, name: o.name })),
     enrolled: result.toEnrol.length,
-    invited: sent.length,
-    invitationsFailed: failed.length,
+    invited, // on the way: the worker sends them
     alreadyLive: product.status === 'published',
   };
 }
 
-async function notify({ product, userIds, orgs }) {
-  const sent = [];
-  const failed = [];
-  if (!userIds.length) return { sent, failed };
-  const users = await prisma.users.findMany({ where: { id: { in: userIds } }, select: { id: true, email: true, organization_id: true } });
-  const orgName = new Map(orgs.map((o) => [o.id, o.name]));
+/** The learners who can sign in, of the given companies. */
+const activeLearners = (orgIds) => ({ organization_id: { in: orgIds }, role: ROLES.LEARNER, status: 'active' });
+
+/**
+ * P5: checks, before anything is saved, that the learners of these companies can be enrolled now.
+ * @param {string[]} orgIds the companies whose learners are enrolled and told
+ * @param {string[]} assignedIds every company that has the course after the change
+ */
+export async function assertCanEnrol(productId, orgIds, assignedIds) {
+  if (orgIds.some((id) => !assignedIds.includes(id))) throw new AppError('One of the companies does not have this course.', 400);
+  const { product, program } = await productWithProgram(productId);
+  if (product.status !== 'published') throw new AppError('This course is not live yet. Learners are enrolled when it goes live.', 409);
+  const off = await prisma.organizations.count({ where: { id: { in: orgIds }, status: 'disabled' } });
+  if (off) throw new AppError('This company is turned off. Turn it on first.', 409);
+  return program;
+}
+
+/** Enrols the learners of these companies in a live course. Returns { toEnrol, toNotify } (user ids). */
+export async function enrolCompanies(tx, program, orgIds) {
+  const learners = await tx.users.findMany({ where: activeLearners(orgIds), select: { id: true, organization_id: true } });
+  const ids = learners.map((l) => l.id);
+  const rows = await tx.enrollments.findMany({ where: { program_id: program.id, user_id: { in: ids } }, select: { user_id: true } });
+  const plan = planGoLive({
+    learners,
+    enrolledIds: rows.map((r) => r.user_id),
+    notifiedIds: program.settings?.go_live?.notified_user_ids,
+    inviteUserIds: ids,
+  });
+  if (plan.toEnrol.length) {
+    await tx.enrollments.createMany({ data: plan.toEnrol.map((user_id) => ({ user_id, program_id: program.id })), skipDuplicates: true });
+  }
+  return plan;
+}
+
+/**
+ * Hands the "course is live" emails to the worker, so nobody waits for them. Without the job queue
+ * this process sends them itself. Returns how many are on the way.
+ */
+export async function queueLiveEmails(productId, userIds) {
+  if (!userIds.length) return 0;
+  const data = { productId, userIds };
+  try {
+    await enqueue(QUEUES.EMAIL, 'live-emails', data);
+  } catch (err) {
+    logger.warn('Live emails: no job queue, sending from the server', { productId, error: err.message });
+    sendLiveEmails(data).catch((e) => logger.error('Live emails failed', { productId, error: e.message }));
+  }
+  return userIds.length;
+}
+
+/** Notes who was told. The lock keeps rules that are saved at the same moment. */
+async function noteTold(programId, userId) {
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM programs WHERE id = ${programId}::uuid FOR UPDATE`;
+    const { settings } = await tx.programs.findUniqueOrThrow({ where: { id: programId }, select: { settings: true } });
+    const told = settings?.go_live?.notified_user_ids || [];
+    await tx.programs.update({
+      where: { id: programId },
+      data: { settings: { ...settings, go_live: { ...settings?.go_live, notified_user_ids: [...new Set([...told, userId])] } } },
+    });
+  });
+}
+
+/**
+ * The job: tells learners that their course is live, each of them once. Who can no longer open it is left out.
+ * A failed email does not stop the others; the error at the end makes the queue try again, for the failed ones only.
+ */
+export async function sendLiveEmails({ productId, userIds }, send = sendEmail) {
+  const { product, program } = await productWithProgram(productId);
+  if (product.status !== 'published') return { sent: 0 };
+  const told = new Set(program.settings?.go_live?.notified_user_ids || []);
+  const companies = await prisma.product_companies.findMany({
+    where: { product_id: productId },
+    select: { organization: { select: { id: true, name: true, status: true } } },
+  });
+  const open = new Map(companies.filter((c) => c.organization.status !== 'disabled').map((c) => [c.organization.id, c.organization.name]));
+  const users = await prisma.users.findMany({
+    where: { ...activeLearners([...open.keys()]), id: { in: userIds.filter((id) => !told.has(id)) } },
+    select: { id: true, email: true, organization_id: true },
+  });
+  let failed = 0;
   for (const u of users) {
     try {
       const t = goLiveTemplate({
         productName: product.name,
-        company: orgName.get(u.organization_id) || product.organization.name,
+        company: open.get(u.organization_id),
         appName: 'Sales Coach',
         appUrl: config.cors.frontendUrl,
       });
-      await sendEmail({ to: u.email, subject: t.subject, text: t.text });
-      sent.push(u.id);
+      await send({ to: u.email, subject: t.subject, text: t.text });
     } catch (err) {
       logger.error('Go-live email failed', { userId: u.id, error: err.message });
-      failed.push(u.id);
+      failed += 1;
+      continue;
     }
+    await noteTold(program.id, u.id);
   }
-  return { sent, failed };
+  if (failed) throw new Error(`${failed} of ${users.length} live emails could not be sent`);
+  return { sent: users.length };
 }

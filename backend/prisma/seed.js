@@ -96,6 +96,7 @@ async function main() {
         status: USER_STATUS.ACTIVE,
         source: 'admin',
         email_verified_at: new Date(),
+        must_change_password: true, // the accounts share one first password
       },
       update: {},
     });

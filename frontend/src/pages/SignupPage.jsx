@@ -1,14 +1,17 @@
 import { useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { Alert, Button, Form, Input, Result, Select, Spin, Steps, Typography } from 'antd';
+import { Link, Navigate } from 'react-router-dom';
 import { AuthShell } from '../components/ui.jsx';
 import { AUTH_FEATURES } from './LoginPage.jsx';
 import { useQuery } from '@tanstack/react-query';
 import api, { errorMessage } from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { homePathFor } from '../constants/roles.js';
+import { Band, Button, Empty, Failed, Field, LinkButton, Loading, PasswordInput, TextLink } from '../tq/ui.jsx';
+import useFields, { isEmail } from '../tq/useFields.js';
 
 const APP_NAME = 'AAPNA AI TrainIQ';
+
+const STEPS = ['Your details', 'Verify your email', 'Wait for approval'];
 
 /**
  * Public sign-up ("Register & Select Product", doc 09 step 3.3): details →
@@ -16,13 +19,22 @@ const APP_NAME = 'AAPNA AI TrainIQ';
  */
 export default function SignupPage() {
   const { user } = useAuth();
-  const navigate = useNavigate();
+  const details = useFields(
+    { productId: '', name: '', email: '', password: '' },
+    {
+      name: (v) => v.trim().length < 2 && 'Enter your name',
+      email: (v) => !isEmail(v) && 'Enter your email',
+      password: (v) => v.length < 8 && 'Use at least 8 characters',
+    },
+    'signup',
+  );
+  const codeForm = useFields({ code: '' }, { code: (v) => !/^\d{6}$/.test(v) && 'Enter the 6-digit code' }, 'verify');
   const [step, setStep] = useState(0);
   const [email, setEmail] = useState('');
   const [notice, setNotice] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
-  const { data: status, isLoading } = useQuery({
+  const { data: status, isLoading, error: statusError, refetch, isFetching } = useQuery({
     queryKey: ['signup-status'],
     queryFn: () => api.get('/auth/signup-status').then((r) => r.data),
   });
@@ -41,67 +53,69 @@ export default function SignupPage() {
     }
   }
 
-  const register = (values) =>
-    run(async () => {
-      const r = await api.post('/auth/register', values);
-      setEmail(values.email);
-      setNotice(r.data.message);
-      setStep(1);
-    });
-  const verify = ({ code }) =>
-    run(async () => {
-      const r = await api.post('/auth/verify-email', { email, code });
-      setNotice(r.data.message);
-      setStep(2);
-    });
+  const send = (form, fn) => (e) => {
+    e.preventDefault();
+    if (!busy && form.check()) run(fn);
+  };
+  const register = send(details, async () => {
+    const { productId, name, email: typed, password } = details.values;
+    const address = typed.trim();
+    const r = await api.post('/auth/register', { productId: productId || status.products[0].id, name: name.trim(), email: address, password });
+    setEmail(address);
+    setNotice(r.data.message);
+    setStep(1);
+  });
+  const verify = send(codeForm, async () => {
+    const r = await api.post('/auth/verify-email', { email, code: codeForm.values.code });
+    setNotice(r.data.message);
+    setStep(2);
+  });
   const resend = () =>
     run(async () => {
       const r = await api.post('/auth/resend-code', { email });
       setNotice(r.data.message);
     });
 
+  const open = !!status?.enabled && status.products.length > 0;
   let body;
-  if (isLoading) body = <Spin />;
-  else if (!status?.enabled || !status.products.length) {
-    body = <Result status="info" title="Sign-up is closed at the moment" subTitle="Ask your administrator for an account." />;
+  if (isLoading) body = <Loading />;
+  else if (statusError) {
+    body = <Failed onRetry={refetch} retrying={isFetching}>{errorMessage(statusError)}</Failed>;
+  } else if (!open) {
+    body = <Empty title="Sign-up is closed at the moment">Ask your administrator for an account.</Empty>;
   } else if (step === 0) {
     body = (
-      <Form layout="vertical" onFinish={register} requiredMark={false} initialValues={{ productId: status.products[0].id }}>
-        <Form.Item name="productId" label="Product you sell" rules={[{ required: true }]}>
-          <Select options={status.products.map((p) => ({ value: p.id, label: p.name }))} />
-        </Form.Item>
-        <Form.Item name="name" label="Full name" rules={[{ required: true, min: 2, message: 'Enter your name' }]}>
-          <Input autoComplete="name" />
-        </Form.Item>
-        <Form.Item name="email" label="Work email" rules={[{ required: true, type: 'email', message: 'Enter your email' }]}>
-          <Input autoComplete="email" />
-        </Form.Item>
-        <Form.Item name="password" label="Password" rules={[{ required: true, min: 8, message: 'Use at least 8 characters' }]}>
-          <Input.Password autoComplete="new-password" />
-        </Form.Item>
-        <Button type="primary" htmlType="submit" block loading={busy}>Create account</Button>
-      </Form>
+      <form className="tq-form" onSubmit={register} noValidate>
+        <Field label="Product you sell" {...details.field('productId')}>
+          <select className="tq-select" {...details.input('productId')} value={details.values.productId || status.products[0].id}>
+            {status.products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </Field>
+        <Field label="Full name" {...details.field('name')}>
+          <input className="tq-input" {...details.input('name')} autoComplete="name" />
+        </Field>
+        <Field label="Work email" {...details.field('email')}>
+          <input className="tq-input" type="email" {...details.input('email')} autoComplete="email" />
+        </Field>
+        <Field label="Password" help="At least 8 characters." {...details.field('password')}>
+          <PasswordInput {...details.input('password')} autoComplete="new-password" />
+        </Field>
+        <Button type="submit" kind="primary" size="lg" block loading={busy}>Create account</Button>
+      </form>
     );
   } else if (step === 1) {
     body = (
-      <Form layout="vertical" onFinish={verify} requiredMark={false}>
-        <Typography.Paragraph type="secondary">{notice}</Typography.Paragraph>
-        <Form.Item name="code" label={`Code sent to ${email}`} rules={[{ required: true, pattern: /^\d{6}$/, message: 'Enter the 6-digit code' }]}>
-          <Input inputMode="numeric" maxLength={6} autoComplete="one-time-code" autoFocus />
-        </Form.Item>
-        <Button type="primary" htmlType="submit" block loading={busy}>Verify email</Button>
-        <Button type="link" block onClick={resend} disabled={busy}>Send a new code</Button>
-      </Form>
+      <form className="tq-form" onSubmit={verify} noValidate>
+        {notice && <p className="tq-small">{notice}</p>}
+        <Field label={`Code sent to ${email}`} {...codeForm.field('code')}>
+          <input className="tq-input" {...codeForm.input('code')} inputMode="numeric" maxLength={6} autoComplete="one-time-code" autoFocus />
+        </Field>
+        <Button type="submit" kind="primary" size="lg" block loading={busy}>Verify email</Button>
+        <p className="mw-auth-more"><TextLink onClick={resend} disabled={busy}>Send a new code</TextLink></p>
+      </form>
     );
   } else {
-    body = (
-      <Result
-        status="success"
-        title="Email verified"
-        subTitle={notice}
-        extra={<Button type="primary" onClick={() => navigate('/login')}>Go to log in</Button>}
-      />
-    );
+    body = <Empty title="Email verified" action={<LinkButton to="/login" kind="primary">Go to log in</LinkButton>}>{notice}</Empty>;
   }
 
   return (
@@ -110,17 +124,18 @@ export default function SignupPage() {
       accent="confidence"
       lead={`Create your ${APP_NAME} account. An administrator approves new accounts before training opens.`}
       features={AUTH_FEATURES}
+      heading="Create your account"
+      sub={open ? `Step ${step + 1} of 3: ${STEPS[step].toLowerCase()}` : undefined}
     >
-      <h2>Create your account</h2>
-      <p className="sub">Three quick steps and you are in.</p>
-      {status?.enabled && status.products.length > 0 && (
-        <Steps size="small" current={step} style={{ marginBottom: 24 }} items={[{ title: 'Details' }, { title: 'Verify email' }, { title: 'Approval' }]} />
+      {error && (
+        <Band tone="bad">
+          <p>{error}</p>
+        </Band>
       )}
-      {error && <Alert type="error" message={error} showIcon style={{ marginBottom: 16 }} />}
       {body}
-      <Typography.Paragraph type="secondary" style={{ marginTop: 24, marginBottom: 0, textAlign: 'center' }}>
-        Already have an account? <Link to="/login" style={{ fontWeight: 600 }}>Log in</Link>
-      </Typography.Paragraph>
+      <p className="mw-auth-more">
+        Already have an account? <Link to="/login">Log in</Link>
+      </p>
     </AuthShell>
   );
 }
